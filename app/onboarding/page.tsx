@@ -495,6 +495,31 @@ function Settings({ overview }: { overview: Overview }) {
   )
 }
 
+/** Their own Luma account's address, so Luma shows them, not a blank profile, as host. */
+function LumaEmail({ member }: { member: Overview['members'][number] }) {
+  const [value, setValue] = useState(member.lumaEmail ?? '')
+  const save = useAction(orpc.onboarding.setLumaEmail.mutationOptions())
+  const id = `luma-email-${member.id}`
+  return (
+    <form
+      aria-label={`${member.name}'s Luma email`}
+      className="w-full flex flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate({ volunteerId: member.id, lumaEmail: value.trim() || null })
+      }}
+    >
+      <div className="flex-1 min-w-60">
+        <FormLabel htmlFor={id}>Luma email, if not their Action Hub one</FormLabel>
+        <Input id={id} type="email" value={value} onChange={(e) => setValue(e.target.value)} />
+      </div>
+      <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>
+        Save
+      </Button>
+    </form>
+  )
+}
+
 const ROLE_LABEL = { LEAD: 'Lead', DEPUTY: 'Deputy', MEMBER: null } as const
 
 function Team({ overview }: { overview: Overview }) {
@@ -556,6 +581,7 @@ function Team({ overview }: { overview: Overview }) {
                 )}
               </span>
             )}
+            {(overview.manages || m.id === overview.me) && <LumaEmail member={m} />}
           </li>
         ))}
       </ul>

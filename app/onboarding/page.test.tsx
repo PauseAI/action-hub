@@ -105,6 +105,20 @@ describe('Global Onboarding, as a member', () => {
     expect(await within(again).findByText('Cancelled')).toBeInTheDocument()
   })
 
+  it('saves their own Luma email, and sees nobody else’s', async () => {
+    const member = await createOnboardingMember('MEMBER', { name: 'Max Member' })
+    await createOnboardingMember('MEMBER', { name: 'Alex Other' })
+    await renderApp(<OnboardingPage />, { as: member })
+    const mine = await screen.findByRole('form', { name: "Max Member's Luma email" })
+    expect(screen.queryByRole('form', { name: "Alex Other's Luma email" })).toBeNull()
+    await userEvent.type(within(mine).getByRole('textbox'), 'max@luma.test')
+    await userEvent.click(within(mine).getByRole('button', { name: 'Save' }))
+    await screen.findByText('Luma email saved')
+    await userEvent.clear(within(mine).getByRole('textbox'))
+    await userEvent.click(within(mine).getByRole('button', { name: 'Save' }))
+    await screen.findByText('Luma email cleared')
+  })
+
   it('says so when there are no calls, and shows the Meet link', async () => {
     const member = await createOnboardingMember()
     await prisma.onboardingSettings.create({ data: { meetLink: 'https://meet.google.com/x' } })
@@ -223,7 +237,7 @@ describe('Global Onboarding, as the lead', () => {
     expect(within(row).queryByRole('button', { name: 'Make deputy' })).toBeNull()
     expect(within(row).getByRole('button', { name: /Remove/ })).toBeInTheDocument()
     const deputyRow = screen.getByText('Other Deputy').closest('li') as HTMLElement
-    expect(within(deputyRow).queryByRole('button')).toBeNull()
+    expect(within(deputyRow).queryByRole('button', { name: /Remove|Make/ })).toBeNull()
   })
 })
 

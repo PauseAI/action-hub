@@ -447,6 +447,37 @@ describe('the team', () => {
     await clientAs(await createAdmin()).onboarding.removeMember({ volunteerId: lead.id })
   })
 
+  it('keeps a member’s Luma email to them, the lead and deputies, and resends their events', async () => {
+    const { lead, deputy, member, other } = await team()
+    const hosted = await createOnboardingCall({ hostId: member.id })
+    await prisma.onboardingCall.update({ where: { id: hosted.id }, data: { lumaStale: false } })
+    await clientAs(member).onboarding.setLumaEmail({
+      volunteerId: member.id,
+      lumaEmail: 'Max@Personal.test',
+    })
+    expect((await call(hosted.id)).lumaStale).toBe(true)
+    const seen = async (viewer: typeof member) =>
+      (await clientAs(viewer).onboarding.overview()).members.find((m) => m.id === member.id)
+        ?.lumaEmail
+    expect(await seen(member)).toBe('max@personal.test')
+    expect(await seen(deputy)).toBe('max@personal.test')
+    expect(await seen(other)).toBeNull()
+
+    await expect(
+      clientAs(other).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
+    ).rejects.toMatchObject(forbidden)
+    expect(
+      await clientAs(lead).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
+    ).toEqual({ message: 'Luma email cleared' })
+    await expect(
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: 'nope' }),
+    ).rejects.toMatchObject(badRequest)
+    const outsider = await createVolunteer()
+    await expect(
+      clientAs(lead).onboarding.setLumaEmail({ volunteerId: outsider.id, lumaEmail: null }),
+    ).rejects.toMatchObject(notFound)
+  })
+
   it('lets only the lead name deputies, and never changes the lead that way', async () => {
     const { lead, deputy, member } = await team()
     await expect(
