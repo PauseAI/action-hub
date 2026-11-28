@@ -118,17 +118,21 @@ type LumaTally = { created: number; updated: number; cancelled: number; errors: 
 
 type Settings = Awaited<ReturnType<typeof onboardingSettings>>
 
-/** Makes the event's API-added host the call's host, by their Action Hub address. */
+/** Makes the event's API-added host the call's host, by their Luma address or else Action Hub's. */
 async function syncHost(
   client: LumaClient,
   eventId: string,
   call: {
     id: number
     lumaHostEmail: string | null
-    host: { name: string; email: string | null } | null
+    host: {
+      name: string
+      email: string | null
+      onboardingMember: { lumaEmail: string | null } | null
+    } | null
   },
 ) {
-  const email = call.host?.email ?? null
+  const email = call.host ? (call.host.onboardingMember?.lumaEmail ?? call.host.email) : null
   if (email === call.lumaHostEmail) return
   if (call.lumaHostEmail) {
     await client.removeHost(eventId, call.lumaHostEmail)
@@ -151,7 +155,11 @@ async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Pr
       lumaStale: true,
       startsAt: { gt: now, lte: new Date(now.getTime() + WEEKS_AHEAD * 7 * DAY_MS) },
     },
-    include: { host: { select: { name: true, email: true } } },
+    include: {
+      host: {
+        select: { name: true, email: true, onboardingMember: { select: { lumaEmail: true } } },
+      },
+    },
     orderBy: { startsAt: 'asc' },
   })
   for (const call of calls) {

@@ -116,6 +116,8 @@ const STAFF_ACTION = "a decision taken about someone else; it is that person's d
 
 /** Links left out, each with the reason. */
 export const OMITTED_LINKS: Readonly<Record<string, string>> = {
+  'OnboardingMember.lumaEmail':
+    'their own Luma address; the row is exported through OnboardingMember.volunteer',
   'OnboardingCall.lumaHostEmail':
     'the address its host was added to Luma under; the call is exported through OnboardingCall.host',
   'AdminInvite.invitedBy': "invites sent to other people's addresses",

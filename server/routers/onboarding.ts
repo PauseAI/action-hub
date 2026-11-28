@@ -103,7 +103,7 @@ export const onboardingRouter = {
       prisma.onboardingMember.findMany({
         where: { volunteer: { deletedAt: null } },
         orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
-        select: { role: true, volunteer: { select: { id: true, name: true } } },
+        select: { role: true, lumaEmail: true, volunteer: { select: { id: true, name: true } } },
       }),
       prisma.onboardingSlot.findMany({ orderBy: [{ time: 'asc' }, { createdAt: 'asc' }] }),
       onboardingSettings(),
@@ -129,7 +129,12 @@ export const onboardingRouter = {
         hostMayCancel: hostMayCancel(c, now),
         takeable: needsHost(c, now),
       })),
-      members: members.map((m) => ({ ...m.volunteer, role: m.role })),
+      // A member's Luma address is theirs to see, and the lead's and deputies'.
+      members: members.map((m) => ({
+        ...m.volunteer,
+        role: m.role,
+        lumaEmail: context.manages || m.volunteer.id === context.volunteer.id ? m.lumaEmail : null,
+      })),
       slots: slots.map((s) => ({
         id: s.id,
         name: s.name,
@@ -407,6 +412,29 @@ export const onboardingRouter = {
         }
       })
       return { message: 'Removed from the team' }
+    }),
+
+  /** The address of a member's own Luma account; a member sets theirs, the lead anyone's. */
+  setLumaEmail: memberProcedure
+    .input(z.object({ volunteerId: z.number().int(), lumaEmail: z.email().max(200).nullable() }))
+    .handler(async ({ input, context }) => {
+      if (input.volunteerId !== context.volunteer.id && !context.manages) {
+        throw new ORPCError('FORBIDDEN')
+      }
+      const lumaEmail = input.lumaEmail?.trim().toLowerCase() || null
+      await prisma.$transaction(async (tx) => {
+        const { count } = await tx.onboardingMember.updateMany({
+          where: { volunteerId: input.volunteerId },
+          data: { lumaEmail },
+        })
+        if (!count) throw new ORPCError('NOT_FOUND')
+        // Their coming events get them as host under the new address.
+        await tx.onboardingCall.updateMany({
+          where: { hostId: input.volunteerId, cancelledAt: null, startsAt: { gt: new Date() } },
+          data: { lumaStale: true },
+        })
+      })
+      return { message: lumaEmail ? 'Luma email saved' : 'Luma email cleared' }
     }),
 
   /** The lead names deputies, who can then manage the team too. */

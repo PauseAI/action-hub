@@ -204,6 +204,13 @@ describe('keeping Luma in step', () => {
     })
     await runOnboardingCallsJob(now)
     expect(event.hosts).toEqual([second.email])
+    await prisma.onboardingMember.update({
+      where: { volunteerId: second.id },
+      data: { lumaEmail: 'own@luma.test' },
+    })
+    await prisma.onboardingCall.update({ where: { id: call.id }, data: { lumaStale: true } })
+    await runOnboardingCallsJob(now)
+    expect(event.hosts).toEqual(['own@luma.test'])
     await prisma.onboardingCall.update({
       where: { id: call.id },
       data: { hostId: null, lumaStale: true },
