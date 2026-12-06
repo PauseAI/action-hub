@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import type { Client } from 'pg'
 import { describe, expect, it } from 'vitest'
 import { SCRATCH_TEST_TIMEOUT_MS, withScratchDb } from '@/test/pg'
 import { isDisposable } from './disposable-db'
@@ -12,9 +13,7 @@ const productionDump = () =>
   })
 
 /** A `pg_dump --format=custom` of a scratch database after `fill`. */
-async function dumpOf(
-  fill: (db: { query: (sql: string) => Promise<unknown> }) => Promise<unknown>,
-): Promise<Uint8Array> {
+async function dumpOf(fill: (db: Client) => Promise<unknown>): Promise<Uint8Array> {
   return withScratchDb(async (db, url) => {
     await fill(db)
     return new Uint8Array(execFileSync('pg_dump', ['--format=custom', '--no-owner', url]))
@@ -22,15 +21,17 @@ async function dumpOf(
 }
 
 /** What the web service's first start leaves: Action Hub's tables, with no people in them. */
-async function migrateEmpty(db: { query: (sql: string) => Promise<unknown> }): Promise<void> {
+async function migrateEmpty(db: Client): Promise<void> {
   await db.query('CREATE TABLE _prisma_migrations (id text)')
   await db.query('CREATE TABLE volunteers (id int PRIMARY KEY, name text)')
   await db.query("CREATE TABLE skills (name text); INSERT INTO skills VALUES ('Writing')")
 }
 
-const tables = async (db: { query: (sql: string) => Promise<{ rows: { name: string }[] }> }) =>
+const tables = async (db: Client) =>
   (
-    await db.query("SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
+    await db.query<{ name: string }>(
+      "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY 1",
+    )
   ).rows.map((r) => r.name)
 
 describe('restoreStandby', () => {
@@ -90,7 +91,7 @@ describe('restoreStandby', () => {
       const other = await dumpOf((db) => db.query('CREATE TABLE invoices (id int)'))
       await withScratchDb(async (db, url) => {
         await expect(restoreStandby(other, url)).rejects.toThrow(
-          /"public.volunteers" does not exist/,
+          /The restore finished but left no volunteers table/,
         )
         expect(await tables(db)).toEqual([])
       })

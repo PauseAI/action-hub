@@ -35,7 +35,7 @@ function fakeLog() {
   return { log: { log: write, error: write }, lines }
 }
 
-const env = (extra: Record<string, string> = {}) => ({
+const env = (extra: Record<string, string | undefined> = {}) => ({
   CRON_URL,
   CRON_SECRET: 'top-secret',
   CRON_HEALTHCHECK_URL: HC,
@@ -185,11 +185,12 @@ describe('cron trigger', () => {
     }
   })
 
-  it('refuses to run on Render when CRON_URL is empty or blank, not even pinging /start', async () => {
-    for (const CRON_URL of ['', ' ']) {
+  it('refuses to run on Render when CRON_URL is unset or blank, not even pinging /start', async () => {
+    for (const url of [undefined, '', ' ']) {
       const f = fakeFetch()
       const { log, lines } = fakeLog()
-      expect(await run({ env: env({ RENDER: 'true', CRON_URL }), fetch: f.fetch, log })).toBe(1)
+      const e = env({ RENDER: 'true', CRON_URL: url })
+      expect(await run({ env: e, fetch: f.fetch, log })).toBe(1)
       expect(f.urls()).toEqual([])
       expect(lines).toContain(
         '[cron-trigger] CRON_URL is not set; not defaulting to production from Render',

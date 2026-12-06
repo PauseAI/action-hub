@@ -274,15 +274,17 @@ and at least twice a year. **Read the warning at the top of this page first.**
   **Trigger Run**. Nobody is told the app has moved. The run's log shows, in order:
   - `[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)`, then
     `[cron-trigger] POST https://<web>.onrender.com/api/cron/daily` with the web service's own
-    URL. If it shows `action.pauseai.info` or `CRON_URL is not set`, stop and fix `CRON_URL`
-    (step 3).
-  - `HTTP 200` and a result for each job. With no key, the jobs that email send nothing:
-    `digest`, `nudges` and `notification-digest` report
-    `{"skipped":true,"reason":"email not configured"}`, `deadline-reminders` reports
-    `"emails":0`, and before 08:00 UTC each daily job reports `{"skipped":"not due"}`.
-    `applications-summary` and `csp-summary` may report `"sent":N`: that counts attempts, each
-    a `[EMAIL NOT CONFIGURED] Would send to ...` line in the web service's logs, not an email.
-    No job should report `error`.
+    URL. If it shows `action.pauseai.info` or `CRON_URL is not set`, suspend `actionhub-cron`
+    straight away, fix `CRON_URL` (step 3), then resume it and trigger a run again.
+  - `HTTP 200` and a result for each job. With no key, the jobs that email send nothing. When
+    they run, `digest`, `nudges` and `notification-digest` report
+    `{"skipped":true,"reason":"email not configured"}` and `deadline-reminders` reports
+    `"emails":0`. A daily job reports `{"skipped":"not due"}` instead before 08:00 UTC, or after
+    it if the restored backup already holds that day's run. `applications-summary` may report
+    `"sent":N`: that counts email attempts, each a `[EMAIL NOT CONFIGURED] Would send to ...`
+    line in the web service's logs. `csp-summary` may report `"sent":N` too: that counts in-app
+    notifications to technical admins, with at most one such line each, for those who get them
+    by email. No email leaves either way. No job should report `error`.
 
   Render must show the run as succeeded: a job's error inside the `HTTP 200` makes the trigger
   exit 1. Sign-in is not checked, since Google refuses the `onrender.com` origin.

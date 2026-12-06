@@ -2,9 +2,8 @@
 /**
  * Restores the newest production backup, unchanged, into the standby database on Render: the
  * failover counterpart of fetch-prod-db, which anonymises. docs/standby-render.md is the runbook.
- * It restores only into an empty database, or Action Hub's with no volunteers in it, as a new
- * standby is. Migrations newer than the dump are left to the web service, which applies them
- * when it starts.
+ * It restores only into a new standby (`assertNewStandby`). Migrations newer than the dump are
+ * left to the web service, which applies them when it starts.
  *
  * Reads, only from the env file: RESTORE_DATABASE_URL, the standby's external
  * connection URL (its own name, so a DATABASE_URL in .env.local can never be the target); an age
@@ -102,6 +101,14 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
  * `SELECT 1`, so it answers for an empty database too.
  */
 async function restoredVolunteers(db: Client): Promise<number> {
+  const { rows } = await db.query<{ present: boolean }>(
+    "SELECT to_regclass('public.volunteers') IS NOT NULL AS present",
+  )
+  if (!rows[0].present) {
+    throw new Error(
+      "The restore finished but left no volunteers table: the backup is not Action Hub's. Don't go on with this standby.",
+    )
+  }
   const volunteers = await countVolunteers(db)
   if (volunteers === 0) {
     throw new Error(
@@ -115,8 +122,8 @@ async function restoredVolunteers(db: Client): Promise<number> {
  * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
  * and returns the number of volunteers restored (`restoredVolunteers`), refusing first unless it
  * is a new standby (`assertNewStandby`). A failed restore or count empties the schema again, so
- * the next attempt is not refused over a partial copy; if that fails too, the restore's error is
- * the one thrown.
+ * the next attempt is not refused over a partial copy; if that fails too, the first error is the
+ * one thrown.
  */
 export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
@@ -131,7 +138,7 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<n
       await withClient(dbUrl, emptyPublicSchema)
     } catch (cleanup) {
       logger.error(
-        `Could not empty the standby after the failed restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
+        `Could not empty the standby after the restore failed (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
       )
     }
     throw err
