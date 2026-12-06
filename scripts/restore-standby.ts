@@ -94,12 +94,27 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
 }
 
 /**
- * Empties the public schema of the database at `dbUrl` (a libpq URL) and restores the dump into
- * it, refusing first unless it is a new standby (`assertNewStandby`). A failed restore empties the schema again, so the
- * next attempt is not refused over a partial copy; if that fails too, the restore's error is
- * the one thrown.
+ * The number of volunteers the restore left, throwing if there are none: `/api/health` only runs
+ * `SELECT 1`, so it answers for an empty database too.
  */
-export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<void> {
+async function restoredVolunteers(db: Client): Promise<number> {
+  const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
+  if (rows[0].n === 0) {
+    throw new Error(
+      "The restore finished but left no volunteers: the backup is empty. Don't go on with this standby.",
+    )
+  }
+  return rows[0].n
+}
+
+/**
+ * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
+ * and returns the number of volunteers restored. It refuses first unless the database is a new
+ * standby (`assertNewStandby`), and after the restore unless volunteers came with it. A failed
+ * restore empties the schema again, so the next attempt is not refused over a partial copy; if
+ * that fails too, the restore's error is the one thrown.
+ */
+export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
     await assertNewStandby(db, new URL(dbUrl).pathname.slice(1))
     await emptyPublicSchema(db)
@@ -116,6 +131,7 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<v
     }
     throw err
   }
+  return withClient(dbUrl, restoredVolunteers)
 }
 
 async function main(args: string[]): Promise<void> {
@@ -154,7 +170,8 @@ async function main(args: string[]): Promise<void> {
 
   const dbUrl = withTls(libpqUrl(target))
   logger.info(`Restoring into ${new URL(dbUrl).host}${new URL(dbUrl).pathname}...`)
-  await restoreStandby(dump, dbUrl)
+  const volunteers = await restoreStandby(dump, dbUrl)
+  logger.info(`Restored ${volunteers} volunteer(s).`)
   logger.info('Done. Restart the web service so it applies any newer migrations.')
 }
 

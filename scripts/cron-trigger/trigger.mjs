@@ -3,7 +3,9 @@
 //
 // Environment:
 //   CRON_SECRET            required; sent as the bearer token
-//   CRON_URL               optional; defaults to production's /api/cron/daily
+//   CRON_URL               optional; defaults to production's /api/cron/daily, except on Render
+//                          (RENDER set), where the standby must never call production, so the
+//                          run fails without it
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
 //                          The run pings <url>/start, then <url> on success or <url>/fail
 //                          otherwise, with the status and response as the body, so a run that
@@ -54,7 +56,12 @@ export async function run({
   log = console,
   pingTimeoutMs = PING_TIMEOUT_MS,
 } = {}) {
-  const url = env.CRON_URL?.trim() || DEFAULT_URL
+  const cronUrl = env.CRON_URL?.trim()
+  if (!cronUrl && env.RENDER) {
+    log.error('[cron-trigger] CRON_URL is not set; not defaulting to production from Render')
+    return 1
+  }
+  const url = cronUrl || DEFAULT_URL
   const secret = env.CRON_SECRET
   const healthcheck = env.CRON_HEALTHCHECK_URL?.trim()
   const redact = (text) => (secret ? text.replaceAll(secret, '[redacted]') : text)

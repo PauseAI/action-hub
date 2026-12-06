@@ -4,11 +4,11 @@ import { SCRATCH_TEST_TIMEOUT_MS, withScratchDb } from '@/test/pg'
 import { isDisposable } from './disposable-db'
 import { restoreStandby, withTls } from './restore-standby'
 
-/** A `pg_dump --format=custom` of a stand-in production database with one volunteer. */
-async function productionDump(): Promise<Uint8Array> {
+/** A `pg_dump --format=custom` of a stand-in production database with one volunteer, or none. */
+async function productionDump({ empty = false } = {}): Promise<Uint8Array> {
   return withScratchDb(async (db, url) => {
     await db.query('CREATE TABLE volunteers (id int PRIMARY KEY, name text)')
-    await db.query("INSERT INTO volunteers VALUES (1, 'Ada')")
+    if (!empty) await db.query("INSERT INTO volunteers VALUES (1, 'Ada')")
     return new Uint8Array(execFileSync('pg_dump', ['--format=custom', '--no-owner', url]))
   })
 }
@@ -33,7 +33,7 @@ describe('restoreStandby', () => {
       await withScratchDb(async (db, url) => {
         await migrateEmpty(db)
 
-        await restoreStandby(dump, url)
+        expect(await restoreStandby(dump, url)).toBe(1)
 
         expect(await tables(db)).toEqual(['volunteers'])
         const { rows } = await db.query('SELECT id, name FROM volunteers')
@@ -51,6 +51,19 @@ describe('restoreStandby', () => {
       await withScratchDb(async (db, url) => {
         await restoreStandby(dump, url)
         expect(await tables(db)).toEqual(['volunteers'])
+      })
+    },
+    SCRATCH_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    'fails when the restored backup holds no volunteers',
+    async () => {
+      const dump = await productionDump({ empty: true })
+      await withScratchDb(async (_db, url) => {
+        await expect(restoreStandby(dump, url)).rejects.toThrow(
+          /The restore finished but left no volunteers/,
+        )
       })
     },
     SCRATCH_TEST_TIMEOUT_MS,

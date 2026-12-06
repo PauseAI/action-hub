@@ -16,8 +16,7 @@ databases:
     # Production's Railway volume is 5 GB.
     diskSizeGB: 5
     # Closed to the internet: the services reach it over Render's private network. The restore
-    # and failback add the deputy's own IP for as long as they need it, and every Blueprint sync
-    # closes it again.
+    # and failback add the deputy's own IP for as long as they need it, then remove it.
     ipAllowList: []
 
 services:
@@ -86,7 +85,7 @@ services:
           name: actionhub-web
           envVarKey: CRON_SECRET
       # The web service's own onrender.com URL plus /api/cron/daily, so runs never depend on DNS
-      # or reach Railway. Unset, trigger.mjs calls production's domain.
+      # or reach Railway. Unset, trigger.mjs refuses to run here, rather than call production.
       - key: CRON_URL
         sync: false
       - key: CRON_HEALTHCHECK_URL
