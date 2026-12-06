@@ -366,10 +366,53 @@ describe('keeping Luma in step', () => {
       where: { id: call.id },
       data: { startsAt: inDays(-1), hostId: null, lumaStale: true },
     })
-    await runOnboardingCallsJob(now)
+    const updateEvent = luma.updateEvent.bind(luma)
+    luma.updateEvent = async () => {
+      throw new Error('Luma refuses to change a past event')
+    }
+    try {
+      await runOnboardingCallsJob(now)
+    } finally {
+      luma.updateEvent = updateEvent
+    }
     expect(event.hosts).toEqual([])
     const after = await prisma.onboardingCall.findUniqueOrThrow({ where: { id: call.id } })
     expect(after.lumaHostEmail).toBeNull()
+  })
+
+  it('takes a host who has gone off past events, without touching the events themselves', async () => {
+    const suspended = await createOnboardingMember()
+    const removed = await createOnboardingMember()
+    const deleted = await createOnboardingMember()
+    const stays = await createOnboardingMember()
+    const calls = []
+    for (const [i, host] of [suspended, removed, deleted, stays].entries()) {
+      calls.push(await createOnboardingCall({ startsAt: inDays(5 + i), hostId: host.id }))
+    }
+    await runOnboardingCallsJob(now)
+    const events = [...luma.live]
+    for (const c of calls) {
+      await prisma.onboardingCall.update({
+        where: { id: c.id },
+        data: { startsAt: inDays(-3), lumaStale: false },
+      })
+    }
+    await prisma.volunteer.update({ where: { id: suspended.id }, data: { suspendedAt: now } })
+    await prisma.onboardingMember.delete({ where: { volunteerId: removed.id } })
+    await prisma.volunteer.update({ where: { id: deleted.id }, data: { deletedAt: now } })
+    const updateEvent = luma.updateEvent.bind(luma)
+    luma.updateEvent = async () => {
+      throw new Error('Luma refuses to change a past event')
+    }
+    try {
+      await runOnboardingCallsJob(now)
+    } finally {
+      luma.updateEvent = updateEvent
+    }
+    expect(events.map((e) => e.hosts)).toEqual([[], [], [], [stays.email]])
+    const after = await prisma.onboardingCall.findMany({ orderBy: { id: 'asc' } })
+    expect(after.map((c) => c.lumaHostEmail)).toEqual([null, null, null, stays.email])
+    expect(after.map((c) => c.hostId)).toEqual(calls.map((c) => c.hostId))
   })
 
   it('reports Luma’s failure, not the lease’s, when both fail', async () => {

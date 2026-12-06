@@ -70,8 +70,7 @@ export async function reachableTeam(exceptId: number | null) {
 
 /**
  * Takes a deleted account off the team, with any Luma address it gave. Calls not yet over lose
- * their host, and the hourly job takes them off those Luma events, however late it gets there;
- * on the rest, which are never sent to Luma again, the address they were added under is forgotten.
+ * their host; the hourly job takes the account off every event it hosted, however late.
  */
 export async function leaveOnboarding(volunteerId: number) {
   await prisma.onboardingMember.deleteMany({ where: { volunteerId } })
@@ -86,8 +85,9 @@ export async function leaveOnboarding(volunteerId: number) {
   for (const call of hosted) {
     await prisma.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) })
   }
+  // Without an event there is nothing to take them off; the hourly job takes them off the rest.
   await prisma.onboardingCall.updateMany({
-    where: { hostId: volunteerId, NOT: notOver },
+    where: { hostId: volunteerId, lumaEventId: null },
     data: { lumaHostEmail: null },
   })
 }

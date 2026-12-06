@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger'
+import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
 import { lumaClient, type LumaClient } from '@/lib/luma'
 import {
@@ -33,13 +34,7 @@ async function freeLostHosts(now: Date): Promise<number> {
     where: {
       cancelledAt: null,
       startsAt: { gt: now },
-      host: {
-        OR: [
-          { deletedAt: { not: null } },
-          { suspendedAt: { not: null } },
-          { onboardingMember: null },
-        ],
-      },
+      host: LOST_HOST,
     },
     select: { id: true },
   })
@@ -142,6 +137,8 @@ const HOST_SELECT = {
     name: true,
     email: true,
     emailConfirmed: true,
+    deletedAt: true,
+    suspendedAt: true,
     onboardingMember: { select: { lumaEmail: true } },
   },
 } as const
@@ -150,17 +147,41 @@ type Host = {
   name: string
   email: string | null
   emailConfirmed: boolean
+  deletedAt: Date | null
+  suspendedAt: Date | null
   onboardingMember: { lumaEmail: string | null } | null
 } | null
+
+/** A host whose account is deleted or suspended, or who left the team (freeLostHosts). */
+const LOST_HOST = {
+  OR: [{ deletedAt: { not: null } }, { suspendedAt: { not: null } }, { onboardingMember: null }],
+} satisfies Prisma.VolunteerWhereInput
 
 /**
  * The address a call's host is made a host of its Luma event under: their confirmed Luma address,
  * or else their Action Hub one while it is confirmed. A Luma host manages the event and sees who
- * registered, so no unconfirmed address is used.
+ * registered, so no unconfirmed address is used, and nobody who has left keeps one.
  */
 function lumaHostEmail(host: Host): string | null {
-  if (!host) return null
-  return host.onboardingMember?.lumaEmail ?? (host.emailConfirmed ? host.email : null)
+  if (!host || host.deletedAt || host.suspendedAt || !host.onboardingMember) return null
+  return host.onboardingMember.lumaEmail ?? (host.emailConfirmed ? host.email : null)
+}
+
+/**
+ * Marks each call, however long past, whose event still has a host who has left, so pushToLuma
+ * takes them off it: freeLostHosts frees only coming calls.
+ */
+async function markLostHosts(): Promise<void> {
+  await prisma.onboardingCall.updateMany({
+    where: {
+      lumaStale: false,
+      lumaEventId: { not: null },
+      lumaHostEmail: { not: null },
+      cancelledAt: null,
+      host: LOST_HOST,
+    },
+    data: { lumaStale: true },
+  })
 }
 
 /**
@@ -217,6 +238,7 @@ async function pushToLuma(
 ): Promise<LumaTally> {
   const tally: LumaTally = { created: 0, updated: 0, cancelled: 0, errors: [] }
   await markHostChanges(now)
+  await markLostHosts()
   const stale = await prisma.onboardingCall.findMany({
     where: {
       lumaStale: true,
@@ -226,13 +248,8 @@ async function pushToLuma(
           lumaEventId: { not: null },
           startsAt: { gt: new Date(now.getTime() - CALL_MINUTES * 60 * 1000) },
         },
-        // A host taken off, as when their account is deleted, comes off the event however late.
-        {
-          lumaEventId: { not: null },
-          cancelledAt: null,
-          hostId: null,
-          lumaHostEmail: { not: null },
-        },
+        // A host who is off the call or has left comes off its event however late.
+        { lumaEventId: { not: null }, cancelledAt: null, lumaHostEmail: { not: null } },
       ],
     },
     select: { id: true },
@@ -262,6 +279,11 @@ async function pushToLuma(
           })
           tally.cancelled++
         }
+        continue
+      }
+      // An event that is over is left as it is, but for who hosts it.
+      if (call.lumaEventId && call.startsAt.getTime() + CALL_MINUTES * 60 * 1000 <= now.getTime()) {
+        await syncHost(client, call.lumaEventId, call)
         continue
       }
       const event = {

@@ -867,6 +867,8 @@ describe('deleteAccount', () => {
     await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
     expect(await prisma.onboardingMember.findUnique({ where: { volunteerId: me.id } })).toBeNull()
     const row = (id: number) => prisma.onboardingCall.findUniqueOrThrow({ where: { id } })
+    // With no Luma event to take them off, the address is simply forgotten; one with an event
+    // is left for the hourly job, which takes it off the event first.
     expect((await row(past.id)).lumaHostEmail).toBeNull()
     // Freed now, as it may start before the hourly job would free it; the job then takes the
     // address they were added under off its Luma event.
