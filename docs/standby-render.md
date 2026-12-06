@@ -276,18 +276,12 @@ and at least twice a year. **Read the warning at the top of this page first.**
     `[cron-trigger] POST https://<web>.onrender.com/api/cron/daily` with the web service's own
     URL. If it shows `action.pauseai.info` or `CRON_URL is not set`, suspend `actionhub-cron`
     straight away, fix `CRON_URL` (step 3), then resume it and trigger a run again.
-  - `HTTP 200` and a result for each job. With no key, the jobs that email send nothing. When
-    they run, `digest`, `nudges` and `notification-digest` report
-    `{"skipped":true,"reason":"email not configured"}` and `deadline-reminders` reports
-    `"emails":0`. A daily job reports `{"skipped":"not due"}` instead before 08:00 UTC, or after
-    it if the restored backup already holds that day's run. `applications-summary` may report
-    `"sent":N`: that counts email attempts, each a `[EMAIL NOT CONFIGURED] Would send to ...`
-    line in the web service's logs. `csp-summary` may report `"sent":N` too: that counts the
-    technical admins it tried to notify, with at most one such line each, for those who get
-    notifications by email. No email leaves either way. No job should report `error`.
+  - `HTTP 200` and a result for each job. No job reports `error`. With no key, a job that
+    emails either says `skipped` or reports sends that appear only as
+    `[EMAIL NOT CONFIGURED] Would send to ...` lines in the web service's logs: nothing leaves.
 
-  Render must show the run as succeeded: a job's error inside the `HTTP 200` makes the trigger
-  exit 1. Sign-in is not checked, since Google refuses the `onrender.com` origin.
+  Render shows the run as succeeded. Sign-in is not checked, since Google refuses the
+  `onrender.com` origin.
 
   Then **Suspend** `actionhub-cron` and `actionhub-web` until R4: a cron job left running fails
   every hour against the suspended web service, and Render sends a failure notice each time.

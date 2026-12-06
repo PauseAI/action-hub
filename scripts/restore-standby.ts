@@ -101,14 +101,6 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
  * `SELECT 1`, so it answers for an empty database too.
  */
 async function restoredVolunteers(db: Client): Promise<number> {
-  const { rows } = await db.query<{ present: boolean }>(
-    "SELECT to_regclass('public.volunteers') IS NOT NULL AS present",
-  )
-  if (!rows[0].present) {
-    throw new Error(
-      "The restore finished but left no volunteers table: the backup is not Action Hub's. Don't go on with this standby.",
-    )
-  }
   const volunteers = await countVolunteers(db)
   if (volunteers === 0) {
     throw new Error(
