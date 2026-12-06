@@ -85,7 +85,7 @@ services:
           name: actionhub-web
           envVarKey: CRON_SECRET
       # The web service's own onrender.com URL plus /api/cron/daily, so runs never depend on DNS
-      # or reach Railway. Unset, trigger.mjs refuses to run here, rather than call production.
+      # or reach Railway. Unset, trigger.mjs exits 1 on Render and calls nothing.
       - key: CRON_URL
         sync: false
       - key: CRON_HEALTHCHECK_URL

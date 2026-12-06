@@ -185,14 +185,11 @@ describe('cron trigger', () => {
     }
   })
 
-  it('refuses to run on Render when CRON_URL is unset or blank, calling nothing', async () => {
-    for (const e of [
-      { CRON_SECRET: 's3', RENDER: 'true' },
-      env({ RENDER: 'true', CRON_URL: ' ' }),
-    ]) {
+  it('refuses to run on Render when CRON_URL is empty or blank, not even pinging /start', async () => {
+    for (const CRON_URL of ['', ' ']) {
       const f = fakeFetch()
       const { log, lines } = fakeLog()
-      expect(await run({ env: e, fetch: f.fetch, log })).toBe(1)
+      expect(await run({ env: env({ RENDER: 'true', CRON_URL }), fetch: f.fetch, log })).toBe(1)
       expect(f.urls()).toEqual([])
       expect(lines).toContain(
         '[cron-trigger] CRON_URL is not set; not defaulting to production from Render',

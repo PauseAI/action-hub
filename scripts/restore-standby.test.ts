@@ -4,11 +4,19 @@ import { SCRATCH_TEST_TIMEOUT_MS, withScratchDb } from '@/test/pg'
 import { isDisposable } from './disposable-db'
 import { restoreStandby, withTls } from './restore-standby'
 
-/** A `pg_dump --format=custom` of a stand-in production database with one volunteer, or none. */
-async function productionDump({ empty = false } = {}): Promise<Uint8Array> {
-  return withScratchDb(async (db, url) => {
+/** A `pg_dump --format=custom` of a stand-in production database with one volunteer. */
+const productionDump = () =>
+  dumpOf(async (db) => {
     await db.query('CREATE TABLE volunteers (id int PRIMARY KEY, name text)')
-    if (!empty) await db.query("INSERT INTO volunteers VALUES (1, 'Ada')")
+    await db.query("INSERT INTO volunteers VALUES (1, 'Ada')")
+  })
+
+/** A `pg_dump --format=custom` of a scratch database after `fill`. */
+async function dumpOf(
+  fill: (db: { query: (sql: string) => Promise<unknown> }) => Promise<unknown>,
+): Promise<Uint8Array> {
+  return withScratchDb(async (db, url) => {
+    await fill(db)
     return new Uint8Array(execFileSync('pg_dump', ['--format=custom', '--no-owner', url]))
   })
 }
@@ -57,13 +65,34 @@ describe('restoreStandby', () => {
   )
 
   it(
-    'fails when the restored backup holds no volunteers',
+    'fails on a backup with no volunteers and empties the standby, so a good one restores next',
     async () => {
-      const dump = await productionDump({ empty: true })
-      await withScratchDb(async (_db, url) => {
-        await expect(restoreStandby(dump, url)).rejects.toThrow(
+      const empty = await dumpOf((db) =>
+        db.query('CREATE TABLE volunteers (id int PRIMARY KEY, name text)'),
+      )
+      const dump = await productionDump()
+      await withScratchDb(async (db, url) => {
+        await migrateEmpty(db)
+        await expect(restoreStandby(empty, url)).rejects.toThrow(
           /The restore finished but left no volunteers/,
         )
+        expect(await tables(db)).toEqual([])
+
+        expect(await restoreStandby(dump, url)).toBe(1)
+      })
+    },
+    SCRATCH_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    'fails on a backup with no volunteers table and empties the standby',
+    async () => {
+      const other = await dumpOf((db) => db.query('CREATE TABLE invoices (id int)'))
+      await withScratchDb(async (db, url) => {
+        await expect(restoreStandby(other, url)).rejects.toThrow(
+          /"public.volunteers" does not exist/,
+        )
+        expect(await tables(db)).toEqual([])
       })
     },
     SCRATCH_TEST_TIMEOUT_MS,

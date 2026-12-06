@@ -2,9 +2,9 @@
 /**
  * Restores the newest production backup, unchanged, into the standby database on Render: the
  * failover counterpart of fetch-prod-db, which anonymises. docs/standby-render.md is the runbook.
- * It refuses any database but a new standby's, so it can never overwrite one in use,
- * production, or another app's. Migrations newer than the dump are left to the web
- * service, which applies them when it starts.
+ * It restores only into an empty database, or Action Hub's with no volunteers in it, as a new
+ * standby is. Migrations newer than the dump are left to the web service, which applies them
+ * when it starts.
  *
  * Reads, only from the env file: RESTORE_DATABASE_URL, the standby's external
  * connection URL (its own name, so a DATABASE_URL in .env.local can never be the target); an age
@@ -65,6 +65,11 @@ async function withClient<T>(dbUrl: string, fn: (db: Client) => Promise<T>): Pro
   }
 }
 
+async function countVolunteers(db: Client): Promise<number> {
+  const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
+  return rows[0].n
+}
+
 /**
  * Throws unless the database is a new standby: a public schema with no tables, or Action Hub's
  * migrated schema with no volunteers in it, as the web service's first start leaves it. Any
@@ -84,8 +89,7 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
       `Refusing to restore: database "${name}" holds ${tables} table(s) and is not Action Hub's. Check RESTORE_DATABASE_URL is the standby's.`,
     )
   }
-  const count = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
-  const volunteers = count.rows[0].n
+  const volunteers = await countVolunteers(db)
   if (volunteers > 0) {
     throw new Error(
       `Refusing to restore: database "${name}" already holds ${volunteers} volunteer(s). Only a new standby is restored into.`,
@@ -98,21 +102,21 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
  * `SELECT 1`, so it answers for an empty database too.
  */
 async function restoredVolunteers(db: Client): Promise<number> {
-  const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
-  if (rows[0].n === 0) {
+  const volunteers = await countVolunteers(db)
+  if (volunteers === 0) {
     throw new Error(
       "The restore finished but left no volunteers: the backup is empty. Don't go on with this standby.",
     )
   }
-  return rows[0].n
+  return volunteers
 }
 
 /**
  * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
- * and returns the number of volunteers restored. It refuses first unless the database is a new
- * standby (`assertNewStandby`), and after the restore unless volunteers came with it. A failed
- * restore empties the schema again, so the next attempt is not refused over a partial copy; if
- * that fails too, the restore's error is the one thrown.
+ * and returns the number of volunteers restored (`restoredVolunteers`), refusing first unless it
+ * is a new standby (`assertNewStandby`). A failed restore or count empties the schema again, so
+ * the next attempt is not refused over a partial copy; if that fails too, the restore's error is
+ * the one thrown.
  */
 export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
@@ -121,6 +125,7 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<n
   })
   try {
     restoreIntoEmptySchema(dump, dbUrl)
+    return await withClient(dbUrl, restoredVolunteers)
   } catch (err) {
     try {
       await withClient(dbUrl, emptyPublicSchema)
@@ -131,7 +136,6 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<n
     }
     throw err
   }
-  return withClient(dbUrl, restoredVolunteers)
 }
 
 async function main(args: string[]): Promise<void> {

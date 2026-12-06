@@ -97,11 +97,14 @@ Write down the time you start each step; it tells us how long a failover takes.
 2. Render reads `render.yaml` and asks for every variable marked `sync: false`. Enter the
    **Failover** column of the table above, but leave `CRON_URL` and `CRON_HEALTHCHECK_URL`
    empty for now.
-3. **Apply.** Render creates the database, then builds and deploys the web service (about ten
+3. Check the page lists exactly `actionhub-web`, `actionhub-cron` and `actionhub-db`, and that
+   the workspace has none of them already. Render adds a suffix to a name the workspace already
+   uses, and teardown deletes these three by name. If the page shows other names, stop.
+4. **Apply.** Render creates the database, then builds and deploys the web service (about ten
    minutes; the build compiles the whole app). Its first start migrates the empty database.
-4. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, any
-   push to `main` re-applies `render.yaml`, which empties the database's **Access Control** list in the
-   middle of a restore and recreates whatever teardown has already deleted.
+5. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, any
+   push to `main` re-applies `render.yaml`, which empties the database's **Access Control** list
+   in the middle of a restore and recreates whatever teardown has already deleted.
 
 Render only asks for these values when the Blueprint is created. To change one later, edit it on
 the service's **Environment** page and pick **Save and deploy**: **Save only** leaves the running
@@ -160,8 +163,8 @@ it called.
    It warns if the backup is more than two days old (the nightly backup has been failing). It
    refuses any database but a new standby's: one holding volunteers, or one that isn't Action
    Hub's, so a wrong URL can't wipe anything. If it fails partway, it empties the standby again
-   and can simply be run again. At the end it prints how many volunteers it restored, and fails if
-   there are none: `/api/health` would answer for an empty database too.
+   and can simply be run again. At the end it prints how many volunteers it restored. None counts
+   as a failure, since `/api/health` would answer for an empty database too.
 
    If it refuses the standby itself because it holds volunteers (someone signed up before step
    2), or says it could not empty it, empty it by hand and run it again:
@@ -239,6 +242,8 @@ public database URL (Railway > `Postgres` > **Variables** > `DATABASE_PUBLIC_URL
      --dbname "$RAILWAY_URL" render-final.dump
    ```
 
+   Then, on `actionhub-db`, **Access Control**, remove your IP address again.
+
 3. **Restart Railway's web service** (it applies any migration that ran on Render only), and
    check `https://catalyse.up.railway.app/api/health`.
 4. **Move the domain back.** In Cloudflare, set the `action` record back to the target and proxy
@@ -260,22 +265,32 @@ everything. Run one after any change to `render.yaml`, the Dockerfiles or the ba
 and at least twice a year. **Read the warning at the top of this page first.**
 
 - **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `RESEND_API_KEY`,
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and `CRON_HEALTHCHECK_URL` empty, `RAILWAY_ENVIRONMENT_NAME`
-  `rehearsal`, and Auto Sync off (step 1.4). Enter `APP_URL` after the web service exists, on its
-  **Environment** page, as its `onrender.com` URL, with **Save and deploy**, so links point at
-  the rehearsal.
-- **R2.** Failover steps 4 and 5, then step 7 (resume the cron job, trigger a run, and check the
-  URL in its log). The log shows `HTTP 200` and a result for each job. With no key, the jobs
-  that email send nothing: `digest`, `nudges` and `notification-digest` report
-  `{"skipped":true,"reason":"email not configured"}`, `deadline-reminders` reports `"emails":0`,
-  and before 08:00 UTC each daily job reports `{"skipped":"not due"}`. A few
-  `[EMAIL NOT CONFIGURED] Would send to ...` lines may appear in the web service's logs: the app
-  dropping an email. No job should report `error`. Sign-in is not checked, since Google refuses
-  the `onrender.com` origin.
+  `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and `CRON_HEALTHCHECK_URL`
+  empty, `RAILWAY_ENVIRONMENT_NAME` `rehearsal`, and Auto Sync off (step 1.5). Enter `APP_URL`
+  in step 3, while `actionhub-web` is suspended, on its **Environment** page, as its
+  `onrender.com` URL, with **Save and deploy**, so links point at the rehearsal; step 5's
+  **Resume** deploys with it.
+- **R2.** Failover steps 4 and 5. Then, instead of step 7: on `actionhub-cron`, **Resume** and
+  **Trigger Run**. Nobody is told the app has moved. The run's log shows, in order:
+  - `[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)`, then
+    `[cron-trigger] POST https://<web>.onrender.com/api/cron/daily` with the web service's own
+    URL. If it shows `action.pauseai.info` or `CRON_URL is not set`, stop and fix `CRON_URL`
+    (step 3).
+  - `HTTP 200` and a result for each job. With no key, the jobs that email send nothing:
+    `digest`, `nudges` and `notification-digest` report
+    `{"skipped":true,"reason":"email not configured"}`, `deadline-reminders` reports
+    `"emails":0`, and before 08:00 UTC each daily job reports `{"skipped":"not due"}`.
+    `applications-summary` and `csp-summary` may report `"sent":N`: that counts attempts, each
+    a `[EMAIL NOT CONFIGURED] Would send to ...` line in the web service's logs, not an email.
+    No job should report `error`.
 
-  Then **Suspend** `actionhub-web` again until R4. While it runs, the restored copy is reachable
-  by anyone with its `onrender.com` URL, and password sign-in works for restored accounts, so
-  keep that window short.
+  Render must show the run as succeeded: a job's error inside the `HTTP 200` makes the trigger
+  exit 1. Sign-in is not checked, since Google refuses the `onrender.com` origin.
+
+  Then **Suspend** `actionhub-cron` and `actionhub-web` until R4: a cron job left running fails
+  every hour against the suspended web service, and Render sends a failure notice each time.
+  While the web service runs, the restored copy is reachable by anyone with its `onrender.com`
+  URL, and password sign-in works for restored accounts, so keep that window short.
 
 - **R3.** Skip steps 6 and 8: don't touch Cloudflare or Railway.
 - **R4.** The same day, delete the Blueprint first, then exactly `actionhub-web`,

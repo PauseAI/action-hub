@@ -1,5 +1,6 @@
-// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by the cron service
-// (.railway/railway.ts), which carries only Node and this file, so it imports nothing but Node.
+// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by Railway's cron service
+// (.railway/railway.ts) and, on the standby, by render.yaml's cron job; each carries only Node and
+// this file, so it imports nothing but Node.
 //
 // Environment:
 //   CRON_SECRET            required; sent as the bearer token
