@@ -94,11 +94,12 @@ async function liveCallByToken(token: string) {
   return call
 }
 
-const NO_PENDING_LUMA_EMAIL = {
+/** No link waiting. The change is still stamped, so a link request begun before it saves nothing. */
+const noPendingLumaEmail = () => ({
   pendingLumaEmail: null,
   lumaEmailToken: null,
-  lumaEmailRequestedAt: null,
-} as const
+  lumaEmailRequestedAt: new Date(),
+})
 
 /** The lead, or a global admin, gives anyone's Luma email and sees it; a deputy only their own. */
 const setsLumaEmails = (context: {
@@ -424,7 +425,12 @@ export const onboardingRouter = {
           data: { lumaStale: true },
         }),
       ])
-      if (before.meetLink && !input.meetLink) {
+      const onLuma =
+        lumaIsLive() &&
+        (await prisma.onboardingCall.count({
+          where: { lumaEventId: { not: null }, cancelledAt: null, startsAt: { gt: new Date() } },
+        })) > 0
+      if (onLuma && before.meetLink && !input.meetLink) {
         // Luma's API has no way to take a meeting link off an event (lib/luma.ts).
         return {
           message: 'Saved. Luma keeps the old Meet link: take it off each event on Luma itself',
@@ -507,7 +513,7 @@ export const onboardingRouter = {
       if (lumaEmail === null || lumaEmail === volunteer.email?.toLowerCase()) {
         await prisma.onboardingMember.update({
           where: { volunteerId: input.volunteerId },
-          data: { lumaEmail: null, ...NO_PENDING_LUMA_EMAIL },
+          data: { lumaEmail: null, ...noPendingLumaEmail() },
         })
         return {
           message: volunteer.emailConfirmed
@@ -518,16 +524,19 @@ export const onboardingRouter = {
       if (lumaEmail === member.lumaEmail) {
         await prisma.onboardingMember.update({
           where: { volunteerId: input.volunteerId },
-          data: NO_PENDING_LUMA_EMAIL,
+          data: noPendingLumaEmail(),
         })
         return { message: `${lumaEmail} is already their Luma email` }
       }
       // Each link sent is an email to an address nobody has vouched for.
-      const { allowed } = checkRateLimit(
-        context.request,
-        `onboarding-luma-email:${input.volunteerId}`,
-        { limit: 5, windowMs: 60 * 60 * 1000 },
-      )
+      const hour = 60 * 60 * 1000
+      const allowed =
+        checkRateLimit(context.request, `onboarding-luma-email:${input.volunteerId}`, {
+          limit: 5,
+          windowMs: hour,
+        }).allowed &&
+        checkRateLimit(context.request, 'onboarding-luma-email', { limit: 20, windowMs: hour })
+          .allowed
       if (!allowed) {
         throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many links sent; try later' })
       }
@@ -557,6 +566,7 @@ export const onboardingRouter = {
         },
       })
       if (count === 0) {
+        if (!(await isMember(input.volunteerId))) throw new ORPCError('NOT_FOUND')
         throw new ORPCError('CONFLICT', {
           message: 'Their Luma email changed meanwhile; try again',
         })
@@ -579,7 +589,7 @@ export const onboardingRouter = {
       const member = await memberByLumaToken(input.token)
       const { count } = await prisma.onboardingMember.updateMany({
         where: { volunteerId: member.volunteerId, lumaEmailToken: input.token },
-        data: { lumaEmail: member.pendingLumaEmail, ...NO_PENDING_LUMA_EMAIL },
+        data: { lumaEmail: member.pendingLumaEmail, ...noPendingLumaEmail() },
       })
       if (count === 0) throw linkGone()
       return { message: `Confirmed: ${member.pendingLumaEmail} is added to their Luma events` }

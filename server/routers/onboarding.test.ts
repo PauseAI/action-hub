@@ -466,8 +466,17 @@ describe('the lead’s tools', () => {
     })
     expect((await call(c.id)).lumaStale).toBe(true)
     expect(await clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: null })).toEqual({
+      message: 'Saved; Luma is updated within the hour',
+    })
+    // Where events are on Luma, the lead is told the old link stays on them.
+    vi.stubEnv('LUMA_API_KEY', 'key')
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    await prisma.onboardingCall.update({ where: { id: c.id }, data: { lumaEventId: 'evt-1' } })
+    await clientAs(lead).onboarding.saveSettings(settings)
+    expect(await clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: null })).toEqual({
       message: 'Saved. Luma keeps the old Meet link: take it off each event on Luma itself',
     })
+    vi.unstubAllEnvs()
     await expect(
       clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: 'javascript:alert(1)' }),
     ).rejects.toMatchObject(badRequest)
@@ -687,16 +696,45 @@ describe('the team', () => {
     ).toMatchObject({ pendingLumaEmail: 'newer@luma.test' })
   })
 
-  it('limits how many links are sent', async () => {
+  it('limits how many links are sent, for each member and in all', async () => {
     const { member } = await team()
+    const give = () =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: 'x@luma.test' })
     rateLimit.denyNext(60_000)
-    await expect(
-      clientAs(member).onboarding.setLumaEmail({
-        volunteerId: member.id,
-        lumaEmail: 'x@luma.test',
-      }),
-    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
+    await expect(give()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
+    rateLimit.allowNext()
+    rateLimit.denyNext(60_000)
+    await expect(give()).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
     expect(emails.sent).toHaveLength(0)
+  })
+
+  it('saves no link from a request overtaken by clearing the address', async () => {
+    const { member } = await team()
+    const give = (lumaEmail: string | null) =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail })
+    const send = emails.send.bind(emails)
+    emails.send = async (email) => {
+      emails.send = send
+      await give(null)
+      return send(email)
+    }
+    await expect(give('slow@luma.test')).rejects.toMatchObject(conflict)
+    expect(
+      await prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } }),
+    ).toMatchObject({ pendingLumaEmail: null, lumaEmailToken: null })
+  })
+
+  it('says so when the member left the team while their link was sent', async () => {
+    const { lead, member } = await team()
+    const send = emails.send.bind(emails)
+    emails.send = async (email) => {
+      emails.send = send
+      await prisma.onboardingMember.delete({ where: { volunteerId: member.id } })
+      return send(email)
+    }
+    await expect(
+      clientAs(lead).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: 'x@luma.test' }),
+    ).rejects.toMatchObject(notFound)
   })
 
   it('stops a Luma email link working for someone no longer able to sign in', async () => {

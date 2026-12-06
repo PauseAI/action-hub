@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { lumaClient, type LumaClient } from '@/lib/luma'
 import {
@@ -225,16 +226,20 @@ async function pushToLuma(
           lumaEventId: { not: null },
           startsAt: { gt: new Date(now.getTime() - CALL_MINUTES * 60 * 1000) },
         },
+        // A host taken off, as when their account is deleted, comes off the event however late.
+        {
+          lumaEventId: { not: null },
+          cancelledAt: null,
+          hostId: null,
+          lumaHostEmail: { not: null },
+        },
       ],
     },
     select: { id: true },
     orderBy: { startsAt: 'asc' },
   })
   for (const { id } of stale) {
-    if (!(await lease.renew())) {
-      tally.errors.push('another run took over Luma')
-      break
-    }
+    if (!(await lease.renew())) break
     const { count } = await prisma.onboardingCall.updateMany({
       where: { id, lumaStale: true },
       data: { lumaStale: false },
@@ -292,12 +297,18 @@ async function pushToLuma(
 }
 
 /** Reads how many have registered for each call in the next GUEST_COUNT_DAYS, and its page. */
-async function readGuests(now: Date, client: LumaClient, errors: string[]): Promise<void> {
+async function readGuests(
+  now: Date,
+  client: LumaClient,
+  errors: string[],
+  lease: LumaLease,
+): Promise<void> {
   const calls = await prisma.onboardingCall.findMany({
     where: { ...upcoming(now, GUEST_COUNT_DAYS), lumaEventId: { not: null } },
     select: { id: true, lumaEventId: true },
   })
   for (const call of calls) {
+    if (!(await lease.renew())) break
     try {
       const { url, approvedGuests } = await client.getEvent(call.lumaEventId!)
       await prisma.onboardingCall.update({
@@ -320,6 +331,8 @@ const LUMA_LEASE_MS = 10 * 60 * 1000
  */
 class LumaLease {
   private until: Date | null = null
+  /** Another run took the lease after this one's ran out, so this one stopped. */
+  lost = false
 
   /** Takes the lease unless another run holds it. */
   async take(): Promise<boolean> {
@@ -341,6 +354,7 @@ class LumaLease {
       data: { lumaLeaseUntil: until },
     })
     if (count === 1) this.until = until
+    else this.lost = true
     return count === 1
   }
 
@@ -370,10 +384,12 @@ export async function runOnboardingCallsJob(now: Date = new Date()) {
   let tally: LumaTally
   try {
     tally = await pushToLuma(now, client, settings, lease)
-    await readGuests(now, client, tally.errors)
+    await readGuests(now, client, tally.errors, lease)
   } finally {
-    await lease.release()
+    // Left to run out if this fails, so the failure that matters is the one reported.
+    await lease.release().catch((err: unknown) => logger.error({ err }, 'Luma lease not released'))
   }
+  if (lease.lost) tally.errors.push('another run took over Luma')
   if (tally.errors.length > 0) throw new Error(`Luma: ${tally.errors.join('; ')}`)
   const { created, updated, cancelled } = tally
   return { freed, made, reminded, asked, created, updated, cancelled }

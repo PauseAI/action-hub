@@ -357,6 +357,38 @@ describe('keeping Luma in step', () => {
     expect(await runOnboardingCallsJob(now)).toMatchObject({ created: 1 })
   })
 
+  it('takes a host off an event however long after the call they come off it', async () => {
+    const host = await createOnboardingMember()
+    const call = await createOnboardingCall({ startsAt: inDays(5), hostId: host.id })
+    await runOnboardingCallsJob(now)
+    const [event] = luma.live
+    await prisma.onboardingCall.update({
+      where: { id: call.id },
+      data: { startsAt: inDays(-1), hostId: null, lumaStale: true },
+    })
+    await runOnboardingCallsJob(now)
+    expect(event.hosts).toEqual([])
+    const after = await prisma.onboardingCall.findUniqueOrThrow({ where: { id: call.id } })
+    expect(after.lumaHostEmail).toBeNull()
+  })
+
+  it('reports Luma’s failure, not the lease’s, when both fail', async () => {
+    await createOnboardingCall({ startsAt: inDays(5) })
+    luma.failNext()
+    const real = prisma.onboardingSettings.updateMany.bind(prisma.onboardingSettings)
+    const spy = vi.spyOn(prisma.onboardingSettings, 'updateMany')
+    spy.mockImplementation((async (args: { data: { lumaLeaseUntil?: Date | null } }) => {
+      if (args.data.lumaLeaseUntil === null) throw new Error('database gone')
+      return real(args as never)
+    }) as never)
+    try {
+      await expect(runOnboardingCallsJob(now)).rejects.toThrow('Luma is down')
+    } finally {
+      spy.mockRestore()
+    }
+    await prisma.onboardingSettings.update({ where: { id: 1 }, data: { lumaLeaseUntil: null } })
+  })
+
   it('sends a call as it is when Luma gets to it, not as the run found it', async () => {
     await createOnboardingCall({ startsAt: inDays(5) })
     const later = await createOnboardingCall({ startsAt: inDays(6) })
