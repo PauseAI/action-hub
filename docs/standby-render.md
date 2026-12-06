@@ -102,9 +102,9 @@ Write down the time you start each step; it tells us how long a failover takes.
    uses, and teardown deletes these three by name. If the page shows other names, stop.
 4. **Apply.** Render creates the database, then builds and deploys the web service (about ten
    minutes; the build compiles the whole app). Its first start migrates the empty database.
-5. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, any
-   push to `main` re-applies `render.yaml`, which empties the database's **Access Control** list
-   in the middle of a restore and recreates whatever teardown has already deleted.
+5. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, a push
+   to `main` that changes `render.yaml` re-applies it, which empties the database's **Access
+   Control** list in the middle of a restore and recreates whatever teardown has already deleted.
 
 Render only asks for these values when the Blueprint is created. To change one later, edit it on
 the service's **Environment** page and pick **Save and deploy**: **Save only** leaves the running
@@ -148,8 +148,7 @@ it called.
    BACKUP_B2_READ_SECRET=<applicationKey from "actionhub-backup-read">
    ```
 
-4. Check the host in `RESTORE_DATABASE_URL` (after the `@`, up to the `/`) is the one on
-   `actionhub-db`'s **Info** page in the dashboard. Then, in the checkout of `main`:
+4. In the checkout of `main`:
 
    ```bash
    npm run restore-standby -- --env ~/standby.env
@@ -164,16 +163,19 @@ it called.
    refuses any database but a new standby's: one holding volunteers, or one that isn't Action
    Hub's, so a wrong URL can't wipe anything. If it fails partway, it empties the standby again
    and can simply be run again. At the end it prints how many volunteers it restored. None counts
-   as a failure, since `/api/health` would answer for an empty database too.
+   as a failure, since `/api/health` would answer for an empty database too. If it fails after
+   the restore finished, while counting (a dropped connection, say), run it again: its refusal
+   then names how many volunteers the standby holds, and the standby is ready.
 
    If it refuses the standby itself because it holds volunteers (someone signed up before step
    2), or says it could not empty it, empty it by hand and run it again:
    `psql "<External Database URL>" -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public'`. This
    erases the standby's database: run it only before step 5, and only after checking the URL's
-   host against `actionhub-db`'s **Info** page, as above.
+   host (after the `@`, up to the `/`) is the one on `actionhub-db`'s **Info** page.
 
-5. On `actionhub-db`, **Access Control**, remove your IP address again. Nothing else does it for
-   you in a rehearsal, where Auto Sync is off.
+5. On `actionhub-db`, **Access Control**, remove your IP address again. Don't count on a
+   Blueprint sync to do it: one runs only when `render.yaml` changes on `main`, and never in a
+   rehearsal, where Auto Sync is off.
 6. Delete `~/standby.env` and the identity file.
 
 ### 5. Resume the web service and check it
@@ -201,11 +203,8 @@ it called.
 ### 7. Resume the cron job
 
 Only now, so the emails it sends link to a domain that works. On `actionhub-cron`, **Resume**,
-then **Trigger Run**. Its log must show
-`[cron-trigger] POST https://<web>.onrender.com/api/cron/daily`, with the web service's own URL.
-If it shows `action.pauseai.info` or `CRON_URL is not set`, stop: suspend the cron job, fix
-`CRON_URL` (step 3) and run it again. The log then shows `HTTP 200` and the jobs' results, and
-healthchecks.io shows the run.
+then **Trigger Run**. Its log shows the `POST` going to the web service's `onrender.com` URL,
+then `HTTP 200` and the jobs' results, and healthchecks.io shows the run.
 
 Tell Harry and the team that Action Hub is on the standby, and from what time data was lost.
 

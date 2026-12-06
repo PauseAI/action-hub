@@ -66,32 +66,16 @@ describe('restoreStandby', () => {
   )
 
   it(
-    'fails on a backup with no volunteers and empties the standby, so a good one restores next',
+    'refuses a backup with no volunteers, and the standby then takes a good one',
     async () => {
-      const empty = await dumpOf((db) =>
-        db.query('CREATE TABLE volunteers (id int PRIMARY KEY, name text)'),
-      )
+      const empty = await dumpOf(migrateEmpty)
       const dump = await productionDump()
       await withScratchDb(async (db, url) => {
-        await migrateEmpty(db)
         await expect(restoreStandby(empty, url)).rejects.toThrow(
           /The restore finished but left no volunteers: the backup is empty/,
         )
-        expect(await tables(db)).toEqual([])
 
         expect(await restoreStandby(dump, url)).toBe(1)
-      })
-    },
-    SCRATCH_TEST_TIMEOUT_MS,
-  )
-
-  it(
-    'fails on a backup with no volunteers table and empties the standby',
-    async () => {
-      const other = await dumpOf((db) => db.query('CREATE TABLE invoices (id int)'))
-      await withScratchDb(async (db, url) => {
-        await expect(restoreStandby(other, url)).rejects.toThrow()
-        expect(await tables(db)).toEqual([])
       })
     },
     SCRATCH_TEST_TIMEOUT_MS,

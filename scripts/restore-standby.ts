@@ -113,9 +113,9 @@ async function restoredVolunteers(db: Client): Promise<number> {
 /**
  * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
  * and returns the number of volunteers restored (`restoredVolunteers`), refusing first unless it
- * is a new standby (`assertNewStandby`). A failed restore or count empties the schema again, so
- * the next attempt is not refused over a partial copy; if that fails too, the first error is the
- * one thrown.
+ * is a new standby (`assertNewStandby`). A failed restore empties the schema again, so the next
+ * attempt is not refused over a partial copy; if that fails too, the restore's error is the one
+ * thrown.
  */
 export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
@@ -124,17 +124,17 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<n
   })
   try {
     restoreIntoEmptySchema(dump, dbUrl)
-    return await withClient(dbUrl, restoredVolunteers)
   } catch (err) {
     try {
       await withClient(dbUrl, emptyPublicSchema)
     } catch (cleanup) {
       logger.error(
-        `Could not empty the standby after the restore failed (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
+        `Could not empty the standby after the failed restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
       )
     }
     throw err
   }
+  return withClient(dbUrl, restoredVolunteers)
 }
 
 async function main(args: string[]): Promise<void> {

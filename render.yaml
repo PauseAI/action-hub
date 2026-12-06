@@ -16,7 +16,8 @@ databases:
     # Production's Railway volume is 5 GB.
     diskSizeGB: 5
     # Closed to the internet: the services reach it over Render's private network. The restore
-    # and failback add the deputy's own IP for as long as they need it, then remove it.
+    # and failback add the deputy's own IP for as long as they need it, then remove it. A
+    # Blueprint sync also closes it.
     ipAllowList: []
 
 services:
