@@ -136,26 +136,61 @@ type LumaTally = { created: number; updated: number; cancelled: number; errors: 
 
 type Settings = Awaited<ReturnType<typeof onboardingSettings>>
 
+const HOST_SELECT = {
+  select: {
+    name: true,
+    email: true,
+    emailConfirmed: true,
+    onboardingMember: { select: { lumaEmail: true } },
+  },
+} as const
+
+type Host = {
+  name: string
+  email: string | null
+  emailConfirmed: boolean
+  onboardingMember: { lumaEmail: string | null } | null
+} | null
+
 /**
- * Makes the event's API-added host the call's host, by their confirmed Luma address or else their
- * confirmed Action Hub one: a Luma host manages the event and sees who registered.
+ * The address a call's host is made a host of its Luma event under: their confirmed Luma address,
+ * or else their Action Hub one while it is confirmed. A Luma host manages the event and sees who
+ * registered, so no unconfirmed address is used.
  */
+function lumaHostEmail(host: Host): string | null {
+  if (!host) return null
+  return host.onboardingMember?.lumaEmail ?? (host.emailConfirmed ? host.email : null)
+}
+
+/**
+ * Marks each coming call whose event shows its host under an address that is no longer theirs,
+ * as after a change of Luma or Action Hub email, so pushToLuma puts the right one on.
+ */
+async function markHostChanges(now: Date): Promise<void> {
+  const calls = await prisma.onboardingCall.findMany({
+    where: {
+      lumaStale: false,
+      lumaEventId: { not: null },
+      cancelledAt: null,
+      startsAt: { gt: now },
+    },
+    select: { id: true, lumaHostEmail: true, host: HOST_SELECT },
+  })
+  const changed = calls.filter((c) => lumaHostEmail(c.host) !== c.lumaHostEmail).map((c) => c.id)
+  if (changed.length === 0) return
+  await prisma.onboardingCall.updateMany({
+    where: { id: { in: changed } },
+    data: { lumaStale: true },
+  })
+}
+
+/** Makes the event's API-added host the call's host (lumaHostEmail). */
 async function syncHost(
   client: LumaClient,
   eventId: string,
-  call: {
-    id: number
-    lumaHostEmail: string | null
-    host: {
-      name: string
-      email: string | null
-      emailConfirmed: boolean
-      onboardingMember: { lumaEmail: string | null } | null
-    } | null
-  },
+  call: { id: number; lumaHostEmail: string | null; host: Host },
 ) {
-  const own = call.host?.emailConfirmed ? call.host.email : null
-  const email = call.host ? (call.host.onboardingMember?.lumaEmail ?? own) : null
+  const email = lumaHostEmail(call.host)
   if (email === call.lumaHostEmail) return
   if (call.lumaHostEmail) {
     await client.removeHost(eventId, call.lumaHostEmail)
@@ -169,13 +204,14 @@ async function syncHost(
 
 /**
  * Sends Luma each call it is out of date on: those up to WEEKS_AHEAD, and any further or just
- * started that already has an event, so a move or a late cancellation reaches it. Each call is
- * claimed by clearing its stale mark before Luma is called, so an overlapping run skips it and an
- * edit made meanwhile marks it again for the next run.
+ * started that already has an event, so a move or a late cancellation reaches it. Each call's
+ * stale mark is cleared before it is read and Luma is called, so an edit made meanwhile marks it
+ * again for the next run.
  */
 async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Promise<LumaTally> {
   const tally: LumaTally = { created: 0, updated: 0, cancelled: 0, errors: [] }
-  const calls = await prisma.onboardingCall.findMany({
+  await markHostChanges(now)
+  const stale = await prisma.onboardingCall.findMany({
     where: {
       lumaStale: true,
       OR: [
@@ -186,24 +222,19 @@ async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Pr
         },
       ],
     },
-    include: {
-      host: {
-        select: {
-          name: true,
-          email: true,
-          emailConfirmed: true,
-          onboardingMember: { select: { lumaEmail: true } },
-        },
-      },
-    },
+    select: { id: true },
     orderBy: { startsAt: 'asc' },
   })
-  for (const call of calls) {
+  for (const { id } of stale) {
     const { count } = await prisma.onboardingCall.updateMany({
-      where: { id: call.id, lumaStale: true },
+      where: { id, lumaStale: true },
       data: { lumaStale: false },
     })
     if (count === 0) continue
+    const call = await prisma.onboardingCall.findUniqueOrThrow({
+      where: { id },
+      include: { host: HOST_SELECT },
+    })
     try {
       if (call.cancelledAt) {
         if (call.lumaEventId) {
@@ -268,6 +299,24 @@ async function readGuests(now: Date, client: LumaClient, errors: string[]): Prom
   }
 }
 
+/** How long a run may spend talking to Luma before its lock is let go. */
+const LUMA_LOCK_MS = 30 * 60 * 1000
+
+/**
+ * Runs `fn` unless another run, such as an admin's Run now beside the hourly trigger, is talking
+ * to Luma; then returns null. Two runs at once could each make an event for the same new call.
+ */
+function whileHoldingLuma<T>(fn: () => Promise<T>): Promise<T | null> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [{ held }] = await tx.$queryRaw<{ held: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtext('onboarding-calls:luma')) AS held`
+      return held ? fn() : null
+    },
+    { timeout: LUMA_LOCK_MS },
+  )
+}
+
 /**
  * Global Onboarding's hourly run (lib/onboarding.ts): makes calls from the regular slots, reminds
  * hosts, asks the team for cover and keeps Luma in step. A Luma failure is retried next hour, and
@@ -281,8 +330,12 @@ export async function runOnboardingCallsJob(now: Date = new Date()) {
   const asked = await askTeam(now)
   const client = lumaClient()
   if (!client) return { freed, made, reminded, asked, luma: 'off' as const }
-  const tally = await pushToLuma(now, client, settings)
-  await readGuests(now, client, tally.errors)
+  const tally = await whileHoldingLuma(async () => {
+    const tally = await pushToLuma(now, client, settings)
+    await readGuests(now, client, tally.errors)
+    return tally
+  })
+  if (!tally) return { freed, made, reminded, asked, luma: 'busy' as const }
   if (tally.errors.length > 0) throw new Error(`Luma: ${tally.errors.join('; ')}`)
   const { created, updated, cancelled } = tally
   return { freed, made, reminded, asked, created, updated, cancelled }

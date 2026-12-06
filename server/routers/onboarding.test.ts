@@ -8,6 +8,7 @@ import {
   createVolunteer,
 } from '@/test/factories'
 import { emails, linkParam } from '@/test/fakes/email'
+import { rateLimit } from '@/test/fakes/rate-limit'
 import { anon, clientAs } from '@/test/rpc'
 
 const forbidden = { code: 'FORBIDDEN' }
@@ -517,8 +518,6 @@ describe('the team', () => {
 
   it('uses a Luma email only once someone follows the link emailed to it', async () => {
     const { member } = await team()
-    const hosted = await createOnboardingCall({ hostId: member.id })
-    await prisma.onboardingCall.update({ where: { id: hosted.id }, data: { lumaStale: false } })
     expect(
       await clientAs(member).onboarding.setLumaEmail({
         volunteerId: member.id,
@@ -528,7 +527,6 @@ describe('the team', () => {
     const row = () =>
       prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } })
     expect(await row()).toMatchObject({ lumaEmail: null, pendingLumaEmail: 'max@personal.test' })
-    expect((await call(hosted.id)).lumaStale).toBe(false)
 
     const sent = emails.lastTo('max@personal.test')
     expect(sent.subject).toBe(ONBOARDING_SUBJECTS.lumaEmail)
@@ -548,8 +546,16 @@ describe('the team', () => {
       pendingLumaEmail: null,
       lumaEmailToken: null,
     })
-    expect((await call(hosted.id)).lumaStale).toBe(true)
     await expect(anon().onboarding.confirmLumaEmail({ token })).rejects.toMatchObject(notFound)
+
+    // Given again, it is already theirs: no link, and nothing left waiting.
+    expect(
+      await clientAs(member).onboarding.setLumaEmail({
+        volunteerId: member.id,
+        lumaEmail: 'max@personal.test',
+      }),
+    ).toEqual({ message: 'max@personal.test is already their Luma email' })
+    expect(emails.to('max@personal.test')).toHaveLength(1)
   })
 
   it('keeps an unconfirmed Luma email until its link expires or a newer one is sent', async () => {
@@ -572,25 +578,45 @@ describe('the team', () => {
     )
   })
 
+  it('confirms nothing from a link replaced while it was being confirmed', async () => {
+    const { member } = await team()
+    const give = (lumaEmail: string) =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail })
+    await give('old@luma.test')
+    const old = linkParam(emails.lastTo('old@luma.test'), 'token')!
+    const real = prisma.onboardingMember.findFirst.bind(prisma.onboardingMember)
+    const spy = vi.spyOn(prisma.onboardingMember, 'findFirst')
+    spy.mockImplementationOnce((async (args: never) => {
+      const before = await real(args)
+      await give('new@luma.test')
+      return before
+    }) as never)
+    await expect(anon().onboarding.confirmLumaEmail({ token: old })).rejects.toMatchObject(notFound)
+    spy.mockRestore()
+    expect(
+      await prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } }),
+    ).toMatchObject({ lumaEmail: null, pendingLumaEmail: 'new@luma.test' })
+  })
+
   it('goes back to the Action Hub email when cleared or given it, with no link', async () => {
     const { member } = await team()
-    const hosted = await createOnboardingCall({ hostId: member.id })
     await prisma.onboardingMember.update({
       where: { volunteerId: member.id },
       data: { lumaEmail: 'own@luma.test', pendingLumaEmail: 'new@luma.test', lumaEmailToken: 't' },
     })
-    await prisma.onboardingCall.update({ where: { id: hosted.id }, data: { lumaStale: false } })
-    await clientAs(member).onboarding.setLumaEmail({
-      volunteerId: member.id,
-      lumaEmail: member.email!.toUpperCase(),
-    })
+    expect(
+      await clientAs(member).onboarding.setLumaEmail({
+        volunteerId: member.id,
+        lumaEmail: member.email!.toUpperCase(),
+      }),
+    ).toEqual({ message: 'Their Action Hub email is used on Luma' })
     expect(
       await prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } }),
     ).toMatchObject({ lumaEmail: null, pendingLumaEmail: null, lumaEmailToken: null })
-    expect((await call(hosted.id)).lumaStale).toBe(true)
+    await prisma.volunteer.update({ where: { id: member.id }, data: { emailConfirmed: false } })
     expect(
       await clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
-    ).toEqual({ message: 'Their Action Hub email is used on Luma' })
+    ).toEqual({ message: 'Their Action Hub email is used on Luma once they confirm it' })
     expect(emails.sent).toHaveLength(0)
   })
 
@@ -629,15 +655,29 @@ describe('the team', () => {
     ).rejects.toMatchObject(notFound)
   })
 
-  it('says so when the link cannot be emailed', async () => {
+  it('leaves an earlier link working when a new one cannot be emailed', async () => {
     const { member } = await team()
+    const give = (lumaEmail: string) =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail })
+    await give('first@luma.test')
+    const first = linkParam(emails.lastTo('first@luma.test'), 'token')!
     emails.failNext()
+    await expect(give('second@luma.test')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    expect(await anon().onboarding.lumaEmailByToken({ token: first })).toMatchObject({
+      lumaEmail: 'first@luma.test',
+    })
+  })
+
+  it('limits how many links are sent', async () => {
+    const { member } = await team()
+    rateLimit.denyNext(60_000)
     await expect(
       clientAs(member).onboarding.setLumaEmail({
         volunteerId: member.id,
         lumaEmail: 'x@luma.test',
       }),
-    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
+    expect(emails.sent).toHaveLength(0)
   })
 
   it('stops a Luma email link working for someone no longer able to sign in', async () => {

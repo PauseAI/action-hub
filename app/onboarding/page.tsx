@@ -548,6 +548,8 @@ function Team({ overview }: { overview: Overview }) {
     onDone: () => setLeadEmail(''),
   })
   const namesDeputies = overview.role === 'LEAD' || overview.isAdmin
+  // The lead gives anyone's Luma email; a deputy sees them but gives only their own.
+  const setsLumaEmails = namesDeputies
   return (
     <section aria-labelledby="team-heading" className="mt-8">
       <H2 id="team-heading">The team</H2>
@@ -593,7 +595,7 @@ function Team({ overview }: { overview: Overview }) {
                 )}
               </span>
             )}
-            {(overview.manages || m.id === overview.me) && <LumaEmail member={m} />}
+            {(setsLumaEmails || m.id === overview.me) && <LumaEmail member={m} />}
           </li>
         ))}
       </ul>

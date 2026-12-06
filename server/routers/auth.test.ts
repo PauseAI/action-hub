@@ -845,8 +845,21 @@ describe('deleteAccount', () => {
       where: { volunteerId: me.id },
       data: { lumaEmail: 'own@luma.test', pendingLumaEmail: 'new@luma.test' },
     })
+    const past = await prisma.onboardingCall.create({
+      data: {
+        name: 'Call A',
+        startsAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        hostId: me.id,
+        actionToken: 'past-call-token',
+        lumaHostEmail: 'own@luma.test',
+      },
+    })
     await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
     expect(await prisma.onboardingMember.findUnique({ where: { volunteerId: me.id } })).toBeNull()
+    expect(
+      (await prisma.onboardingCall.findUniqueOrThrow({ where: { id: past.id } })).lumaHostEmail,
+    ).toBeNull()
+    await prisma.onboardingCall.delete({ where: { id: past.id } })
   })
 
   it('keeps the suppression of an address the account never confirmed', async () => {

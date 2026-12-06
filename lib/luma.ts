@@ -77,12 +77,15 @@ export class HttpLumaClient extends LumaClient {
     return id
   }
 
-  /** An empty `meeting_url` takes the link off, as Luma's other text fields are cleared. */
+  /**
+   * Luma's API has no documented way to take a meeting link off, so an event keeps its last one
+   * when the Meet link is cleared; the lead removes it on Luma.
+   */
   async updateEvent(id: string, event: LumaEventInput): Promise<void> {
     await this.call('POST', '/v1/events/update', {
       event_id: id,
       ...this.fields(event),
-      meeting_url: event.meetingUrl ?? '',
+      ...(event.meetingUrl && { meeting_url: event.meetingUrl }),
     })
   }
 

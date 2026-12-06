@@ -250,6 +250,16 @@ describe('Global Onboarding, as the lead', () => {
     expect(screen.queryByRole('form', { name: 'Set the lead' })).toBeNull()
   })
 
+  it('lets a deputy give only their own Luma email', async () => {
+    const deputy = await createOnboardingMember('DEPUTY', { name: 'Dana Deputy' })
+    await createOnboardingMember('MEMBER', { name: 'Max Member' })
+    await renderApp(<OnboardingPage />, { as: deputy })
+    expect(
+      await screen.findByRole('form', { name: "Dana Deputy's Luma email" }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: "Max Member's Luma email" })).toBeNull()
+  })
+
   it('lets a deputy remove members but not name deputies', async () => {
     const deputy = await createOnboardingMember('DEPUTY')
     await createOnboardingMember('DEPUTY', { name: 'Other Deputy' })
