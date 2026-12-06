@@ -282,9 +282,9 @@ and at least twice a year. **Read the warning at the top of this page first.**
     `"emails":0`. A daily job reports `{"skipped":"not due"}` instead before 08:00 UTC, or after
     it if the restored backup already holds that day's run. `applications-summary` may report
     `"sent":N`: that counts email attempts, each a `[EMAIL NOT CONFIGURED] Would send to ...`
-    line in the web service's logs. `csp-summary` may report `"sent":N` too: that counts in-app
-    notifications to technical admins, with at most one such line each, for those who get them
-    by email. No email leaves either way. No job should report `error`.
+    line in the web service's logs. `csp-summary` may report `"sent":N` too: that counts the
+    technical admins it tried to notify, with at most one such line each, for those who get
+    notifications by email. No email leaves either way. No job should report `error`.
 
   Render must show the run as succeeded: a job's error inside the `HTTP 200` makes the trigger
   exit 1. Sign-in is not checked, since Google refuses the `onrender.com` origin.

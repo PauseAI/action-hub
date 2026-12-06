@@ -75,7 +75,7 @@ describe('restoreStandby', () => {
       await withScratchDb(async (db, url) => {
         await migrateEmpty(db)
         await expect(restoreStandby(empty, url)).rejects.toThrow(
-          /The restore finished but left no volunteers/,
+          /The restore finished but left no volunteers: the backup is empty/,
         )
         expect(await tables(db)).toEqual([])
 
