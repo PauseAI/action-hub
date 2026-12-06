@@ -999,15 +999,23 @@ export function buildOnboardingCallHtml(name: string, email: OnboardingEmail): P
   )
 }
 
-/** A Global Onboarding reminder, cover request or swap (lib/onboarding-emails.ts). */
+/**
+ * A Global Onboarding reminder, cover request or swap (lib/onboarding-emails.ts). `essential` is for
+ * a link someone asked for, which the per-recipient cap keeps from flooding a stranger.
+ */
 export async function sendOnboardingCallEmail({
   to,
   name,
   email,
+  essential = false,
 }: {
   to: string
   name: string
   email: OnboardingEmail
+  essential?: boolean
 }): Promise<boolean> {
-  return sendEmail(to, email.subject, await buildOnboardingCallHtml(name, email))
+  const html = await buildOnboardingCallHtml(name, email)
+  return essential
+    ? sendEssentialEmail(to, email.subject, html)
+    : sendEmail(to, email.subject, html)
 }

@@ -85,7 +85,16 @@ async function remindHosts(now: Date, link: string | null): Promise<number> {
       where: { id: call.id, remindedAt: null, hostId: call.hostId },
       data: { remindedAt: now },
     })
-    if (count === 1 && (await emailMember(call.host!, reminderEmail(call, link)))) sent++
+    if (count === 0) continue
+    if (await emailMember(call.host!, reminderEmail(call, link))) {
+      sent++
+    } else {
+      // Released, so the next run tries again.
+      await prisma.onboardingCall.updateMany({
+        where: { id: call.id, remindedAt: now },
+        data: { remindedAt: null },
+      })
+    }
   }
   return sent
 }
@@ -106,10 +115,19 @@ async function askTeam(now: Date): Promise<number> {
     const reason: CoverReason = !call.host
       ? { kind: 'none' }
       : { kind: call.coverRequestedAt ? 'cover' : 'unconfirmed', hostName: call.host.name }
+    let reached = 0
     for (const member of await reachableTeam(call.hostId)) {
-      await emailMember(member, coverEmail(call, reason))
+      if (await emailMember(member, coverEmail(call, reason))) reached++
     }
-    asked++
+    if (reached > 0) {
+      asked++
+    } else {
+      // Nobody was reached, so the next run asks again.
+      await prisma.onboardingCall.updateMany({
+        where: { id: call.id, teamAskedAt: now },
+        data: { teamAskedAt: null },
+      })
+    }
   }
   return asked
 }
@@ -118,7 +136,10 @@ type LumaTally = { created: number; updated: number; cancelled: number; errors: 
 
 type Settings = Awaited<ReturnType<typeof onboardingSettings>>
 
-/** Makes the event's API-added host the call's host, by their Luma address or else Action Hub's. */
+/**
+ * Makes the event's API-added host the call's host, by their confirmed Luma address or else their
+ * confirmed Action Hub one: a Luma host manages the event and sees who registered.
+ */
 async function syncHost(
   client: LumaClient,
   eventId: string,
@@ -128,11 +149,13 @@ async function syncHost(
     host: {
       name: string
       email: string | null
+      emailConfirmed: boolean
       onboardingMember: { lumaEmail: string | null } | null
     } | null
   },
 ) {
-  const email = call.host ? (call.host.onboardingMember?.lumaEmail ?? call.host.email) : null
+  const own = call.host?.emailConfirmed ? call.host.email : null
+  const email = call.host ? (call.host.onboardingMember?.lumaEmail ?? own) : null
   if (email === call.lumaHostEmail) return
   if (call.lumaHostEmail) {
     await client.removeHost(eventId, call.lumaHostEmail)
@@ -145,25 +168,42 @@ async function syncHost(
 }
 
 /**
- * Sends Luma each call it is out of date on, up to WEEKS_AHEAD. The stale mark is cleared before
- * Luma is called, so an edit made meanwhile marks it again for the next run.
+ * Sends Luma each call it is out of date on: those up to WEEKS_AHEAD, and any further or just
+ * started that already has an event, so a move or a late cancellation reaches it. Each call is
+ * claimed by clearing its stale mark before Luma is called, so an overlapping run skips it and an
+ * edit made meanwhile marks it again for the next run.
  */
 async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Promise<LumaTally> {
   const tally: LumaTally = { created: 0, updated: 0, cancelled: 0, errors: [] }
   const calls = await prisma.onboardingCall.findMany({
     where: {
       lumaStale: true,
-      startsAt: { gt: now, lte: new Date(now.getTime() + WEEKS_AHEAD * 7 * DAY_MS) },
+      OR: [
+        { startsAt: { gt: now, lte: new Date(now.getTime() + WEEKS_AHEAD * 7 * DAY_MS) } },
+        {
+          lumaEventId: { not: null },
+          startsAt: { gt: new Date(now.getTime() - CALL_MINUTES * 60 * 1000) },
+        },
+      ],
     },
     include: {
       host: {
-        select: { name: true, email: true, onboardingMember: { select: { lumaEmail: true } } },
+        select: {
+          name: true,
+          email: true,
+          emailConfirmed: true,
+          onboardingMember: { select: { lumaEmail: true } },
+        },
       },
     },
     orderBy: { startsAt: 'asc' },
   })
   for (const call of calls) {
-    await prisma.onboardingCall.update({ where: { id: call.id }, data: { lumaStale: false } })
+    const { count } = await prisma.onboardingCall.updateMany({
+      where: { id: call.id, lumaStale: true },
+      data: { lumaStale: false },
+    })
+    if (count === 0) continue
     try {
       if (call.cancelledAt) {
         if (call.lumaEventId) {

@@ -118,6 +118,8 @@ const STAFF_ACTION = "a decision taken about someone else; it is that person's d
 export const OMITTED_LINKS: Readonly<Record<string, string>> = {
   'OnboardingMember.lumaEmail':
     'their own Luma address; the row is exported through OnboardingMember.volunteer',
+  'OnboardingMember.pendingLumaEmail':
+    'an address given as their Luma account, not yet confirmed; the row is exported through OnboardingMember.volunteer',
   'OnboardingCall.lumaHostEmail':
     'the address its host was added to Luma under; the call is exported through OnboardingCall.host',
   'AdminInvite.invitedBy': "invites sent to other people's addresses",
@@ -159,6 +161,7 @@ export const SECRET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ExperimentalOutreachLoginToken: ['tokenHash'],
   ExperimentalOutreachSession: ['tokenHash'],
   OnboardingCall: ['actionToken'],
+  OnboardingMember: ['lumaEmailToken'],
   PasswordResetToken: ['token'],
   RejectedApplication: ['emailHash'],
   Session: ['tokenHash'],

@@ -116,9 +116,11 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
   })
   const startsAt = new Date(call.startsAt)
   const mine = call.host?.id === overview.me
-  const canTake = !call.cancelled && overview.role !== null && !mine && call.takeable
+  // A started call stays on the page for an hour, with nothing left to do on it.
+  const open = !call.cancelled && !call.started
+  const canTake = open && overview.role !== null && !mine && call.takeable
   const swappable = overview.calls.filter(
-    (c) => !c.cancelled && c.host && c.host.id !== overview.me,
+    (c) => !c.cancelled && !c.started && c.host && c.host.id !== overview.me,
   )
   const title = `${call.name}, ${formatCallTime(startsAt)}`
 
@@ -152,7 +154,7 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
           </>
         )}
       </P>
-      {!call.cancelled && (
+      {open && (
         <div className="flex flex-wrap gap-2 mt-3">
           {canTake && (
             <Button
@@ -199,7 +201,7 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
           )}
         </div>
       )}
-      {mine && !call.cancelled && swappable.length > 0 && (
+      {mine && open && swappable.length > 0 && (
         <form
           className="flex flex-wrap items-end gap-2 mt-3"
           onSubmit={(e) => {
@@ -232,7 +234,7 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
           </Button>
         </form>
       )}
-      {overview.manages && !call.cancelled && (
+      {overview.manages && open && (
         <div className="mt-3 max-w-xs">
           <FormLabel htmlFor={`host-${call.id}`}>Host</FormLabel>
           <Select
@@ -495,28 +497,38 @@ function Settings({ overview }: { overview: Overview }) {
   )
 }
 
-/** Their own Luma account's address, so Luma shows them, not a blank profile, as host. */
+/**
+ * Their own Luma account's address, so Luma shows them, not a blank profile, as host. A new one
+ * is used once someone follows the link emailed to it.
+ */
 function LumaEmail({ member }: { member: Overview['members'][number] }) {
   const [value, setValue] = useState(member.lumaEmail ?? '')
   const save = useAction(orpc.onboarding.setLumaEmail.mutationOptions())
   const id = `luma-email-${member.id}`
   return (
-    <form
-      aria-label={`${member.name}'s Luma email`}
-      className="w-full flex flex-wrap items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save.mutate({ volunteerId: member.id, lumaEmail: value.trim() || null })
-      }}
-    >
-      <div className="flex-1 min-w-60">
-        <FormLabel htmlFor={id}>Luma email, if not their Action Hub one</FormLabel>
-        <Input id={id} type="email" value={value} onChange={(e) => setValue(e.target.value)} />
-      </div>
-      <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>
-        Save
-      </Button>
-    </form>
+    <>
+      <form
+        aria-label={`${member.name}'s Luma email`}
+        className="w-full flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate({ volunteerId: member.id, lumaEmail: value.trim() || null })
+        }}
+      >
+        <div className="flex-1 min-w-60">
+          <FormLabel htmlFor={id}>Luma email, if not their Action Hub one</FormLabel>
+          <Input id={id} type="email" value={value} onChange={(e) => setValue(e.target.value)} />
+        </div>
+        <Button type="submit" size="sm" variant="secondary" disabled={save.isPending}>
+          Save
+        </Button>
+      </form>
+      {member.pendingLumaEmail && (
+        <P className="w-full text-sm text-text-light m-0">
+          Waiting for {member.pendingLumaEmail} to be confirmed from the link emailed to it
+        </P>
+      )}
+    </>
   )
 }
 

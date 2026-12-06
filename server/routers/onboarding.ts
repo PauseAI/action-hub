@@ -11,7 +11,7 @@ import {
   slotFallsOn,
   takenIsConfirmed,
 } from '@/lib/onboarding'
-import { assignedEmail, swappedEmail } from '@/lib/onboarding-emails'
+import { assignedEmail, lumaEmailConfirmEmail, swappedEmail } from '@/lib/onboarding-emails'
 import {
   ELIGIBLE,
   emailMember,
@@ -27,6 +27,10 @@ import { adminProcedure, authedProcedure, publicProcedure } from '../procedures'
 const callId = z.object({ callId: z.number().int() })
 const name = z.string().trim().min(1).max(100)
 const future = z.date()
+
+const DAY_MS = 24 * 60 * 60 * 1000
+/** How long the link confirming a Luma email works. */
+const LUMA_EMAIL_LINK_DAYS = 7
 
 /** A team member, or a global admin, who sees everything a lead does. */
 const memberProcedure = authedProcedure.use(async ({ context, next }) => {
@@ -89,6 +93,38 @@ async function liveCallByToken(token: string) {
   return call
 }
 
+async function volunteerName(id: number) {
+  return (await prisma.volunteer.findUniqueOrThrow({ where: { id }, select: { name: true } })).name
+}
+
+/** Marks a host's coming calls for Luma, so their events get them under their current address. */
+const resendHostedEvents = (hostId: number) =>
+  prisma.onboardingCall.updateMany({
+    where: { hostId, cancelledAt: null, startsAt: { gt: new Date() } },
+    data: { lumaStale: true },
+  })
+
+async function memberByLumaToken(token: string) {
+  const member = await prisma.onboardingMember.findFirst({
+    where: {
+      lumaEmailToken: token,
+      lumaEmailRequestedAt: { gt: new Date(Date.now() - LUMA_EMAIL_LINK_DAYS * DAY_MS) },
+      volunteer: { deletedAt: null, suspendedAt: null },
+    },
+    select: {
+      volunteerId: true,
+      pendingLumaEmail: true,
+      volunteer: { select: { name: true } },
+    },
+  })
+  if (!member?.pendingLumaEmail) {
+    throw new ORPCError('NOT_FOUND', {
+      message: 'This link no longer works: it has expired or a newer one was sent',
+    })
+  }
+  return { ...member, pendingLumaEmail: member.pendingLumaEmail }
+}
+
 export const onboardingRouter = {
   /** Everything the section shows: calls from an hour ago on, the team and the regular slots. */
   overview: memberProcedure.handler(async ({ context }) => {
@@ -103,7 +139,12 @@ export const onboardingRouter = {
       prisma.onboardingMember.findMany({
         where: { volunteer: { deletedAt: null } },
         orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
-        select: { role: true, lumaEmail: true, volunteer: { select: { id: true, name: true } } },
+        select: {
+          role: true,
+          lumaEmail: true,
+          pendingLumaEmail: true,
+          volunteer: { select: { id: true, name: true } },
+        },
       }),
       prisma.onboardingSlot.findMany({ orderBy: [{ time: 'asc' }, { createdAt: 'asc' }] }),
       onboardingSettings(),
@@ -124,17 +165,22 @@ export const onboardingRouter = {
         confirmed: c.confirmedAt !== null,
         coverRequested: c.coverRequestedAt !== null,
         cancelled: c.cancelledAt !== null,
+        started: c.startsAt <= now,
         lumaUrl: c.lumaUrl,
         lumaGuests: c.lumaGuests,
         hostMayCancel: hostMayCancel(c, now),
         takeable: needsHost(c, now),
       })),
       // A member's Luma address is theirs to see, and the lead's and deputies'.
-      members: members.map((m) => ({
-        ...m.volunteer,
-        role: m.role,
-        lumaEmail: context.manages || m.volunteer.id === context.volunteer.id ? m.lumaEmail : null,
-      })),
+      members: members.map((m) => {
+        const shown = context.manages || m.volunteer.id === context.volunteer.id
+        return {
+          ...m.volunteer,
+          role: m.role,
+          lumaEmail: shown ? m.lumaEmail : null,
+          pendingLumaEmail: shown ? m.pendingLumaEmail : null,
+        }
+      }),
       slots: slots.map((s) => ({
         id: s.id,
         name: s.name,
@@ -192,6 +238,8 @@ export const onboardingRouter = {
         throw new ORPCError('BAD_REQUEST', { message: 'Pick a call someone else is hosting' })
       }
       const other = theirs.hostId
+      // Choosing a call this close is saying "I'm on", as taking one is.
+      const chosen = takenIsConfirmed(theirs.startsAt, new Date()) ? new Date() : null
       await prisma.$transaction(async (tx) => {
         const a = await tx.onboardingCall.updateMany({
           where: { id: mine.id, hostId: mine.hostId },
@@ -199,7 +247,7 @@ export const onboardingRouter = {
         })
         const b = await tx.onboardingCall.updateMany({
           where: { id: theirs.id, hostId: other },
-          data: freshHost(context.volunteer.id),
+          data: freshHost(context.volunteer.id, chosen),
         })
         if (a.count + b.count !== 2) {
           throw new ORPCError('CONFLICT', { message: 'One of those calls just changed' })
@@ -264,9 +312,12 @@ export const onboardingRouter = {
         throw new ORPCError('BAD_REQUEST', { message: 'Only a team member can host' })
       }
       if (input.hostId === call.hostId) return { message: 'No change' }
+      // A host the lead puts on a close call has agreed it with them; no reminder would come.
+      const confirmedAt =
+        input.hostId !== null && takenIsConfirmed(call.startsAt, new Date()) ? new Date() : null
       const updated = await prisma.onboardingCall.update({
         where: { id: call.id },
-        data: freshHost(input.hostId),
+        data: freshHost(input.hostId, confirmedAt),
         include: { host: true },
       })
       if (updated.host && updated.host.id !== context.volunteer.id) {
@@ -300,7 +351,11 @@ export const onboardingRouter = {
       if (slotId === undefined) {
         await prisma.onboardingSlot.create({ data })
       } else {
-        const slot = await prisma.onboardingSlot.update({ where: { id: slotId }, data })
+        const [slot] = await prisma.onboardingSlot.updateManyAndReturn({
+          where: { id: slotId },
+          data,
+        })
+        if (!slot) throw new ORPCError('NOT_FOUND', { message: 'That regular call was removed' })
         const open = await prisma.onboardingCall.findMany({
           where: { slotId, hostId: null, cancelledAt: null, startsAt: { gt: now } },
         })
@@ -313,9 +368,10 @@ export const onboardingRouter = {
               data: { name: slot.name, startsAt, lumaStale: true },
             })
           } else if (call.lumaEventId) {
+            // Freed from its slot day, so the slot can make that day's call again.
             await prisma.onboardingCall.update({
               where: { id: call.id },
-              data: { cancelledAt: now, lumaStale: true },
+              data: { cancelledAt: now, lumaStale: true, slotId: null, slotDay: null },
             })
           } else {
             await prisma.onboardingCall.delete({ where: { id: call.id } })
@@ -414,27 +470,90 @@ export const onboardingRouter = {
       return { message: 'Removed from the team' }
     }),
 
-  /** The address of a member's own Luma account; a member sets theirs, the lead anyone's. */
+  /**
+   * The address of a member's own Luma account; a member sets theirs, the lead anyone's. Luma makes
+   * it a manager of their events, who sees who registered, so an address other than their
+   * Action Hub one is used only once someone follows the link emailed to it.
+   */
   setLumaEmail: memberProcedure
     .input(z.object({ volunteerId: z.number().int(), lumaEmail: z.email().max(200).nullable() }))
     .handler(async ({ input, context }) => {
-      if (input.volunteerId !== context.volunteer.id && !context.manages) {
-        throw new ORPCError('FORBIDDEN')
+      const own = input.volunteerId === context.volunteer.id
+      if (!own && context.role !== 'LEAD' && !context.access.globalAdmin) {
+        throw new ORPCError('FORBIDDEN', {
+          message: "Only the lead sets someone else's Luma email",
+        })
       }
-      const lumaEmail = input.lumaEmail?.trim().toLowerCase() || null
-      await prisma.$transaction(async (tx) => {
-        const { count } = await tx.onboardingMember.updateMany({
-          where: { volunteerId: input.volunteerId },
-          data: { lumaEmail },
-        })
-        if (!count) throw new ORPCError('NOT_FOUND')
-        // Their coming events get them as host under the new address.
-        await tx.onboardingCall.updateMany({
-          where: { hostId: input.volunteerId, cancelledAt: null, startsAt: { gt: new Date() } },
-          data: { lumaStale: true },
-        })
+      const member = await prisma.onboardingMember.findUnique({
+        where: { volunteerId: input.volunteerId },
+        select: { volunteer: { select: { email: true } } },
       })
-      return { message: lumaEmail ? 'Luma email saved' : 'Luma email cleared' }
+      if (!member) throw new ORPCError('NOT_FOUND')
+      const lumaEmail = input.lumaEmail?.trim().toLowerCase() || null
+      if (lumaEmail === null || lumaEmail === member.volunteer.email?.toLowerCase()) {
+        await prisma.$transaction([
+          prisma.onboardingMember.update({
+            where: { volunteerId: input.volunteerId },
+            data: {
+              lumaEmail: null,
+              pendingLumaEmail: null,
+              lumaEmailToken: null,
+              lumaEmailRequestedAt: null,
+            },
+          }),
+          resendHostedEvents(input.volunteerId),
+        ])
+        return { message: 'Their Action Hub email is used on Luma' }
+      }
+      const token = newActionToken()
+      await prisma.onboardingMember.update({
+        where: { volunteerId: input.volunteerId },
+        data: {
+          pendingLumaEmail: lumaEmail,
+          lumaEmailToken: token,
+          lumaEmailRequestedAt: new Date(),
+        },
+      })
+      const who = own ? context.volunteer.name : await volunteerName(input.volunteerId)
+      const sent = await emailMember(
+        { name: 'there', email: lumaEmail },
+        lumaEmailConfirmEmail(who, token),
+        { essential: true },
+      )
+      if (!sent) {
+        throw new ORPCError('SERVICE_UNAVAILABLE', {
+          message: "We couldn't email that address; try again later",
+        })
+      }
+      return { message: `We've emailed ${lumaEmail} a link to confirm it` }
+    }),
+
+  /** What a Luma email link confirms, for the page it opens; no sign-in needed. */
+  lumaEmailByToken: publicProcedure
+    .input(z.object({ token: z.string().min(1).max(100) }))
+    .handler(async ({ input }) => {
+      const member = await memberByLumaToken(input.token)
+      return { name: member.volunteer.name, lumaEmail: member.pendingLumaEmail }
+    }),
+
+  /** The link's "Confirm", which puts the address on the member's coming events. */
+  confirmLumaEmail: publicProcedure
+    .input(z.object({ token: z.string().min(1).max(100) }))
+    .handler(async ({ input }) => {
+      const member = await memberByLumaToken(input.token)
+      await prisma.$transaction([
+        prisma.onboardingMember.update({
+          where: { volunteerId: member.volunteerId },
+          data: {
+            lumaEmail: member.pendingLumaEmail,
+            pendingLumaEmail: null,
+            lumaEmailToken: null,
+            lumaEmailRequestedAt: null,
+          },
+        }),
+        resendHostedEvents(member.volunteerId),
+      ])
+      return { message: `Confirmed: ${member.pendingLumaEmail} is added to their Luma events` }
     }),
 
   /** The lead names deputies, who can then manage the team too. */

@@ -98,11 +98,13 @@ describe('reminding hosts', () => {
     expect(emails.sent).toHaveLength(0)
   })
 
-  it('carries on when a reminder cannot be sent', async () => {
+  it('carries on when a reminder cannot be sent, and sends it next run', async () => {
     const host = await createOnboardingMember()
     await createOnboardingCall({ hostId: host.id, startsAt: inDays(3) })
     emails.failNext()
     expect(await runOnboardingCallsJob(now)).toMatchObject({ reminded: 0 })
+    expect(await runOnboardingCallsJob(now)).toMatchObject({ reminded: 1 })
+    expect(emails.lastTo(host.email!).subject).toContain('Are you on')
   })
 })
 
@@ -137,6 +139,15 @@ describe('asking the team for cover', () => {
       true,
     )
     expect(html.some((h) => h.includes('Nobody is hosting it yet'))).toBe(true)
+  })
+
+  it('asks again next run when nobody on the team could be emailed', async () => {
+    const other = await createOnboardingMember()
+    await createOnboardingCall({ startsAt: inDays(3) })
+    emails.failNext()
+    expect(await runOnboardingCallsJob(now)).toMatchObject({ asked: 0 })
+    expect(await runOnboardingCallsJob(now)).toMatchObject({ asked: 1 })
+    expect(emails.to(other.email!)).toHaveLength(1)
   })
 })
 
@@ -211,6 +222,16 @@ describe('keeping Luma in step', () => {
     await prisma.onboardingCall.update({ where: { id: call.id }, data: { lumaStale: true } })
     await runOnboardingCallsJob(now)
     expect(event.hosts).toEqual(['own@luma.test'])
+    // An Action Hub address that was never confirmed is not made a host.
+    await prisma.onboardingMember.update({
+      where: { volunteerId: second.id },
+      data: { lumaEmail: null },
+    })
+    await prisma.volunteer.update({ where: { id: second.id }, data: { emailConfirmed: false } })
+    await prisma.onboardingCall.update({ where: { id: call.id }, data: { lumaStale: true } })
+    await runOnboardingCallsJob(now)
+    expect(event.hosts).toEqual([])
+    await prisma.volunteer.update({ where: { id: second.id }, data: { emailConfirmed: true } })
     await prisma.onboardingCall.update({
       where: { id: call.id },
       data: { hostId: null, lumaStale: true },
@@ -237,6 +258,51 @@ describe('keeping Luma in step', () => {
     // Touched again, as by a change of host, it does not ask Luma to cancel it twice.
     await prisma.onboardingCall.update({ where: { id: call.id }, data: { lumaStale: true } })
     expect(await runOnboardingCallsJob(now)).toMatchObject({ cancelled: 0 })
+  })
+
+  it('cancels an event whose call was cancelled as it started, and moves one moved far ahead', async () => {
+    const late = await createOnboardingCall({ startsAt: inDays(1) })
+    const moved = await createOnboardingCall({ startsAt: inDays(2) })
+    await runOnboardingCallsJob(now)
+    const [lateEvent, movedEvent] = luma.live
+    await prisma.onboardingCall.update({
+      where: { id: late.id },
+      data: {
+        startsAt: new Date(now.getTime() - 10 * 60 * 1000),
+        cancelledAt: now,
+        lumaStale: true,
+      },
+    })
+    await prisma.onboardingCall.update({
+      where: { id: moved.id },
+      data: { startsAt: inDays(42), lumaStale: true },
+    })
+    expect(await runOnboardingCallsJob(now)).toMatchObject({ cancelled: 1, updated: 1 })
+    expect(lateEvent.cancelled).toBe(true)
+    expect(movedEvent.startAt).toEqual(inDays(42))
+  })
+
+  it('makes one event per call when two runs overlap', async () => {
+    await createOnboardingCall({ startsAt: inDays(5) })
+    await createOnboardingCall({ startsAt: inDays(6) })
+    // The first run is held in Luma on its first call while a second run does both.
+    const create = luma.createEvent.bind(luma)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let entered!: () => void
+    const inLuma = new Promise<void>((resolve) => (entered = resolve))
+    luma.createEvent = async (event) => {
+      luma.createEvent = create
+      entered()
+      await held
+      return create(event)
+    }
+    const first = runOnboardingCallsJob(now)
+    await inLuma
+    await runOnboardingCallsJob(now)
+    release()
+    await first
+    expect(luma.events.size).toBe(2)
   })
 
   it('leaves Luma alone for a call cancelled before it got there, and for one too far ahead', async () => {

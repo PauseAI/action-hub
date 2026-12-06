@@ -1748,9 +1748,15 @@ enum OnboardingRole {
 model OnboardingMember {
   volunteerId Int            @id @map("volunteer_id")
   role        OnboardingRole @default(MEMBER)
-  /// The address of their own Luma account, which they are added to events under; their Action
-  /// Hub address when unset. Seen only by them, the lead, deputies and global admins.
+  /// The confirmed address of their own Luma account, which they are added to events under;
+  /// their Action Hub address when unset. Seen only by them, the lead, deputies and global admins.
   lumaEmail   String?        @map("luma_email")
+  /// An address given for lumaEmail, used once someone follows the link emailed to it.
+  pendingLumaEmail     String?   @map("pending_luma_email")
+  /// Signs that link.
+  /// @zod.custom.omit([model])
+  lumaEmailToken       String?   @unique @map("luma_email_token")
+  lumaEmailRequestedAt DateTime? @map("luma_email_requested_at")
   createdAt   DateTime       @default(now()) @map("created_at")
   volunteer   Volunteer      @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 

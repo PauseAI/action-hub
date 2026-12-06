@@ -66,17 +66,24 @@ export class HttpLumaClient extends LumaClient {
       end_at: event.endAt.toISOString(),
       timezone: 'Etc/UTC',
       description_md: event.descriptionMd,
-      ...(event.meetingUrl && { meeting_url: event.meetingUrl }),
     }
   }
 
   async createEvent(event: LumaEventInput): Promise<string> {
-    const { id } = await this.call<{ id: string }>('POST', '/v1/events/create', this.fields(event))
+    const { id } = await this.call<{ id: string }>('POST', '/v1/events/create', {
+      ...this.fields(event),
+      ...(event.meetingUrl && { meeting_url: event.meetingUrl }),
+    })
     return id
   }
 
+  /** An empty `meeting_url` takes the link off, as Luma's other text fields are cleared. */
   async updateEvent(id: string, event: LumaEventInput): Promise<void> {
-    await this.call('POST', '/v1/events/update', { event_id: id, ...this.fields(event) })
+    await this.call('POST', '/v1/events/update', {
+      event_id: id,
+      ...this.fields(event),
+      meeting_url: event.meetingUrl ?? '',
+    })
   }
 
   async getEvent(id: string): Promise<LumaEvent> {

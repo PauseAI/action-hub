@@ -47,12 +47,11 @@ describe('HttpLumaClient', () => {
     })
   })
 
-  it('updates an event by id, leaving out a Meet link it does not have', async () => {
+  it('updates an event by id, taking off a Meet link it no longer has', async () => {
     const { sent, client } = fakeFetch({ body: {} })
     await client.updateEvent('evt-1', { ...event, meetingUrl: null })
     expect(sent[0].url).toBe('https://public-api.luma.com/v1/events/update')
-    expect(sent[0].body).toMatchObject({ event_id: 'evt-1' })
-    expect(sent[0].body).not.toHaveProperty('meeting_url')
+    expect(sent[0].body).toMatchObject({ event_id: 'evt-1', meeting_url: '' })
   })
 
   it('reads an event’s page and approved registrations', async () => {

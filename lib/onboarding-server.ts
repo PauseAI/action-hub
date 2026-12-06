@@ -44,10 +44,11 @@ export const meetLink = async () => (await onboardingSettings()).meetLink
 export async function emailMember(
   to: { name: string; email: string | null },
   email: OnboardingEmail,
+  { essential = false } = {},
 ): Promise<boolean> {
   if (!to.email) return false
   try {
-    return await sendOnboardingCallEmail({ to: to.email, name: to.name, email })
+    return await sendOnboardingCallEmail({ to: to.email, name: to.name, email, essential })
   } catch (err) {
     logger.error({ err, subject: email.subject }, 'onboarding email failed')
     return false

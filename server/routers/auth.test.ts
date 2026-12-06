@@ -18,6 +18,7 @@ import {
   createChapterDeputy,
   createLocalGroup,
   createMember,
+  createOnboardingMember,
 } from '@/test/factories'
 import { clientAs, anon } from '@/test/rpc'
 import { rateLimit } from '@/test/fakes/rate-limit'
@@ -838,6 +839,16 @@ describe('deleteAccount and chapters', () => {
 })
 
 describe('deleteAccount', () => {
+  it('takes them off Global Onboarding, with the Luma address they gave', async () => {
+    const me = await createOnboardingMember('DEPUTY')
+    await prisma.onboardingMember.update({
+      where: { volunteerId: me.id },
+      data: { lumaEmail: 'own@luma.test', pendingLumaEmail: 'new@luma.test' },
+    })
+    await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
+    expect(await prisma.onboardingMember.findUnique({ where: { volunteerId: me.id } })).toBeNull()
+  })
+
   it('keeps the suppression of an address the account never confirmed', async () => {
     const squatter = await createVolunteer({ emailConfirmed: false })
     await suppressAddresses([squatter.email!], 'complaint', 'abuse')

@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
+import { emails, linkParam } from '@/test/fakes/email'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
 import { formatCallTime } from '@/lib/onboarding'
 import {
@@ -12,7 +13,9 @@ import {
 } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
+import { clientAs } from '@/test/rpc'
 import OnboardingPage from './page'
+import LumaEmailPage from './luma-email/page'
 import RespondPage from './respond/page'
 
 const HOUR = 60 * 60 * 1000
@@ -113,10 +116,29 @@ describe('Global Onboarding, as a member', () => {
     expect(screen.queryByRole('form', { name: "Alex Other's Luma email" })).toBeNull()
     await userEvent.type(within(mine).getByRole('textbox'), 'max@luma.test')
     await userEvent.click(within(mine).getByRole('button', { name: 'Save' }))
-    await screen.findByText('Luma email saved')
+    await screen.findByText("We've emailed max@luma.test a link to confirm it")
+    expect(await screen.findByText(/Waiting for max@luma.test to be confirmed/)).toBeInTheDocument()
     await userEvent.clear(within(mine).getByRole('textbox'))
     await userEvent.click(within(mine).getByRole('button', { name: 'Save' }))
-    await screen.findByText('Luma email cleared')
+    await screen.findByText('Their Action Hub email is used on Luma')
+    await waitFor(() => expect(screen.queryByText(/Waiting for/)).toBeNull())
+  })
+
+  it('offers nothing to do on a call that has started', async () => {
+    const member = await createOnboardingMember('MEMBER', { name: 'Max Member' })
+    const other = await createOnboardingMember('MEMBER', { name: 'Alex Other' })
+    const started = await createOnboardingCall({
+      name: 'Call A',
+      hostId: other.id,
+      startsAt: new Date(Date.now() - HOUR / 2),
+    })
+    const mine = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
+    await renderApp(<OnboardingPage />, { as: member })
+    const startedCard = await card('Call A', started.startsAt)
+    expect(within(startedCard).queryByRole('button')).toBeNull()
+    const myCard = await card('Call B', mine.startsAt)
+    expect(within(myCard).getByRole('button', { name: "I'm on" })).toBeInTheDocument()
+    expect(within(myCard).queryByLabelText('Swap with')).toBeNull()
   })
 
   it('says so when there are no calls, and shows the Meet link', async () => {
@@ -316,6 +338,57 @@ describe('reminder link page', () => {
     expect(screen.getByRole('link', { name: 'Open Global Onboarding' })).toHaveAttribute(
       'href',
       '/onboarding',
+    )
+  })
+})
+
+describe('Luma email link page', () => {
+  const open = (query: string) => {
+    window.history.replaceState(null, '', `/onboarding/luma-email${query}`)
+    return renderApp(<LumaEmailPage />)
+  }
+
+  async function sentToken() {
+    const member = await createOnboardingMember('MEMBER', { name: 'Max Member' })
+    await clientAs(member).onboarding.setLumaEmail({
+      volunteerId: member.id,
+      lumaEmail: 'max@luma.test',
+    })
+    return { member, token: linkParam(emails.lastTo('max@luma.test'), 'token')! }
+  }
+
+  it('asks first, then confirms the address, signed out', async () => {
+    const { member, token } = await sentToken()
+    await open(`?token=${token}`)
+    expect(
+      await screen.findByText(/max@luma.test was given as Max Member.s Luma account/),
+    ).toBeInTheDocument()
+    const row = () =>
+      prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } })
+    expect((await row()).lumaEmail).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByText(/Confirmed: max@luma.test/)).toBeInTheDocument()
+    expect((await row()).lumaEmail).toBe('max@luma.test')
+  })
+
+  it('says when the link stopped working before it was confirmed', async () => {
+    const { member, token } = await sentToken()
+    await open(`?token=${token}`)
+    await screen.findByRole('button', { name: 'Confirm' })
+    await prisma.onboardingMember.update({
+      where: { volunteerId: member.id },
+      data: { lumaEmailToken: null },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This link no longer works')
+  })
+
+  it('says when the link is missing its code or no longer works', async () => {
+    await open('')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The link is missing its code')
+    await open('?token=nope')
+    expect((await screen.findAllByRole('alert')).at(-1)).toHaveTextContent(
+      'This link no longer works',
     )
   })
 })

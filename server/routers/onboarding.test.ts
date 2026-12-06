@@ -7,7 +7,7 @@ import {
   createOnboardingMember,
   createVolunteer,
 } from '@/test/factories'
-import { emails } from '@/test/fakes/email'
+import { emails, linkParam } from '@/test/fakes/email'
 import { anon, clientAs } from '@/test/rpc'
 
 const forbidden = { code: 'FORBIDDEN' }
@@ -56,6 +56,17 @@ describe('who sees the section', () => {
       forbidden,
     )
     await expect(anon().onboarding.overview()).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+  })
+
+  it('marks a call that has started, which is shown for an hour but takes no action', async () => {
+    const { member } = await team()
+    const started = await createOnboardingCall({ startsAt: new Date(Date.now() - HOUR / 2) })
+    const coming = await createOnboardingCall()
+    const { calls } = await clientAs(member).onboarding.overview()
+    expect(calls.map((c) => [c.id, c.started])).toEqual([
+      [started.id, true],
+      [coming.id, false],
+    ])
   })
 
   it('tells the app which members are on the team', async () => {
@@ -173,6 +184,15 @@ describe('hosting', () => {
     expect(await call(mine.id)).toMatchObject({ hostId: other.id, confirmedAt: null })
     expect(await call(theirs.id)).toMatchObject({ hostId: member.id })
     expect(emails.lastTo(other.email!).subject).toBe(ONBOARDING_SUBJECTS.swapped('Max Member'))
+  })
+
+  it('counts swapping onto a close call as saying "I\'m on", so the team is not asked', async () => {
+    const { member, other } = await team()
+    const mine = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
+    const theirs = await createOnboardingCall({ hostId: other.id, startsAt: inDays(1.25) })
+    await clientAs(member).onboarding.swap({ callId: mine.id, withCallId: theirs.id })
+    expect((await call(theirs.id)).confirmedAt).not.toBeNull()
+    expect((await call(mine.id)).confirmedAt).toBeNull()
   })
 
   it('refuses a swap that is not the host’s, or with a call nobody else hosts', async () => {
@@ -293,6 +313,40 @@ describe('the lead’s tools', () => {
     ).rejects.toMatchObject(badRequest)
   })
 
+  it('counts a host put on a close call as on, so the team is not asked', async () => {
+    const { lead, member } = await team()
+    const close = await createOnboardingCall({ startsAt: inDays(1.25) })
+    const far = await createOnboardingCall({ startsAt: inDays(10) })
+    await clientAs(lead).onboarding.assign({ callId: close.id, hostId: member.id })
+    await clientAs(lead).onboarding.assign({ callId: far.id, hostId: member.id })
+    expect((await call(close.id)).confirmedAt).not.toBeNull()
+    expect((await call(far.id)).confirmedAt).toBeNull()
+    await clientAs(lead).onboarding.assign({ callId: close.id, hostId: null })
+    expect((await call(close.id)).confirmedAt).toBeNull()
+  })
+
+  it('refuses to save a regular call removed meanwhile', async () => {
+    const { lead } = await team()
+    const slot = await prisma.onboardingSlot.create({
+      data: {
+        name: 'Call C',
+        firstDay: new Date(Date.UTC(2099, 0, 7)),
+        everyWeeks: 1,
+        time: '09:00',
+      },
+    })
+    await clientAs(lead).onboarding.removeSlot({ slotId: slot.id })
+    await expect(
+      clientAs(lead).onboarding.saveSlot({
+        slotId: slot.id,
+        name: 'Call C',
+        firstDay: slot.firstDay,
+        everyWeeks: 1,
+        time: '10:00',
+      }),
+    ).rejects.toMatchObject(notFound)
+  })
+
   it('adds a regular call, whose calls appear at once, and removes it', async () => {
     const { lead } = await team()
     const firstDay = new Date(Date.UTC(2099, 0, 7))
@@ -382,7 +436,21 @@ describe('the lead’s tools', () => {
       everyWeeks: 2,
       time: '10:00',
     })
+    expect(await call(third.id)).toMatchObject({ slotId: null, slotDay: null })
     expect((await call(third.id)).cancelledAt).not.toBeNull()
+    // Back on that day, the slot makes it a call again.
+    await clientAs(lead).onboarding.saveSlot({
+      slotId: first.slotId!,
+      name: 'Call C',
+      firstDay: new Date(today.getTime() + DAY),
+      everyWeeks: 1,
+      time: '10:00',
+    })
+    expect(
+      await prisma.onboardingCall.findFirst({
+        where: { slotId: first.slotId, slotDay: third.slotDay, cancelledAt: null },
+      }),
+    ).not.toBeNull()
   })
 
   it('saves the Meet link, an https one only, and what Luma shows, for every coming call', async () => {
@@ -447,28 +515,111 @@ describe('the team', () => {
     await clientAs(await createAdmin()).onboarding.removeMember({ volunteerId: lead.id })
   })
 
-  it('keeps a member’s Luma email to them, the lead and deputies, and resends their events', async () => {
-    const { lead, deputy, member, other } = await team()
+  it('uses a Luma email only once someone follows the link emailed to it', async () => {
+    const { member } = await team()
     const hosted = await createOnboardingCall({ hostId: member.id })
+    await prisma.onboardingCall.update({ where: { id: hosted.id }, data: { lumaStale: false } })
+    expect(
+      await clientAs(member).onboarding.setLumaEmail({
+        volunteerId: member.id,
+        lumaEmail: 'Max@Personal.test',
+      }),
+    ).toEqual({ message: "We've emailed max@personal.test a link to confirm it" })
+    const row = () =>
+      prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } })
+    expect(await row()).toMatchObject({ lumaEmail: null, pendingLumaEmail: 'max@personal.test' })
+    expect((await call(hosted.id)).lumaStale).toBe(false)
+
+    const sent = emails.lastTo('max@personal.test')
+    expect(sent.subject).toBe(ONBOARDING_SUBJECTS.lumaEmail)
+    // Capped per recipient, so nobody can flood a stranger's inbox with these.
+    expect(sent.essential).toBe(true)
+    expect(sent.html).toContain('Max Member')
+    const token = linkParam(sent, 'token')!
+    // The page asks first, so a mail scanner following the link confirms nothing.
+    expect(await anon().onboarding.lumaEmailByToken({ token })).toEqual({
+      name: 'Max Member',
+      lumaEmail: 'max@personal.test',
+    })
+    expect((await row()).lumaEmail).toBeNull()
+    await anon().onboarding.confirmLumaEmail({ token })
+    expect(await row()).toMatchObject({
+      lumaEmail: 'max@personal.test',
+      pendingLumaEmail: null,
+      lumaEmailToken: null,
+    })
+    expect((await call(hosted.id)).lumaStale).toBe(true)
+    await expect(anon().onboarding.confirmLumaEmail({ token })).rejects.toMatchObject(notFound)
+  })
+
+  it('keeps an unconfirmed Luma email until its link expires or a newer one is sent', async () => {
+    const { member } = await team()
+    const give = (lumaEmail: string) =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail })
+    await give('first@luma.test')
+    const first = linkParam(emails.lastTo('first@luma.test'), 'token')!
+    await give('second@luma.test')
+    await expect(anon().onboarding.lumaEmailByToken({ token: first })).rejects.toMatchObject(
+      notFound,
+    )
+    const second = linkParam(emails.lastTo('second@luma.test'), 'token')!
+    await prisma.onboardingMember.update({
+      where: { volunteerId: member.id },
+      data: { lumaEmailRequestedAt: inDays(-8) },
+    })
+    await expect(anon().onboarding.confirmLumaEmail({ token: second })).rejects.toMatchObject(
+      notFound,
+    )
+  })
+
+  it('goes back to the Action Hub email when cleared or given it, with no link', async () => {
+    const { member } = await team()
+    const hosted = await createOnboardingCall({ hostId: member.id })
+    await prisma.onboardingMember.update({
+      where: { volunteerId: member.id },
+      data: { lumaEmail: 'own@luma.test', pendingLumaEmail: 'new@luma.test', lumaEmailToken: 't' },
+    })
     await prisma.onboardingCall.update({ where: { id: hosted.id }, data: { lumaStale: false } })
     await clientAs(member).onboarding.setLumaEmail({
       volunteerId: member.id,
-      lumaEmail: 'Max@Personal.test',
+      lumaEmail: member.email!.toUpperCase(),
     })
+    expect(
+      await prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } }),
+    ).toMatchObject({ lumaEmail: null, pendingLumaEmail: null, lumaEmailToken: null })
     expect((await call(hosted.id)).lumaStale).toBe(true)
-    const seen = async (viewer: typeof member) =>
-      (await clientAs(viewer).onboarding.overview()).members.find((m) => m.id === member.id)
-        ?.lumaEmail
-    expect(await seen(member)).toBe('max@personal.test')
-    expect(await seen(deputy)).toBe('max@personal.test')
-    expect(await seen(other)).toBeNull()
+    expect(
+      await clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
+    ).toEqual({ message: 'Their Action Hub email is used on Luma' })
+    expect(emails.sent).toHaveLength(0)
+  })
 
+  it('lets only the lead give someone else’s Luma email, and shows it to managers', async () => {
+    const { lead, deputy, member, other } = await team()
+    await expect(
+      clientAs(deputy).onboarding.setLumaEmail({
+        volunteerId: member.id,
+        lumaEmail: 'x@luma.test',
+      }),
+    ).rejects.toMatchObject(forbidden)
     await expect(
       clientAs(other).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
     ).rejects.toMatchObject(forbidden)
-    expect(
-      await clientAs(lead).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
-    ).toEqual({ message: 'Luma email cleared' })
+    await clientAs(lead).onboarding.setLumaEmail({
+      volunteerId: member.id,
+      lumaEmail: 'x@luma.test',
+    })
+    expect(emails.lastTo('x@luma.test').html).toContain('Max Member')
+    const seen = async (viewer: typeof member) =>
+      (await clientAs(viewer).onboarding.overview()).members.find((m) => m.id === member.id)
+    expect(await seen(member)).toMatchObject({ pendingLumaEmail: 'x@luma.test' })
+    expect(await seen(deputy)).toMatchObject({ pendingLumaEmail: 'x@luma.test' })
+    expect(await seen(other)).toMatchObject({ lumaEmail: null, pendingLumaEmail: null })
+    await clientAs(await createAdmin()).onboarding.setLumaEmail({
+      volunteerId: member.id,
+      lumaEmail: null,
+    })
+
     await expect(
       clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail: 'nope' }),
     ).rejects.toMatchObject(badRequest)
@@ -476,6 +627,28 @@ describe('the team', () => {
     await expect(
       clientAs(lead).onboarding.setLumaEmail({ volunteerId: outsider.id, lumaEmail: null }),
     ).rejects.toMatchObject(notFound)
+  })
+
+  it('says so when the link cannot be emailed', async () => {
+    const { member } = await team()
+    emails.failNext()
+    await expect(
+      clientAs(member).onboarding.setLumaEmail({
+        volunteerId: member.id,
+        lumaEmail: 'x@luma.test',
+      }),
+    ).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('stops a Luma email link working for someone no longer able to sign in', async () => {
+    const { member } = await team()
+    await clientAs(member).onboarding.setLumaEmail({
+      volunteerId: member.id,
+      lumaEmail: 'x@luma.test',
+    })
+    const token = linkParam(emails.lastTo('x@luma.test'), 'token')!
+    await prisma.volunteer.update({ where: { id: member.id }, data: { suspendedAt: new Date() } })
+    await expect(anon().onboarding.confirmLumaEmail({ token })).rejects.toMatchObject(notFound)
   })
 
   it('lets only the lead name deputies, and never changes the lead that way', async () => {

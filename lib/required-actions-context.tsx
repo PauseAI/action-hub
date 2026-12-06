@@ -25,6 +25,7 @@ const QUIET_PATHS = [
   '/merge-accounts',
   '/confirm-merge',
   '/onboarding/respond',
+  '/onboarding/luma-email',
   '/verify-email',
   '/reset-password',
   '/accept-invite',

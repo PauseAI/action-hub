@@ -17,6 +17,7 @@ export const ONBOARDING_SUBJECTS = {
   cover: (at: Date) => `Can you host the welcome call on ${formatCallTime(at)}?`,
   swapped: (by: string) => `${by} swapped welcome calls with you`,
   assigned: (at: Date) => `You're hosting the welcome call on ${formatCallTime(at)}`,
+  lumaEmail: 'Confirm your Luma email for PauseAI welcome calls',
 }
 
 /** The host's reminder, whose two buttons need no sign-in. */
@@ -80,5 +81,21 @@ export function assignedEmail(by: string, call: Call, meetLink: string | null): 
       ...whereLines(call, meetLink),
     ],
     buttons: [page()],
+  }
+}
+
+export const lumaEmailUrl = (token: string) =>
+  `${env.APP_URL}${ONBOARDING_PATH}/luma-email?${new URLSearchParams({ token })}`
+
+/** Sent to an address given as a member's Luma account, which is used only once confirmed. */
+export function lumaEmailConfirmEmail(name: string, token: string): OnboardingEmail {
+  return {
+    subject: ONBOARDING_SUBJECTS.lumaEmail,
+    heading: 'Is this your Luma account?',
+    paragraphs: [
+      `This address was given as ${name}'s Luma account for the PauseAI welcome calls they host. Once you confirm it, it is added as a host of those events on Luma, able to manage them and see who has registered.`,
+      `If you aren't ${name}, or don't know why you got this, ignore this email and nothing changes.`,
+    ],
+    buttons: [{ label: 'Confirm my Luma email', url: lumaEmailUrl(token) }],
   }
 }
