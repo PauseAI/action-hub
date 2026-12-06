@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { setLumaClient } from '@/lib/luma'
 import { DEFAULT_LUMA_DESCRIPTION, DEFAULT_LUMA_TITLE } from '@/lib/onboarding'
@@ -24,7 +24,7 @@ beforeEach(async () => {
   await prisma.onboardingSettings.upsert({
     where: { id: 1 },
     create: { id: 1, meetLink: MEET },
-    update: { meetLink: MEET },
+    update: { meetLink: MEET, lumaLeaseUntil: null },
   })
 })
 
@@ -308,6 +308,53 @@ describe('keeping Luma in step', () => {
     release()
     expect(await first).toMatchObject({ created: 2 })
     expect(luma.events.size).toBe(2)
+  })
+
+  it('skips a call deleted between being claimed and read', async () => {
+    await createOnboardingCall({ startsAt: inDays(5) })
+    const later = await createOnboardingCall({ startsAt: inDays(6) })
+    const real = prisma.onboardingCall.updateMany.bind(prisma.onboardingCall)
+    const spy = vi.spyOn(prisma.onboardingCall, 'updateMany')
+    spy.mockImplementation((async (args: {
+      where: { id?: number }
+      data: { lumaStale?: boolean }
+    }) => {
+      const result = await real(args as never)
+      if (args.where.id === later.id && args.data.lumaStale === false) {
+        await prisma.onboardingCall.delete({ where: { id: later.id } })
+      }
+      return result
+    }) as never)
+    try {
+      expect(await runOnboardingCallsJob(now)).toMatchObject({ created: 1 })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('stops when another run took Luma over after its lease ran out, and takes a dead one’s', async () => {
+    await createOnboardingCall({ startsAt: inDays(5) })
+    await createOnboardingCall({ startsAt: inDays(6) })
+    const { inLuma, release } = holdNextCreate()
+    const run = runOnboardingCallsJob(now)
+    await inLuma
+    const takenOver = new Date(Date.now() + 60_000)
+    await prisma.onboardingSettings.update({
+      where: { id: 1 },
+      data: { lumaLeaseUntil: takenOver },
+    })
+    release()
+    await expect(run).rejects.toThrow('another run took over Luma')
+    expect(luma.events.size).toBe(1)
+    // Its lease, the other run's, is left alone.
+    expect(
+      (await prisma.onboardingSettings.findUniqueOrThrow({ where: { id: 1 } })).lumaLeaseUntil,
+    ).toEqual(takenOver)
+    await prisma.onboardingSettings.update({
+      where: { id: 1 },
+      data: { lumaLeaseUntil: new Date(Date.now() - 1000) },
+    })
+    expect(await runOnboardingCallsJob(now)).toMatchObject({ created: 1 })
   })
 
   it('sends a call as it is when Luma gets to it, not as the run found it', async () => {

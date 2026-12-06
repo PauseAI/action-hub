@@ -31,6 +31,7 @@ import {
   sendApplicationApprovedEmail,
 } from '@/lib/email'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { leaveOnboarding } from '@/lib/onboarding-server'
 import { verifyGoogleToken } from '@/lib/google-auth'
 import { notifyChapterStaff, notifyUserOfEach } from '@/lib/notify'
 import { placement } from '@/lib/chapter-placement'
@@ -808,16 +809,7 @@ export const authRouter = {
       })
       await prisma.volunteerSkill.deleteMany({ where: { volunteerId: context.volunteer.id } })
       await prisma.profilePicture.deleteMany({ where: { volunteerId: context.volunteer.id } })
-      // Off Global Onboarding too, with any Luma address they gave. The hourly job frees their
-      // coming calls and takes them off those events; the rest are never sent to Luma again.
-      await prisma.onboardingMember.deleteMany({ where: { volunteerId: context.volunteer.id } })
-      await prisma.onboardingCall.updateMany({
-        where: {
-          hostId: context.volunteer.id,
-          OR: [{ startsAt: { lte: new Date() } }, { cancelledAt: { not: null } }],
-        },
-        data: { lumaHostEmail: null },
-      })
+      await leaveOnboarding(context.volunteer.id)
       // A coordinator's role goes with the account, and their open calls close.
       const { count: wasCoordinator } = await prisma.coordinator.deleteMany({
         where: { volunteerId: context.volunteer.id },

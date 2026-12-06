@@ -1749,7 +1749,7 @@ model OnboardingMember {
   volunteerId Int            @id @map("volunteer_id")
   role        OnboardingRole @default(MEMBER)
   /// The confirmed address of their own Luma account, which they are added to events under;
-  /// their Action Hub address when unset. Seen only by them, the lead, deputies and global admins.
+  /// their Action Hub address when unset. Seen only by them, the lead and global admins.
   lumaEmail   String?        @map("luma_email")
   /// An address given for lumaEmail, used once someone follows the link emailed to it.
   pendingLumaEmail     String?   @map("pending_luma_email")
@@ -1823,6 +1823,8 @@ model OnboardingSettings {
   meetLink        String? @map("meet_link")
   lumaTitle       String? @map("luma_title")
   lumaDescription String? @map("luma_description")
+  /// A run of the hourly job is talking to Luma until then, so another leaves it alone.
+  lumaLeaseUntil  DateTime? @map("luma_lease_until")
 
   @@map("onboarding_settings")
 }

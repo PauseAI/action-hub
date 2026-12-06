@@ -79,7 +79,7 @@ export class HttpLumaClient extends LumaClient {
 
   /**
    * Luma's API has no documented way to take a meeting link off, so an event keeps its last one
-   * when the Meet link is cleared; the lead removes it on Luma.
+   * when the Meet link is cleared, and saveSettings tells the lead to remove it on Luma.
    */
   async updateEvent(id: string, event: LumaEventInput): Promise<void> {
     await this.call('POST', '/v1/events/update', {

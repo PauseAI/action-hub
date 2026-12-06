@@ -854,12 +854,28 @@ describe('deleteAccount', () => {
         lumaHostEmail: 'own@luma.test',
       },
     })
+    const coming = await prisma.onboardingCall.create({
+      data: {
+        name: 'Call B',
+        startsAt: new Date(Date.now() + 20 * 60 * 1000),
+        hostId: me.id,
+        actionToken: 'coming-call-token',
+        lumaHostEmail: 'own@luma.test',
+        lumaStale: false,
+      },
+    })
     await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
     expect(await prisma.onboardingMember.findUnique({ where: { volunteerId: me.id } })).toBeNull()
-    expect(
-      (await prisma.onboardingCall.findUniqueOrThrow({ where: { id: past.id } })).lumaHostEmail,
-    ).toBeNull()
-    await prisma.onboardingCall.delete({ where: { id: past.id } })
+    const row = (id: number) => prisma.onboardingCall.findUniqueOrThrow({ where: { id } })
+    expect((await row(past.id)).lumaHostEmail).toBeNull()
+    // Freed now, as it may start before the hourly job would free it; the job then takes the
+    // address they were added under off its Luma event.
+    expect(await row(coming.id)).toMatchObject({
+      hostId: null,
+      lumaHostEmail: 'own@luma.test',
+      lumaStale: true,
+    })
+    await prisma.onboardingCall.deleteMany({ where: { id: { in: [past.id, coming.id] } } })
   })
 
   it('keeps the suppression of an address the account never confirmed', async () => {

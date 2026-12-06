@@ -465,7 +465,9 @@ describe('the lead’s tools', () => {
       lumaDescription: null,
     })
     expect((await call(c.id)).lumaStale).toBe(true)
-    await clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: null })
+    expect(await clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: null })).toEqual({
+      message: 'Saved. Luma keeps the old Meet link: take it off each event on Luma itself',
+    })
     await expect(
       clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: 'javascript:alert(1)' }),
     ).rejects.toMatchObject(badRequest)
@@ -620,7 +622,7 @@ describe('the team', () => {
     expect(emails.sent).toHaveLength(0)
   })
 
-  it('lets only the lead give someone else’s Luma email, and shows it to managers', async () => {
+  it('lets only the lead give someone else’s Luma email, and see it', async () => {
     const { lead, deputy, member, other } = await team()
     await expect(
       clientAs(deputy).onboarding.setLumaEmail({
@@ -639,7 +641,8 @@ describe('the team', () => {
     const seen = async (viewer: typeof member) =>
       (await clientAs(viewer).onboarding.overview()).members.find((m) => m.id === member.id)
     expect(await seen(member)).toMatchObject({ pendingLumaEmail: 'x@luma.test' })
-    expect(await seen(deputy)).toMatchObject({ pendingLumaEmail: 'x@luma.test' })
+    expect(await seen(lead)).toMatchObject({ pendingLumaEmail: 'x@luma.test' })
+    expect(await seen(deputy)).toMatchObject({ lumaEmail: null, pendingLumaEmail: null })
     expect(await seen(other)).toMatchObject({ lumaEmail: null, pendingLumaEmail: null })
     await clientAs(await createAdmin()).onboarding.setLumaEmail({
       volunteerId: member.id,
@@ -666,6 +669,22 @@ describe('the team', () => {
     expect(await anon().onboarding.lumaEmailByToken({ token: first })).toMatchObject({
       lumaEmail: 'first@luma.test',
     })
+  })
+
+  it('keeps the newer of two links given at once', async () => {
+    const { member } = await team()
+    const give = (lumaEmail: string) =>
+      clientAs(member).onboarding.setLumaEmail({ volunteerId: member.id, lumaEmail })
+    const send = emails.send.bind(emails)
+    emails.send = async (email) => {
+      emails.send = send
+      await give('newer@luma.test')
+      return send(email)
+    }
+    await expect(give('older@luma.test')).rejects.toMatchObject(conflict)
+    expect(
+      await prisma.onboardingMember.findUniqueOrThrow({ where: { volunteerId: member.id } }),
+    ).toMatchObject({ pendingLumaEmail: 'newer@luma.test' })
   })
 
   it('limits how many links are sent', async () => {

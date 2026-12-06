@@ -208,7 +208,12 @@ async function syncHost(
  * stale mark is cleared before it is read and Luma is called, so an edit made meanwhile marks it
  * again for the next run.
  */
-async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Promise<LumaTally> {
+async function pushToLuma(
+  now: Date,
+  client: LumaClient,
+  settings: Settings,
+  lease: LumaLease,
+): Promise<LumaTally> {
   const tally: LumaTally = { created: 0, updated: 0, cancelled: 0, errors: [] }
   await markHostChanges(now)
   const stale = await prisma.onboardingCall.findMany({
@@ -226,15 +231,21 @@ async function pushToLuma(now: Date, client: LumaClient, settings: Settings): Pr
     orderBy: { startsAt: 'asc' },
   })
   for (const { id } of stale) {
+    if (!(await lease.renew())) {
+      tally.errors.push('another run took over Luma')
+      break
+    }
     const { count } = await prisma.onboardingCall.updateMany({
       where: { id, lumaStale: true },
       data: { lumaStale: false },
     })
     if (count === 0) continue
-    const call = await prisma.onboardingCall.findUniqueOrThrow({
+    // Deleted meanwhile, as a slot change deletes a call with no event.
+    const call = await prisma.onboardingCall.findUnique({
       where: { id },
       include: { host: HOST_SELECT },
     })
+    if (!call) continue
     try {
       if (call.cancelledAt) {
         if (call.lumaEventId) {
@@ -299,22 +310,46 @@ async function readGuests(now: Date, client: LumaClient, errors: string[]): Prom
   }
 }
 
-/** How long a run may spend talking to Luma before its lock is let go. */
-const LUMA_LOCK_MS = 30 * 60 * 1000
+/** How long a run holds Luma without renewing its lease, which it does before each call. */
+const LUMA_LEASE_MS = 10 * 60 * 1000
 
 /**
- * Runs `fn` unless another run, such as an admin's Run now beside the hourly trigger, is talking
- * to Luma; then returns null. Two runs at once could each make an event for the same new call.
+ * Leave to talk to Luma: one run at a time, such as the hourly trigger and an admin's Run now,
+ * since two at once could each make an event for the same new call. The lease is the time it
+ * runs out, held in the settings row; a run that dies leaves it to run out.
  */
-function whileHoldingLuma<T>(fn: () => Promise<T>): Promise<T | null> {
-  return prisma.$transaction(
-    async (tx) => {
-      const [{ held }] = await tx.$queryRaw<{ held: boolean }[]>`
-        SELECT pg_try_advisory_xact_lock(hashtext('onboarding-calls:luma')) AS held`
-      return held ? fn() : null
-    },
-    { timeout: LUMA_LOCK_MS },
-  )
+class LumaLease {
+  private until: Date | null = null
+
+  /** Takes the lease unless another run holds it. */
+  async take(): Promise<boolean> {
+    await prisma.onboardingSettings.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} })
+    const until = new Date(Date.now() + LUMA_LEASE_MS)
+    const { count } = await prisma.onboardingSettings.updateMany({
+      where: { id: 1, OR: [{ lumaLeaseUntil: null }, { lumaLeaseUntil: { lt: new Date() } }] },
+      data: { lumaLeaseUntil: until },
+    })
+    if (count === 1) this.until = until
+    return count === 1
+  }
+
+  /** Extends the lease; false once another run has taken it after it ran out. */
+  async renew(): Promise<boolean> {
+    const until = new Date(Date.now() + LUMA_LEASE_MS)
+    const { count } = await prisma.onboardingSettings.updateMany({
+      where: { id: 1, lumaLeaseUntil: this.until },
+      data: { lumaLeaseUntil: until },
+    })
+    if (count === 1) this.until = until
+    return count === 1
+  }
+
+  async release(): Promise<void> {
+    await prisma.onboardingSettings.updateMany({
+      where: { id: 1, lumaLeaseUntil: this.until },
+      data: { lumaLeaseUntil: null },
+    })
+  }
 }
 
 /**
@@ -330,12 +365,15 @@ export async function runOnboardingCallsJob(now: Date = new Date()) {
   const asked = await askTeam(now)
   const client = lumaClient()
   if (!client) return { freed, made, reminded, asked, luma: 'off' as const }
-  const tally = await whileHoldingLuma(async () => {
-    const tally = await pushToLuma(now, client, settings)
+  const lease = new LumaLease()
+  if (!(await lease.take())) return { freed, made, reminded, asked, luma: 'busy' as const }
+  let tally: LumaTally
+  try {
+    tally = await pushToLuma(now, client, settings, lease)
     await readGuests(now, client, tally.errors)
-    return tally
-  })
-  if (!tally) return { freed, made, reminded, asked, luma: 'busy' as const }
+  } finally {
+    await lease.release()
+  }
   if (tally.errors.length > 0) throw new Error(`Luma: ${tally.errors.join('; ')}`)
   const { created, updated, cancelled } = tally
   return { freed, made, reminded, asked, created, updated, cancelled }

@@ -100,6 +100,12 @@ const NO_PENDING_LUMA_EMAIL = {
   lumaEmailRequestedAt: null,
 } as const
 
+/** The lead, or a global admin, gives anyone's Luma email and sees it; a deputy only their own. */
+const setsLumaEmails = (context: {
+  role: OnboardingRole | null
+  access: { globalAdmin: boolean }
+}) => context.role === 'LEAD' || context.access.globalAdmin
+
 const linkGone = () =>
   new ORPCError('NOT_FOUND', {
     message: 'This link no longer works: it has expired or a newer one was sent',
@@ -168,9 +174,9 @@ export const onboardingRouter = {
         hostMayCancel: hostMayCancel(c, now),
         takeable: needsHost(c, now),
       })),
-      // A member's Luma address is theirs to see, and the lead's and deputies'.
+      // A member's Luma address is theirs to see, and the lead's, who gives it for them.
       members: members.map((m) => {
-        const shown = context.manages || m.volunteer.id === context.volunteer.id
+        const shown = setsLumaEmails(context) || m.volunteer.id === context.volunteer.id
         return {
           ...m.volunteer,
           role: m.role,
@@ -401,6 +407,7 @@ export const onboardingRouter = {
       }),
     )
     .handler(async ({ input }) => {
+      const before = await onboardingSettings()
       const data = {
         meetLink: input.meetLink,
         lumaTitle: input.lumaTitle || null,
@@ -417,6 +424,12 @@ export const onboardingRouter = {
           data: { lumaStale: true },
         }),
       ])
+      if (before.meetLink && !input.meetLink) {
+        // Luma's API has no way to take a meeting link off an event (lib/luma.ts).
+        return {
+          message: 'Saved. Luma keeps the old Meet link: take it off each event on Luma itself',
+        }
+      }
       return { message: 'Saved; Luma is updated within the hour' }
     }),
 
@@ -476,8 +489,7 @@ export const onboardingRouter = {
   setLumaEmail: memberProcedure
     .input(z.object({ volunteerId: z.number().int(), lumaEmail: z.email().max(200).nullable() }))
     .handler(async ({ input, context }) => {
-      const own = input.volunteerId === context.volunteer.id
-      if (!own && context.role !== 'LEAD' && !context.access.globalAdmin) {
+      if (input.volunteerId !== context.volunteer.id && !setsLumaEmails(context)) {
         throw new ORPCError('FORBIDDEN', {
           message: "Only the lead sets someone else's Luma email",
         })
@@ -511,14 +523,16 @@ export const onboardingRouter = {
         return { message: `${lumaEmail} is already their Luma email` }
       }
       // Each link sent is an email to an address nobody has vouched for.
-      const { allowed } = checkRateLimit(context.request, 'onboarding-luma-email', {
-        limit: 5,
-        windowMs: 60 * 60 * 1000,
-      })
+      const { allowed } = checkRateLimit(
+        context.request,
+        `onboarding-luma-email:${input.volunteerId}`,
+        { limit: 5, windowMs: 60 * 60 * 1000 },
+      )
       if (!allowed) {
         throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many links sent; try later' })
       }
       // Sent before it is saved, so a failed send leaves any earlier link working.
+      const requestedAt = new Date()
       const token = newActionToken()
       const sent = await emailMember(
         { name: 'there', email: lumaEmail },
@@ -530,14 +544,23 @@ export const onboardingRouter = {
           message: "We couldn't email that address; try again later",
         })
       }
-      await prisma.onboardingMember.update({
-        where: { volunteerId: input.volunteerId },
+      // Unless a later request saved its own link meanwhile, or they left the team.
+      const { count } = await prisma.onboardingMember.updateMany({
+        where: {
+          volunteerId: input.volunteerId,
+          OR: [{ lumaEmailRequestedAt: null }, { lumaEmailRequestedAt: { lt: requestedAt } }],
+        },
         data: {
           pendingLumaEmail: lumaEmail,
           lumaEmailToken: token,
-          lumaEmailRequestedAt: new Date(),
+          lumaEmailRequestedAt: requestedAt,
         },
       })
+      if (count === 0) {
+        throw new ORPCError('CONFLICT', {
+          message: 'Their Luma email changed meanwhile; try again',
+        })
+      }
       return { message: `We've emailed ${lumaEmail} a link to confirm it` }
     }),
 

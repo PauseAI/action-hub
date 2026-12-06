@@ -3,6 +3,7 @@ import { generateAuthToken } from './auth'
 import { ADDRESSABLE } from './calls'
 import { sendOnboardingCallEmail, type OnboardingEmail } from './email'
 import { logger } from './logger'
+import { CALL_MINUTES } from './onboarding'
 import { prisma } from './prisma'
 
 /** Who on the team can be emailed: their account is live and they have an address. */
@@ -65,4 +66,28 @@ export async function reachableTeam(exceptId: number | null) {
     select: { volunteer: { select: { id: true, name: true, email: true } } },
   })
   return rows.map((r) => r.volunteer)
+}
+
+/**
+ * Takes a deleted account off the team, with any Luma address it gave. Calls not yet over lose
+ * their host, so the hourly job takes them off those Luma events; on the rest, which are never
+ * sent to Luma again, the address they were added under is forgotten.
+ */
+export async function leaveOnboarding(volunteerId: number) {
+  await prisma.onboardingMember.deleteMany({ where: { volunteerId } })
+  const notOver = {
+    cancelledAt: null,
+    startsAt: { gt: new Date(Date.now() - CALL_MINUTES * 60 * 1000) },
+  }
+  const hosted = await prisma.onboardingCall.findMany({
+    where: { hostId: volunteerId, ...notOver },
+    select: { id: true },
+  })
+  for (const call of hosted) {
+    await prisma.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) })
+  }
+  await prisma.onboardingCall.updateMany({
+    where: { hostId: volunteerId, NOT: notOver },
+    data: { lumaHostEmail: null },
+  })
 }
