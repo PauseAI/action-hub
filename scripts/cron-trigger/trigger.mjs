@@ -8,7 +8,8 @@
 //   CRON_URL_REQUIRED      set by the standby's render.yaml, which must never call production:
 //                          with no CRON_URL the run pings <healthcheck>/fail and exits 1
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
-//                          The run pings <url>/start, then <url> on success or <url>/fail
+//                          Once the URL check passes, the run pings <url>/start, then <url> on
+//                          success or <url>/fail
 //                          otherwise, with the status and response as the body, so a run that
 //                          fails or never starts raises an alert. Unset, nothing is pinged.
 //
