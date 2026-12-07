@@ -267,8 +267,9 @@ and at least twice a year. **Read the warning at the top of this page first.**
   **Trigger Run**. Nobody is told the app has moved. The run's log shows, in order:
   - `[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)`, then
     `[cron-trigger] POST https://<web>.onrender.com/api/cron/daily` with the web service's own
-    URL. If it shows `action.pauseai.info` or `CRON_URL is not set`, suspend `actionhub-cron`
-    straight away, fix `CRON_URL` (step 3), then resume it and trigger a run again.
+    URL. If it shows `action.pauseai.info`, or `CRON_URL is not set` in place of both lines,
+    suspend `actionhub-cron` straight away, fix `CRON_URL` (step 3), then resume it and trigger
+    a run again.
   - `HTTP 200` and a result for each job. No job reports `error`. With no key, a job that
     emails either says `skipped` or reports sends that appear only as
     `[EMAIL NOT CONFIGURED] Would send to ...` lines in the web service's logs: nothing leaves.

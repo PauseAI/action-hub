@@ -185,23 +185,37 @@ describe('cron trigger', () => {
     }
   })
 
-  it('refuses to run on Render when CRON_URL is unset or blank, not even pinging /start', async () => {
+  it('refuses with CRON_URL_REQUIRED and no CRON_URL, pinging only /fail', async () => {
     for (const url of [undefined, '', ' ']) {
       const f = fakeFetch()
       const { log, lines } = fakeLog()
-      const e = env({ RENDER: 'true', CRON_URL: url })
+      const e = env({ CRON_URL_REQUIRED: 'true', CRON_URL: url })
       expect(await run({ env: e, fetch: f.fetch, log })).toBe(1)
-      expect(f.urls()).toEqual([])
+      expect(f.urls()).toEqual([`${HC}/fail`])
+      expect(f.calls[0].body).toBe('CRON_URL is not set')
       expect(lines).toContain(
-        '[cron-trigger] CRON_URL is not set; not defaulting to production from Render',
+        '[cron-trigger] CRON_URL is not set; not defaulting to production (CRON_URL_REQUIRED)',
       )
     }
   })
 
-  it('calls CRON_URL on Render when it is set', async () => {
+  it('refuses with CRON_URL_REQUIRED and no CRON_URL, calling nothing without a healthcheck', async () => {
     const f = fakeFetch()
-    const code = await run({ env: env({ RENDER: 'true' }), fetch: f.fetch, log: fakeLog().log })
-    expect(code).toBe(0)
+    const { log, lines } = fakeLog()
+    const e = env({
+      CRON_URL_REQUIRED: 'true',
+      CRON_URL: undefined,
+      CRON_HEALTHCHECK_URL: undefined,
+    })
+    expect(await run({ env: e, fetch: f.fetch, log })).toBe(1)
+    expect(f.urls()).toEqual([])
+    expect(lines.some((l) => l.includes('no healthcheck configured'))).toBe(false)
+  })
+
+  it('calls CRON_URL when it is set and required', async () => {
+    const f = fakeFetch()
+    const e = env({ CRON_URL_REQUIRED: 'true' })
+    expect(await run({ env: e, fetch: f.fetch, log: fakeLog().log })).toBe(0)
     expect(f.urls()).toEqual([`${HC}/start`, CRON_URL, HC])
   })
 })
