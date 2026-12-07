@@ -13,6 +13,11 @@ export class FakeRateLimiter extends RateLimiter {
     return this.refusals.shift() ?? { allowed: true, retryAfterMs: 0 }
   }
 
+  /** Allows the next check, so a later queued refusal lands on the check after it. */
+  allowNext(): void {
+    this.refusals.push({ allowed: true, retryAfterMs: 0 })
+  }
+
   /** Refuses the next check, telling the caller to retry after `retryAfterMs`. */
   denyNext(retryAfterMs = 1): void {
     this.refusals.push({ allowed: false, retryAfterMs })

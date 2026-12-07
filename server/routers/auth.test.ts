@@ -18,6 +18,7 @@ import {
   createChapterDeputy,
   createLocalGroup,
   createMember,
+  createOnboardingMember,
 } from '@/test/factories'
 import { clientAs, anon } from '@/test/rpc'
 import { rateLimit } from '@/test/fakes/rate-limit'
@@ -838,6 +839,47 @@ describe('deleteAccount and chapters', () => {
 })
 
 describe('deleteAccount', () => {
+  it('takes them off Global Onboarding, with the Luma address they gave', async () => {
+    const me = await createOnboardingMember('DEPUTY')
+    await prisma.onboardingMember.update({
+      where: { volunteerId: me.id },
+      data: { lumaEmail: 'own@luma.test', pendingLumaEmail: 'new@luma.test' },
+    })
+    const past = await prisma.onboardingCall.create({
+      data: {
+        name: 'Call A',
+        startsAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        hostId: me.id,
+        actionToken: 'past-call-token',
+        lumaHostEmail: 'own@luma.test',
+      },
+    })
+    const coming = await prisma.onboardingCall.create({
+      data: {
+        name: 'Call B',
+        startsAt: new Date(Date.now() + 20 * 60 * 1000),
+        hostId: me.id,
+        actionToken: 'coming-call-token',
+        lumaHostEmail: 'own@luma.test',
+        lumaStale: false,
+      },
+    })
+    await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
+    expect(await prisma.onboardingMember.findUnique({ where: { volunteerId: me.id } })).toBeNull()
+    const row = (id: number) => prisma.onboardingCall.findUniqueOrThrow({ where: { id } })
+    // With no Luma event to take them off, the address is simply forgotten; one with an event
+    // is left for the hourly job, which takes it off the event first.
+    expect((await row(past.id)).lumaHostEmail).toBeNull()
+    // Freed now, as it may start before the hourly job would free it; the job then takes the
+    // address they were added under off its Luma event.
+    expect(await row(coming.id)).toMatchObject({
+      hostId: null,
+      lumaHostEmail: 'own@luma.test',
+      lumaStale: true,
+    })
+    await prisma.onboardingCall.deleteMany({ where: { id: { in: [past.id, coming.id] } } })
+  })
+
   it('keeps the suppression of an address the account never confirmed', async () => {
     const squatter = await createVolunteer({ emailConfirmed: false })
     await suppressAddresses([squatter.email!], 'complaint', 'abuse')

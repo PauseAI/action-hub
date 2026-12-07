@@ -31,6 +31,7 @@ import {
   sendApplicationApprovedEmail,
 } from '@/lib/email'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { leaveOnboarding } from '@/lib/onboarding-server'
 import { verifyGoogleToken } from '@/lib/google-auth'
 import { notifyChapterStaff, notifyUserOfEach } from '@/lib/notify'
 import { placement } from '@/lib/chapter-placement'
@@ -409,6 +410,7 @@ export const authRouter = {
         skillEndorsementsReceived: { include: { skill: true } },
         chapter: { select: { id: true, name: true, country: true } },
         group: { select: { name: true } },
+        onboardingMember: { select: { role: true } },
       },
     })
     if (!vol) throw new ORPCError('NOT_FOUND')
@@ -431,7 +433,11 @@ export const authRouter = {
       })),
     })
     const { viewingAsVolunteer, access } = context
-    const chapterInfo = { chapter: vol.chapter, access }
+    const chapterInfo = {
+      chapter: vol.chapter,
+      access,
+      onboardingRole: vol.onboardingMember?.role ?? null,
+    }
     // Super admin is decided by email address, so it has to be withdrawn here explicitly.
     return viewingAsVolunteer
       ? { ...me, ...chapterInfo, isAdmin: false, isSuperAdmin: false, viewingAsVolunteer }
@@ -803,6 +809,7 @@ export const authRouter = {
       })
       await prisma.volunteerSkill.deleteMany({ where: { volunteerId: context.volunteer.id } })
       await prisma.profilePicture.deleteMany({ where: { volunteerId: context.volunteer.id } })
+      await leaveOnboarding(context.volunteer.id)
       // A coordinator's role goes with the account, and their open calls close.
       const { count: wasCoordinator } = await prisma.coordinator.deleteMany({
         where: { volunteerId: context.volunteer.id },

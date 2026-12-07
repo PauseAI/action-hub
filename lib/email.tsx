@@ -29,6 +29,8 @@ import { TaskSurrenderedOwnerEmail } from './emails/TaskSurrenderedOwnerEmail'
 import { TaskSurrenderedAssigneeEmail } from './emails/TaskSurrenderedAssigneeEmail'
 import { DailySummaryEmail, type SummaryEmailSection } from './emails/DailySummaryEmail'
 import { NotificationDigestEmail } from './emails/NotificationDigestEmail'
+import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
+import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
 
 export type { ChapterRoleInvite, DigestProject, SummaryEmailSection }
@@ -976,4 +978,44 @@ export async function sendNotificationDigestEmail({
   sections: DigestSection[]
 }): Promise<boolean> {
   return sendEmail(to, subject, await buildNotificationDigestHtml(name, sections))
+}
+
+export type OnboardingEmail = {
+  subject: string
+  heading: string
+  paragraphs: string[]
+  buttons: FooterButton[]
+}
+
+export function buildOnboardingCallHtml(name: string, email: OnboardingEmail): Promise<string> {
+  return render(
+    <OnboardingCallEmail
+      name={name}
+      heading={email.heading}
+      paragraphs={email.paragraphs}
+      buttons={email.buttons}
+      appUrl={env.APP_URL}
+    />,
+  )
+}
+
+/**
+ * A Global Onboarding reminder, cover request or swap (lib/onboarding-emails.ts). `essential` is for
+ * a link someone asked for, which the per-recipient cap keeps from flooding a stranger.
+ */
+export async function sendOnboardingCallEmail({
+  to,
+  name,
+  email,
+  essential = false,
+}: {
+  to: string
+  name: string
+  email: OnboardingEmail
+  essential?: boolean
+}): Promise<boolean> {
+  const html = await buildOnboardingCallHtml(name, email)
+  return essential
+    ? sendEssentialEmail(to, email.subject, html)
+    : sendEmail(to, email.subject, html)
 }
