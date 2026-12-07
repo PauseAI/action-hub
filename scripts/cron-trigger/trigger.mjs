@@ -9,9 +9,9 @@
 //                          with no CRON_URL the run pings <healthcheck>/fail and exits 1
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
 //                          Once the URL check passes, the run pings <url>/start, then <url> on
-//                          success or <url>/fail
-//                          otherwise, with the status and response as the body, so a run that
-//                          fails or never starts raises an alert. Unset, nothing is pinged.
+//                          success or <url>/fail otherwise, with the status and response as the
+//                          body, so a run that fails or never starts raises an alert. Unset,
+//                          nothing is pinged.
 //
 // A run fails on a non-2xx response, a network error, or any job in the response reporting
 // `{ error }` or `{ failed: n > 0 }`: the route answers 200 when a single job throws
