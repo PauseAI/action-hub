@@ -24,10 +24,17 @@ export const GUEST_COUNT_DAYS = 7
 const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 
-/** What a Luma event is called and says until the lead sets their own. */
+/**
+ * What a Luma event is called and says until the lead sets their own: the text of the
+ * hand-made events on the PauseAI calendar, which also last CALL_MINUTES.
+ */
 export const DEFAULT_LUMA_TITLE = 'New Member Welcome Session'
-export const DEFAULT_LUMA_DESCRIPTION =
-  "Welcome to PauseAI Global! This is our community welcome meeting, for all our volunteers (new or re-joining us) to come together, learn about PauseAI and how to get involved, and meet fellow concerned folks. Can't wait to meet you all!"
+export const DEFAULT_LUMA_DESCRIPTION = [
+  'Welcome to PauseAI Global!',
+  'This is our community welcome meeting, for all our volunteers (new or re-joining us) to come together and find out more about our organization and how you can be involved.',
+  'Come along and introduce yourself, meet fellow concerned folks and get the information you need to take action!',
+  "Can't wait to meet you all!",
+].join('\n\n')
 
 export const canManageTeam = (role: OnboardingRole | null, globalAdmin: boolean) =>
   globalAdmin || role === 'LEAD' || role === 'DEPUTY'
