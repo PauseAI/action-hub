@@ -175,6 +175,47 @@ describe('email transports', () => {
     }
   })
 
+  it('attaches files on SES, Resend and the stub, and leaves them off when there are none', async () => {
+    const invite = {
+      filename: 'invite.ics',
+      content: 'BEGIN:VCALENDAR',
+      contentType: 'text/calendar; method=REQUEST',
+    }
+    const send = vi.fn().mockResolvedValue({ MessageId: 'm1' })
+    const ses = new SesTransport(baseEnv, { send } as unknown as SesClient)
+    expect(await ses.send({ ...message, attachments: [invite] })).toBe(true)
+    expect(send.mock.calls[0][0].input.Content.Simple.Attachments).toEqual([
+      {
+        FileName: 'invite.ics',
+        ContentType: 'text/calendar; method=REQUEST',
+        ContentDisposition: 'ATTACHMENT',
+        RawContent: Buffer.from('BEGIN:VCALENDAR'),
+      },
+    ])
+    await ses.send({ ...message, attachments: [] })
+    expect(send.mock.calls[1][0].input.Content.Simple).not.toHaveProperty('Attachments')
+
+    const resend = new ResendTransport({ ...baseEnv, RESEND_API_KEY: 'key' }, resendClient)
+    sendMock.mockResolvedValue({ error: null })
+    await resend.send({ ...message, attachments: [invite] })
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([
+      {
+        filename: 'invite.ics',
+        content: Buffer.from('BEGIN:VCALENDAR'),
+        contentType: 'text/calendar; method=REQUEST',
+      },
+    ])
+    await resend.send(message)
+    expect(sendMock.mock.calls[1][0]).not.toHaveProperty('attachments')
+
+    const stub = new FileStubTransport()
+    expect(await stub.send({ ...message, attachments: [invite] })).toBe(true)
+    const [line] = log.mock.calls.at(-1) as [string]
+    const preview = line.match(/Preview: (\S+)\.html/)![1]
+    const fs = await import('fs/promises')
+    expect(await fs.readFile(`${preview}_invite.ics`, 'utf8')).toBe('BEGIN:VCALENDAR')
+  })
+
   it('is built once from the environment and can be swapped', () => {
     const fake = emails
     expect(setEmailTransport(undefined)).toBe(fake)

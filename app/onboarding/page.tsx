@@ -26,11 +26,14 @@ import Button from '@/components/Button'
 import EmptyState from '@/components/EmptyState'
 import FormLabel from '@/components/FormLabel'
 import PageLoading from '@/components/PageLoading'
+import Tabs from '@/components/Tabs'
 import Input from '@/components/ui/Input'
+import Modal from '@/components/ui/Modal'
 import Select from '@/components/ui/Select'
 import Textarea from '@/components/ui/Textarea'
 import { H1, H2, H3 } from '@/components/Heading'
 import { P } from '@/components/Text'
+import CallCalendar, { callState } from './CallCalendar'
 
 type Overview = InferRouterOutputs<AppRouter>['onboarding']['overview']
 type Call = Overview['calls'][number]
@@ -63,13 +66,10 @@ function useAction<I>(
 }
 
 function CallStatus({ call }: { call: Call }) {
-  if (call.cancelled) return <Badge>Cancelled</Badge>
-  if (!call.host) return <Badge variant="attention">Needs a host</Badge>
-  if (call.coverRequested) return <Badge variant="attention">Cover needed</Badge>
-  if (call.confirmed) return <Badge variant="success">Confirmed</Badge>
+  const { label, variant, outline } = callState({ ...call, startsAt: new Date(call.startsAt) })
   return (
-    <Badge variant="info" outline>
-      Not confirmed yet
+    <Badge variant={variant} outline={outline}>
+      {label}
     </Badge>
   )
 }
@@ -102,7 +102,16 @@ function ChangeTime({ call, onDone }: { call: Call; onDone: () => void }) {
   )
 }
 
-function CallCard({ call, overview }: { call: Call; overview: Overview }) {
+/** One call and what the viewer can do with it; `bare` drops the card, as inside a dialog. */
+function CallCard({
+  call,
+  overview,
+  bare = false,
+}: {
+  call: Call
+  overview: Overview
+  bare?: boolean
+}) {
   const [changingTime, setChangingTime] = useState(false)
   const [swapWith, setSwapWith] = useState('')
   const take = useAction(orpc.onboarding.take.mutationOptions())
@@ -127,11 +136,11 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
   return (
     <section
       aria-label={title}
-      className={`${SECTION_CARD} mb-3 ${call.cancelled ? 'opacity-60' : ''}`}
+      className={`${bare ? '' : `${SECTION_CARD} mb-3`} ${call.cancelled ? 'opacity-60' : ''}`}
     >
       <div className="flex flex-wrap justify-between items-start gap-2">
         <div>
-          <H3 className="m-0">{title}</H3>
+          {!bare && <H3 className="m-0">{title}</H3>}
           <P className="text-text-light text-sm m-0">{localTime(startsAt)} your time</P>
         </div>
         <CallStatus call={call} />
@@ -262,20 +271,27 @@ function CallCard({ call, overview }: { call: Call; overview: Overview }) {
   )
 }
 
-function AddCall() {
+/** A one-off call's form; from the calendar it comes with a day's time filled in. */
+function AddCall({ initialAt = '', onDone }: { initialAt?: string; onDone?: () => void }) {
   const [name, setName] = useState('Call B')
-  const [at, setAt] = useState('')
-  const add = useAction({ ...orpc.onboarding.add.mutationOptions(), onDone: () => setAt('') })
+  const [at, setAt] = useState(initialAt)
+  const add = useAction({
+    ...orpc.onboarding.add.mutationOptions(),
+    onDone: () => {
+      setAt('')
+      onDone?.()
+    },
+  })
   return (
     <form
       aria-label="Add a call"
-      className={`${SECTION_CARD} flex flex-wrap items-end gap-3`}
+      className={`${onDone ? '' : SECTION_CARD} flex flex-wrap items-end gap-3`}
       onSubmit={(e) => {
         e.preventDefault()
         add.mutate({ name, startsAt: fromUtcInput(at) })
       }}
     >
-      <H3 className="w-full m-0">Add a one-off call</H3>
+      {!onDone && <H3 className="w-full m-0">Add a one-off call</H3>}
       <div>
         <FormLabel htmlFor="add-call-name">Name</FormLabel>
         <Input
@@ -532,6 +548,186 @@ function LumaEmail({ member }: { member: Overview['members'][number] }) {
   )
 }
 
+/** One feed address, to copy or open in a calendar app. */
+function FeedAddress({ label, url }: { label: string; url: string }) {
+  const showToast = useToast()
+  const webcal = url.replace(/^https?:/, 'webcal:')
+  const id = `feed-${label.toLowerCase().replace(/\W+/g, '-')}`
+  return (
+    <div className="mt-3">
+      <FormLabel htmlFor={id}>{label}</FormLabel>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={id}
+          readOnly
+          value={url}
+          className="flex-1 min-w-60"
+          onFocus={(e) => e.target.select()}
+        />
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`Copy ${label.toLowerCase()} address`}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url)
+              showToast('Address copied', 'success')
+            } catch {
+              showToast('Copy failed: select the address and copy it', 'error')
+            }
+          }}
+        >
+          Copy
+        </Button>
+      </div>
+      <P className="text-sm m-0 mt-1">
+        <a
+          className="text-primary-text underline"
+          href={`https://calendar.google.com/calendar/render?${new URLSearchParams({ cid: webcal })}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Add to Google Calendar
+        </a>
+        {' · '}
+        <a className="text-primary-text underline" href={webcal}>
+          Open in Apple Calendar or Outlook
+        </a>
+      </P>
+    </div>
+  )
+}
+
+/** A member's private calendar feed: their own calls, or every call, in their own calendar. */
+function CalendarFeed({ overview }: { overview: Overview }) {
+  const start = useAction(orpc.onboarding.startCalendarFeed.mutationOptions())
+  const stop = useAction(orpc.onboarding.stopCalendarFeed.mutationOptions())
+  const feed = overview.calendarFeed
+  return (
+    <section aria-labelledby="feed-heading" className={`${SECTION_CARD} mt-8`}>
+      <H2 id="feed-heading">Calls in your own calendar</H2>
+      <P className="text-text-light">
+        When someone else puts you on a call, moves or cancels it, or takes it over, the email you
+        get carries a calendar invite. For all your calls, subscribe your calendar to a private
+        feed.
+      </P>
+      {feed ? (
+        <>
+          <FeedAddress label="Calls you host" url={feed.mine} />
+          <FeedAddress label="Every team call" url={feed.all} />
+          <P className="text-sm text-text-light mt-3">
+            Google Calendar refreshes a subscribed calendar only every few hours, so a change here
+            can take that long to show there. Apple Calendar and Outlook check more often.
+          </P>
+          <P className="text-sm text-text-light">
+            Anyone with one of these addresses can see the calls in it, so keep them to yourself. If
+            one gets out, make a new address and the old ones stop working.
+          </P>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={start.isPending}
+              onClick={() => start.mutate({})}
+            >
+              Make a new address
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={stop.isPending}
+              onClick={() => stop.mutate({})}
+            >
+              Turn off the feed
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button size="sm" disabled={start.isPending} onClick={() => start.mutate({})}>
+          Get my calendar feed
+        </Button>
+      )}
+    </section>
+  )
+}
+
+type View = 'list' | 'calendar'
+const VIEW_KEY = 'onboarding-view'
+
+function savedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'calendar' ? 'calendar' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+/** The coming calls as a list, which suits a phone, or a month; the choice is remembered. */
+function Calls({ overview }: { overview: Overview }) {
+  // Only rendered once the overview has loaded, in the browser, so storage is there to read.
+  const [view, setView] = useState<View>(savedView)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [addOn, setAddOn] = useState<Date | null>(null)
+  const choose = (next: View) => {
+    setView(next)
+    try {
+      localStorage.setItem(VIEW_KEY, next)
+    } catch {
+      // A private window keeps the choice for this visit only.
+    }
+  }
+  const open = overview.calls.find((c) => c.id === openId)
+  const defaultTime = overview.slots[0]?.time ?? '14:00'
+  return (
+    <>
+      <Tabs<View>
+        role="tablist"
+        className="mb-4"
+        tabs={[
+          { key: 'list', label: 'List' },
+          { key: 'calendar', label: 'Calendar' },
+        ]}
+        activeTab={view}
+        onChange={choose}
+      />
+      {view === 'calendar' ? (
+        <CallCalendar
+          calls={overview.calls.map((c) => ({ ...c, startsAt: new Date(c.startsAt) }))}
+          me={overview.me}
+          now={new Date()}
+          onOpen={(c) => setOpenId(c.id)}
+          onAdd={overview.manages ? setAddOn : undefined}
+        />
+      ) : overview.calls.length === 0 ? (
+        <EmptyState title="No calls coming up" />
+      ) : (
+        overview.calls.map((c) => <CallCard key={c.id} call={c} overview={overview} />)
+      )}
+      <Modal
+        id="call-dialog"
+        title={open ? `${open.name}, ${formatCallTime(new Date(open.startsAt))}` : ''}
+        isOpen={open !== undefined}
+        onClose={() => setOpenId(null)}
+      >
+        {open && <CallCard call={open} overview={overview} bare />}
+      </Modal>
+      <Modal
+        id="add-call-dialog"
+        title="Add a one-off call"
+        isOpen={addOn !== null}
+        onClose={() => setAddOn(null)}
+      >
+        {addOn && (
+          <AddCall
+            initialAt={`${addOn.toISOString().slice(0, 10)}T${defaultTime}`}
+            onDone={() => setAddOn(null)}
+          />
+        )}
+      </Modal>
+    </>
+  )
+}
+
 const ROLE_LABEL = { LEAD: 'Lead', DEPUTY: 'Deputy', MEMBER: null } as const
 
 function Team({ overview }: { overview: Overview }) {
@@ -685,11 +881,7 @@ export default function OnboardingPage() {
         </P>
       )}
       <H2>Upcoming calls</H2>
-      {overview.calls.length === 0 ? (
-        <EmptyState title="No calls coming up" />
-      ) : (
-        overview.calls.map((c) => <CallCard key={c.id} call={c} overview={overview} />)
-      )}
+      <Calls overview={overview} />
       {overview.manages && (
         <>
           <AddCall />
@@ -697,6 +889,7 @@ export default function OnboardingPage() {
           <Settings overview={overview} />
         </>
       )}
+      {overview.role && <CalendarFeed overview={overview} />}
       <Team overview={overview} />
     </main>
   )

@@ -82,7 +82,7 @@ async function remindHosts(now: Date, link: string | null): Promise<number> {
       data: { remindedAt: now },
     })
     if (count === 0) continue
-    if (await emailMember(call.host!, reminderEmail(call, link))) {
+    if (await emailMember(call.host!, reminderEmail(call, call.host!, link))) {
       sent++
     } else {
       // Released, so the next run tries again.

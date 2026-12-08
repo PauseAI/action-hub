@@ -4,7 +4,7 @@ import { setLumaClient } from '@/lib/luma'
 import { DEFAULT_LUMA_DESCRIPTION, DEFAULT_LUMA_TITLE } from '@/lib/onboarding'
 import { ONBOARDING_SUBJECTS } from '@/lib/onboarding-emails'
 import { createOnboardingCall, createOnboardingMember } from '@/test/factories'
-import { emails, linkParam } from '@/test/fakes/email'
+import { calendarInvites, emails, linkParam } from '@/test/fakes/email'
 import { luma } from '@/test/fakes/luma'
 import { anon } from '@/test/rpc'
 import { runOnboardingCallsJob } from './onboarding-calls'
@@ -81,6 +81,9 @@ describe('reminding hosts', () => {
     expect(email.html).toContain(MEET)
     expect(email.html).toContain('I need cover')
     expect(linkParam(email, 'token')).toBe(call.actionToken)
+    expect(calendarInvites(email)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: expect.stringContaining(`-${call.id}@`) }),
+    ])
 
     expect((await runOnboardingCallsJob(now)).reminded).toBe(0)
     await anon().onboarding.respond({ token: linkParam(email, 'token'), answer: 'on' })

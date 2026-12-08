@@ -3,7 +3,9 @@ import { generateAuthToken } from './auth'
 import { ADDRESSABLE } from './calls'
 import { sendOnboardingCallEmail, type OnboardingEmail } from './email'
 import { logger } from './logger'
-import { CALL_MINUTES } from './onboarding'
+import { CALL_MINUTES, ONBOARDING_PATH } from './onboarding'
+import { env } from './env'
+import { feedIcs } from './onboarding-ics'
 import { prisma } from './prisma'
 
 /** Who on the team can be emailed: their account is live and they have an address. */
@@ -28,6 +30,7 @@ export const freshHost = (hostId: number | null, confirmedAt: Date | null = null
   actionToken: newActionToken(),
   // The host is a host of the Luma event too.
   lumaStale: true,
+  icsSequence: { increment: 1 },
 })
 
 export async function onboardingSettings() {
@@ -90,4 +93,46 @@ export async function leaveOnboarding(volunteerId: number) {
     where: { hostId: volunteerId, lumaEventId: null },
     data: { lumaHostEmail: null },
   })
+}
+
+/** How far back a calendar feed keeps calls, so a past call stays in the member's calendar. */
+const FEED_PAST_DAYS = 30
+
+export type CalendarFeedKind = 'mine' | 'all'
+
+/** A member's private feed addresses; the token in them is all a calendar app needs. */
+export const calendarFeedUrls = (token: string) => {
+  const base = `${env.APP_URL}/api${ONBOARDING_PATH}/calendar/${token}`
+  return { mine: `${base}/mine.ics`, all: `${base}/all.ics` }
+}
+
+/**
+ * The iCalendar feed `token` signs, of the calls its member hosts or of every call; null when no
+ * member on the team, with a live account, holds that token.
+ */
+export async function calendarFeed(token: string, kind: CalendarFeedKind, now = new Date()) {
+  const member = await prisma.onboardingMember.findFirst({
+    where: { calendarToken: token, volunteer: { deletedAt: null, suspendedAt: null } },
+    select: { volunteerId: true },
+  })
+  if (!member) return null
+  const calls = await prisma.onboardingCall.findMany({
+    where: {
+      cancelledAt: null,
+      startsAt: { gte: new Date(now.getTime() - FEED_PAST_DAYS * 24 * 60 * 60 * 1000) },
+      ...(kind === 'mine' && { hostId: member.volunteerId }),
+    },
+    orderBy: { startsAt: 'asc' },
+    include: { host: { select: { id: true, name: true } } },
+  })
+  return feedIcs(
+    calls.map((c) => ({
+      ...c,
+      confirmed: c.confirmedAt !== null,
+      coverRequested: c.coverRequestedAt !== null,
+    })),
+    { memberId: member.volunteerId, all: kind === 'all' },
+    { appUrl: env.APP_URL, meetLink: await meetLink() },
+    now,
+  )
 }

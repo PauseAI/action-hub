@@ -1,12 +1,30 @@
 import { env } from './env'
 import type { OnboardingEmail } from './email'
 import { ONBOARDING_PATH, formatCallTime, respondUrl } from './onboarding'
+import { inviteAttachment, type IcsCall } from './onboarding-ics'
 
-type Call = { startsAt: Date; actionToken: string; lumaUrl: string | null }
+type Call = IcsCall & { actionToken: string }
+type Host = { name: string; email: string | null }
+
+/** The call's calendar invite, or its cancellation, for `host`; none without an address. */
+const invite = (
+  method: 'REQUEST' | 'CANCEL',
+  call: IcsCall,
+  host: Host,
+  meetLink: string | null,
+) =>
+  host.email
+    ? [
+        inviteAttachment(
+          { method, call, to: { name: host.name, email: host.email } },
+          { appUrl: env.APP_URL, meetLink, from: env.FROM_EMAIL },
+        ),
+      ]
+    : []
 
 const page = () => ({ label: 'Open Global Onboarding', url: `${env.APP_URL}${ONBOARDING_PATH}` })
 
-const whereLines = (call: Call, meetLink: string | null) =>
+const whereLines = (call: { lumaUrl: string | null }, meetLink: string | null) =>
   [
     meetLink ? `It runs on Google Meet: ${meetLink}` : null,
     call.lumaUrl ? `Luma page: ${call.lumaUrl}` : null,
@@ -17,11 +35,14 @@ export const ONBOARDING_SUBJECTS = {
   cover: (at: Date) => `Can you host the welcome call on ${formatCallTime(at)}?`,
   swapped: (by: string) => `${by} swapped welcome calls with you`,
   assigned: (at: Date) => `You're hosting the welcome call on ${formatCallTime(at)}`,
+  movedOff: (at: Date) => `You're no longer hosting the welcome call on ${formatCallTime(at)}`,
+  moved: (at: Date) => `Your welcome call has moved to ${formatCallTime(at)}`,
+  cancelled: (at: Date) => `The welcome call on ${formatCallTime(at)} is cancelled`,
   lumaEmail: 'Confirm your Luma email for PauseAI welcome calls',
 }
 
-/** The host's reminder, whose two buttons need no sign-in. */
-export function reminderEmail(call: Call, meetLink: string | null): OnboardingEmail {
+/** The host's reminder, whose two buttons need no sign-in; it carries the invite too. */
+export function reminderEmail(call: Call, host: Host, meetLink: string | null): OnboardingEmail {
   return {
     subject: ONBOARDING_SUBJECTS.reminder(call.startsAt),
     heading: `You're hosting the welcome call on ${formatCallTime(call.startsAt)}`,
@@ -33,6 +54,7 @@ export function reminderEmail(call: Call, meetLink: string | null): OnboardingEm
       { label: "I'm on", url: respondUrl(env.APP_URL, call.actionToken, 'on') },
       { label: 'I need cover', url: respondUrl(env.APP_URL, call.actionToken, 'cover') },
     ],
+    attachments: invite('REQUEST', call, host, meetLink),
   }
 }
 
@@ -46,7 +68,7 @@ const coverLine = (reason: CoverReason) =>
       : 'Nobody is hosting it yet.'
 
 /** Asks the rest of the team to take a call. */
-export function coverEmail(call: Call, reason: CoverReason): OnboardingEmail {
+export function coverEmail(call: { startsAt: Date }, reason: CoverReason): OnboardingEmail {
   return {
     subject: ONBOARDING_SUBJECTS.cover(call.startsAt),
     heading: `Can you host the welcome call on ${formatCallTime(call.startsAt)}?`,
@@ -58,21 +80,37 @@ export function coverEmail(call: Call, reason: CoverReason): OnboardingEmail {
   }
 }
 
-/** Tells the other side of a swap which call they host now. */
-export function swappedEmail(by: string, nowHosting: Date, noLongerHosting: Date): OnboardingEmail {
+/** Tells the other side of a swap which call they host now, with its invite and the old one's cancellation. */
+export function swappedEmail(
+  by: string,
+  host: Host,
+  nowHosting: IcsCall,
+  noLongerHosting: IcsCall,
+  meetLink: string | null,
+): OnboardingEmail {
+  const now = formatCallTime(nowHosting.startsAt)
   return {
     subject: ONBOARDING_SUBJECTS.swapped(by),
-    heading: `You now host the welcome call on ${formatCallTime(nowHosting)}`,
+    heading: `You now host the welcome call on ${now}`,
     paragraphs: [
-      `${by} swapped calls with you: you host the call on ${formatCallTime(nowHosting)} instead of the one on ${formatCallTime(noLongerHosting)}.`,
+      `${by} swapped calls with you: you host the call on ${now} instead of the one on ${formatCallTime(noLongerHosting.startsAt)}.`,
       'If that is not what you agreed, open Global Onboarding to swap back or ask for cover.',
     ],
     buttons: [page()],
+    attachments: [
+      ...invite('REQUEST', nowHosting, host, meetLink),
+      ...invite('CANCEL', noLongerHosting, host, meetLink),
+    ],
   }
 }
 
 /** Tells a member the lead put them down to host a call. */
-export function assignedEmail(by: string, call: Call, meetLink: string | null): OnboardingEmail {
+export function assignedEmail(
+  by: string,
+  host: Host,
+  call: IcsCall,
+  meetLink: string | null,
+): OnboardingEmail {
   return {
     subject: ONBOARDING_SUBJECTS.assigned(call.startsAt),
     heading: `You're hosting the welcome call on ${formatCallTime(call.startsAt)}`,
@@ -81,6 +119,65 @@ export function assignedEmail(by: string, call: Call, meetLink: string | null): 
       ...whereLines(call, meetLink),
     ],
     buttons: [page()],
+    attachments: invite('REQUEST', call, host, meetLink),
+  }
+}
+
+/** Tells a host someone else now hosts their call, or that the lead took them off it. */
+export function movedOffEmail(
+  host: Host,
+  call: IcsCall,
+  newHost: string | null,
+  meetLink: string | null,
+): OnboardingEmail {
+  return {
+    subject: ONBOARDING_SUBJECTS.movedOff(call.startsAt),
+    heading: `You're no longer hosting the welcome call on ${formatCallTime(call.startsAt)}`,
+    paragraphs: [
+      newHost
+        ? `${newHost} is hosting it now, so it comes off your calendar.`
+        : "You've been taken off it, so it comes off your calendar.",
+      'If that is not what you expected, open Global Onboarding or ask the lead.',
+    ],
+    buttons: [page()],
+    attachments: invite('CANCEL', call, host, meetLink),
+  }
+}
+
+/** Tells a host someone else moved their call; the invite updates their calendar. */
+export function movedEmail(
+  by: string,
+  host: Host,
+  call: IcsCall,
+  before: Date,
+  meetLink: string | null,
+): OnboardingEmail {
+  return {
+    subject: ONBOARDING_SUBJECTS.moved(call.startsAt),
+    heading: `Your welcome call has moved to ${formatCallTime(call.startsAt)}`,
+    paragraphs: [
+      `${by} moved the call you host from ${formatCallTime(before)} to ${formatCallTime(call.startsAt)}.`,
+      "If you can't make the new time, open Global Onboarding to ask for cover.",
+      ...whereLines(call, meetLink),
+    ],
+    buttons: [page()],
+    attachments: invite('REQUEST', call, host, meetLink),
+  }
+}
+
+/** Tells a host someone else cancelled their call. */
+export function cancelledEmail(
+  by: string,
+  host: Host,
+  call: IcsCall,
+  meetLink: string | null,
+): OnboardingEmail {
+  return {
+    subject: ONBOARDING_SUBJECTS.cancelled(call.startsAt),
+    heading: `The welcome call on ${formatCallTime(call.startsAt)} is cancelled`,
+    paragraphs: [`${by} cancelled the call you were hosting, so it comes off your calendar.`],
+    buttons: [page()],
+    attachments: invite('CANCEL', call, host, meetLink),
   }
 }
 

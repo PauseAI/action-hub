@@ -80,3 +80,18 @@ export function linkParam(email: OutgoingEmail, param: string): string {
 }
 
 export const emails = new MemoryEmailTransport()
+
+/** The calendar invites an email carries, read from each .ics attachment as a calendar would. */
+export function calendarInvites(email: OutgoingEmail) {
+  return (email.attachments ?? []).map((a) => {
+    const ics = a.content.replace(/\r\n /g, '')
+    const prop = (name: string) => ics.match(new RegExp(`^${name}(?:;[^:]*)?:(.*)$`, 'm'))?.[1]
+    return {
+      method: prop('METHOD'),
+      uid: prop('UID'),
+      sequence: Number(prop('SEQUENCE')),
+      start: prop('DTSTART'),
+      attendee: prop('ATTENDEE'),
+    }
+  })
+}

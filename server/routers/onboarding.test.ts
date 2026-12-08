@@ -7,7 +7,7 @@ import {
   createOnboardingMember,
   createVolunteer,
 } from '@/test/factories'
-import { emails, linkParam } from '@/test/fakes/email'
+import { calendarInvites, emails, linkParam } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
 import { anon, clientAs } from '@/test/rpc'
 
@@ -820,5 +820,130 @@ describe('reminder links', () => {
     await expect(anon().onboarding.byToken({ token: open.actionToken })).rejects.toMatchObject(
       notFound,
     )
+  })
+})
+
+describe('calendar invites', () => {
+  const invites = (address: string) => calendarInvites(emails.lastTo(address))
+  const uid = (id: number) => expect.stringMatching(new RegExp(`^onboarding-call-${id}@`))
+
+  it('invites a host the lead puts on a call, and cancels it for the host taken off', async () => {
+    const { lead, member, other } = await team()
+    const c = await createOnboardingCall({ startsAt: inDays(10) })
+    await clientAs(lead).onboarding.assign({ callId: c.id, hostId: member.id })
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(c.id), sequence: 1 }),
+    ])
+    expect(invites(member.email!)[0].attendee).toBe(`mailto:${member.email}`)
+    await clientAs(lead).onboarding.assign({ callId: c.id, hostId: other.id })
+    expect(emails.lastTo(member.email!).subject).toBe(ONBOARDING_SUBJECTS.movedOff(c.startsAt))
+    expect(emails.lastTo(member.email!).html).toContain('Alex Other is hosting it now')
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'CANCEL', uid: uid(c.id), sequence: 2 }),
+    ])
+    expect(invites(other.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(c.id), sequence: 2 }),
+    ])
+    await clientAs(lead).onboarding.assign({ callId: c.id, hostId: null })
+    expect(emails.lastTo(other.email!).html).toContain('taken off it')
+    expect(invites(other.email!)).toEqual([expect.objectContaining({ method: 'CANCEL' })])
+  })
+
+  it('tells nobody when the lead takes themselves off a call', async () => {
+    const { lead } = await team()
+    const c = await createOnboardingCall({ hostId: lead.id })
+    await clientAs(lead).onboarding.assign({ callId: c.id, hostId: null })
+    expect(emails.sent).toHaveLength(0)
+  })
+
+  it('gives the other side of a swap the invite to their new call and cancels their old one', async () => {
+    const { member, other } = await team()
+    const mine = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
+    const theirs = await createOnboardingCall({ hostId: other.id, startsAt: inDays(14) })
+    await clientAs(member).onboarding.swap({ callId: mine.id, withCallId: theirs.id })
+    expect(invites(other.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(mine.id), sequence: 1 }),
+      expect.objectContaining({ method: 'CANCEL', uid: uid(theirs.id), sequence: 1 }),
+    ])
+    expect(emails.to(member.email!)).toHaveLength(0)
+  })
+
+  it('cancels the call for a host whose call someone covers, and tells nobody for an open call', async () => {
+    const { member, other } = await team()
+    const open = await createOnboardingCall({ startsAt: inDays(10) })
+    await clientAs(member).onboarding.take({ callId: open.id })
+    expect(emails.sent).toHaveLength(0)
+    const covered = await createOnboardingCall({
+      hostId: other.id,
+      coverRequestedAt: new Date(),
+      startsAt: inDays(10),
+    })
+    await clientAs(member).onboarding.take({ callId: covered.id })
+    expect(emails.lastTo(other.email!).subject).toBe(ONBOARDING_SUBJECTS.movedOff(covered.startsAt))
+    expect(emails.lastTo(other.email!).html).toContain('Max Member is hosting it now')
+    expect(invites(other.email!)).toEqual([
+      expect.objectContaining({ method: 'CANCEL', uid: uid(covered.id), sequence: 1 }),
+    ])
+    expect(emails.to(member.email!)).toHaveLength(0)
+  })
+
+  it('sends the host the moved call when someone else moves it, and nothing when they do', async () => {
+    const { lead, member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
+    const startsAt = new Date(Math.floor(inDays(11).getTime() / 60000) * 60000)
+    await clientAs(member).onboarding.setTime({ callId: c.id, startsAt: inDays(9) })
+    expect(emails.sent).toHaveLength(0)
+    expect((await call(c.id)).icsSequence).toBe(1)
+    await clientAs(lead).onboarding.setTime({ callId: c.id, startsAt })
+    const email = emails.lastTo(member.email!)
+    expect(email.subject).toBe(ONBOARDING_SUBJECTS.moved(startsAt))
+    expect(email.html).toContain('Robin Lead moved the call you host')
+    const stamp = startsAt.toISOString().replace(/[-:]/g, '').replace('.000', '')
+    expect(calendarInvites(email)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(c.id), sequence: 2, start: stamp }),
+    ])
+  })
+
+  it('cancels the call for its host when someone else cancels it, and nothing when they do', async () => {
+    const { lead, member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id })
+    await clientAs(lead).onboarding.cancel({ callId: c.id })
+    expect(emails.lastTo(member.email!).subject).toBe(ONBOARDING_SUBJECTS.cancelled(c.startsAt))
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'CANCEL', uid: uid(c.id), sequence: 1 }),
+    ])
+    const own = await createOnboardingCall({ hostId: lead.id })
+    emails.reset()
+    await clientAs(lead).onboarding.cancel({ callId: own.id })
+    expect(emails.sent).toHaveLength(0)
+  })
+})
+
+describe('calendar feeds', () => {
+  it('makes, replaces and stops a member’s own feed, and shows it only to them', async () => {
+    const { member, other } = await team()
+    expect((await clientAs(member).onboarding.overview()).calendarFeed).toBeNull()
+    expect(await clientAs(member).onboarding.startCalendarFeed()).toEqual({
+      message: 'Your calendar feed is ready',
+    })
+    const first = (await clientAs(member).onboarding.overview()).calendarFeed!
+    expect(first.mine).toMatch(/\/api\/onboarding\/calendar\/[\w-]{43}\/mine\.ics$/)
+    expect(first.all).toBe(first.mine.replace('mine.ics', 'all.ics'))
+    expect((await clientAs(other).onboarding.overview()).calendarFeed).toBeNull()
+    expect(await clientAs(member).onboarding.startCalendarFeed()).toEqual({
+      message: 'New feed address made; the old one has stopped working',
+    })
+    const second = (await clientAs(member).onboarding.overview()).calendarFeed!
+    expect(second.mine).not.toBe(first.mine)
+    await clientAs(member).onboarding.stopCalendarFeed()
+    expect((await clientAs(member).onboarding.overview()).calendarFeed).toBeNull()
+  })
+
+  it('gives no feed to a global admin off the team', async () => {
+    const admin = await createAdmin()
+    await expect(clientAs(admin).onboarding.startCalendarFeed()).rejects.toMatchObject(forbidden)
+    expect(await clientAs(admin).onboarding.stopCalendarFeed()).toEqual({
+      message: 'Calendar feed turned off',
+    })
   })
 })
