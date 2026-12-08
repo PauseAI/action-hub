@@ -304,7 +304,7 @@ describe('the lead’s tools', () => {
       message: 'No change',
     })
     await clientAs(lead).onboarding.assign({ callId: c.id, hostId: lead.id })
-    expect(emails.to(lead.email!)).toHaveLength(0)
+    expect(emails.lastTo(lead.email!).subject).toBe(ONBOARDING_SUBJECTS.own(c.startsAt))
     expect(await clientAs(lead).onboarding.assign({ callId: c.id, hostId: null })).toEqual({
       message: 'Nobody is hosting it',
     })
@@ -826,6 +826,7 @@ describe('reminder links', () => {
 describe('calendar invites', () => {
   const invites = (address: string) => calendarInvites(emails.lastTo(address))
   const uid = (id: number) => expect.stringMatching(new RegExp(`^onboarding-call-${id}@`))
+  const subjects = (address: string) => emails.to(address).map((e) => e.subject)
 
   it('invites a host the lead puts on a call, and cancels it for the host taken off', async () => {
     const { lead, member, other } = await team()
@@ -849,14 +850,17 @@ describe('calendar invites', () => {
     expect(invites(other.email!)).toEqual([expect.objectContaining({ method: 'CANCEL' })])
   })
 
-  it('tells nobody when the lead takes themselves off a call', async () => {
+  it('keeps the lead’s own calendar in step when they put themselves on or off a call', async () => {
     const { lead } = await team()
-    const c = await createOnboardingCall({ hostId: lead.id })
+    const c = await createOnboardingCall()
+    await clientAs(lead).onboarding.assign({ callId: c.id, hostId: lead.id })
+    expect(invites(lead.email!)).toEqual([expect.objectContaining({ method: 'REQUEST' })])
     await clientAs(lead).onboarding.assign({ callId: c.id, hostId: null })
-    expect(emails.sent).toHaveLength(0)
+    expect(emails.lastTo(lead.email!).subject).toBe(ONBOARDING_SUBJECTS.ownOff(c.startsAt))
+    expect(invites(lead.email!)).toEqual([expect.objectContaining({ method: 'CANCEL' })])
   })
 
-  it('gives the other side of a swap the invite to their new call and cancels their old one', async () => {
+  it('updates both sides of a swap', async () => {
     const { member, other } = await team()
     const mine = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
     const theirs = await createOnboardingCall({ hostId: other.id, startsAt: inDays(14) })
@@ -865,14 +869,21 @@ describe('calendar invites', () => {
       expect.objectContaining({ method: 'REQUEST', uid: uid(mine.id), sequence: 1 }),
       expect.objectContaining({ method: 'CANCEL', uid: uid(theirs.id), sequence: 1 }),
     ])
-    expect(emails.to(member.email!)).toHaveLength(0)
+    expect(emails.lastTo(member.email!).subject).toBe(ONBOARDING_SUBJECTS.own(theirs.startsAt))
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(theirs.id) }),
+      expect.objectContaining({ method: 'CANCEL', uid: uid(mine.id) }),
+    ])
   })
 
-  it('cancels the call for a host whose call someone covers, and tells nobody for an open call', async () => {
+  it('invites whoever takes a call, and cancels it for the host they cover', async () => {
     const { member, other } = await team()
     const open = await createOnboardingCall({ startsAt: inDays(10) })
     await clientAs(member).onboarding.take({ callId: open.id })
-    expect(emails.sent).toHaveLength(0)
+    expect(subjects(member.email!)).toEqual([ONBOARDING_SUBJECTS.own(open.startsAt)])
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', uid: uid(open.id), sequence: 1 }),
+    ])
     const covered = await createOnboardingCall({
       hostId: other.id,
       coverRequestedAt: new Date(),
@@ -884,16 +895,17 @@ describe('calendar invites', () => {
     expect(invites(other.email!)).toEqual([
       expect.objectContaining({ method: 'CANCEL', uid: uid(covered.id), sequence: 1 }),
     ])
-    expect(emails.to(member.email!)).toHaveLength(0)
   })
 
-  it('sends the host the moved call when someone else moves it, and nothing when they do', async () => {
+  it('sends the host the moved call, whoever moves it', async () => {
     const { lead, member } = await team()
     const c = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
-    const startsAt = new Date(Math.floor(inDays(11).getTime() / 60000) * 60000)
     await clientAs(member).onboarding.setTime({ callId: c.id, startsAt: inDays(9) })
-    expect(emails.sent).toHaveLength(0)
-    expect((await call(c.id)).icsSequence).toBe(1)
+    expect(subjects(member.email!)).toHaveLength(1)
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'REQUEST', sequence: 1 }),
+    ])
+    const startsAt = new Date(Math.floor(inDays(11).getTime() / 60000) * 60000)
     await clientAs(lead).onboarding.setTime({ callId: c.id, startsAt })
     const email = emails.lastTo(member.email!)
     expect(email.subject).toBe(ONBOARDING_SUBJECTS.moved(startsAt))
@@ -904,7 +916,7 @@ describe('calendar invites', () => {
     ])
   })
 
-  it('cancels the call for its host when someone else cancels it, and nothing when they do', async () => {
+  it('cancels the call for its host, whoever cancels it', async () => {
     const { lead, member } = await team()
     const c = await createOnboardingCall({ hostId: member.id })
     await clientAs(lead).onboarding.cancel({ callId: c.id })
@@ -913,8 +925,57 @@ describe('calendar invites', () => {
       expect.objectContaining({ method: 'CANCEL', uid: uid(c.id), sequence: 1 }),
     ])
     const own = await createOnboardingCall({ hostId: lead.id })
-    emails.reset()
     await clientAs(lead).onboarding.cancel({ callId: own.id })
+    expect(emails.lastTo(lead.email!).subject).toBe(ONBOARDING_SUBJECTS.ownOff(own.startsAt))
+    expect(invites(lead.email!)).toEqual([expect.objectContaining({ method: 'CANCEL' })])
+  })
+
+  it('cancels a removed member’s calls in their calendar', async () => {
+    const { lead, member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id })
+    await clientAs(lead).onboarding.removeMember({ volunteerId: member.id })
+    expect(emails.lastTo(member.email!).subject).toBe(ONBOARDING_SUBJECTS.movedOff(c.startsAt))
+    expect(invites(member.email!)).toEqual([
+      expect.objectContaining({ method: 'CANCEL', uid: uid(c.id), sequence: 1 }),
+    ])
+  })
+
+  it('sends each host a new invite when the Meet link changes, and none when it does not', async () => {
+    const { lead, member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id })
+    await createOnboardingCall()
+    const settings = { lumaTitle: null, lumaDescription: null }
+    await clientAs(lead).onboarding.saveSettings({
+      meetLink: 'https://meet.google.com/new',
+      ...settings,
+    })
+    expect(emails.sent.map((e) => e.to)).toEqual([member.email])
+    expect(emails.last.subject).toBe(ONBOARDING_SUBJECTS.meetLink(c.startsAt))
+    expect(emails.last.html).toContain('https://meet.google.com/new')
+    expect(emails.last.attachments![0].content).toContain('LOCATION:https://meet.google.com/new')
+    expect(invites(member.email!)).toEqual([expect.objectContaining({ sequence: 1 })])
+    await clientAs(lead).onboarding.saveSettings({
+      meetLink: 'https://meet.google.com/new',
+      ...settings,
+    })
+    expect(emails.sent).toHaveLength(1)
+    await clientAs(lead).onboarding.saveSettings({ meetLink: null, ...settings })
+    expect(emails.last.html).toContain('no longer has a Meet link')
+  })
+
+  it('raises the sequence when a host says they’re on or asks for cover', async () => {
+    const { member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id })
+    await clientAs(member).onboarding.confirm({ callId: c.id })
+    await clientAs(member).onboarding.requestCover({ callId: c.id })
+    expect((await call(c.id)).icsSequence).toBe(2)
+  })
+
+  it('emails no host whose account was suspended', async () => {
+    const { lead, member } = await team()
+    const c = await createOnboardingCall({ hostId: member.id })
+    await prisma.volunteer.update({ where: { id: member.id }, data: { suspendedAt: new Date() } })
+    await clientAs(lead).onboarding.cancel({ callId: c.id })
     expect(emails.sent).toHaveLength(0)
   })
 })

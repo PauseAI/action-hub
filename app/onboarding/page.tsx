@@ -662,6 +662,14 @@ function savedView(): View {
   }
 }
 
+/** A day's call at `time`, or, on a day whose `time` has passed, at the next hour. */
+function addAt(day: Date, time: string): string {
+  const at = `${day.toISOString().slice(0, 10)}T${time}`
+  if (fromUtcInput(at) > new Date()) return at
+  const hour = 60 * 60 * 1000
+  return toUtcInput(new Date(Math.ceil(Date.now() / hour) * hour))
+}
+
 /** The coming calls as a list, which suits a phone, or a month; the choice is remembered. */
 function Calls({ overview }: { overview: Overview }) {
   // Only rendered once the overview has loaded, in the browser, so storage is there to read.
@@ -717,12 +725,7 @@ function Calls({ overview }: { overview: Overview }) {
         isOpen={addOn !== null}
         onClose={() => setAddOn(null)}
       >
-        {addOn && (
-          <AddCall
-            initialAt={`${addOn.toISOString().slice(0, 10)}T${defaultTime}`}
-            onDone={() => setAddOn(null)}
-          />
-        )}
+        {addOn && <AddCall initialAt={addAt(addOn, defaultTime)} onDone={() => setAddOn(null)} />}
       </Modal>
     </>
   )

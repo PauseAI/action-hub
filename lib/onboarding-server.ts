@@ -46,11 +46,12 @@ export const meetLink = async () => (await onboardingSettings()).meetLink
 
 /** Sends `email` to `to`; a failure is logged, never thrown, so one bad address stops nothing. */
 export async function emailMember(
-  to: { name: string; email: string | null },
+  to: { name: string; email: string | null; deletedAt?: Date | null; suspendedAt?: Date | null },
   email: OnboardingEmail,
   { essential = false } = {},
 ): Promise<boolean> {
-  if (!to.email) return false
+  // An account that can no longer sign in is not on the team, whatever a call still says.
+  if (!to.email || to.deletedAt || to.suspendedAt) return false
   try {
     return await sendOnboardingCallEmail({ to: to.email, name: to.name, email, essential })
   } catch (err) {

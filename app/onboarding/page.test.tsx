@@ -511,6 +511,24 @@ describe('the calendar', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('fills in the next hour for a call added today once the usual time has passed', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await prisma.onboardingSlot.create({
+      data: { name: 'Call A', firstDay: inDays(100), everyWeeks: 1, time: '00:00' },
+    })
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Calendar' }))
+    const today = new Date().toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+    await userEvent.click(screen.getByRole('button', { name: `Add a call on ${today}` }))
+    const next = new Date(Math.ceil(Date.now() / HOUR) * HOUR)
+    expect(screen.getByLabelText('When (UTC)')).toHaveValue(next.toISOString().slice(0, 16))
+  })
+
   it('gives a member no way to add a call, and keeps working without storage', async () => {
     // Only the view's own key is blocked; the session lives in storage too.
     const { getItem, setItem } = Storage.prototype

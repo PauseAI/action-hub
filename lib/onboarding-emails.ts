@@ -38,6 +38,9 @@ export const ONBOARDING_SUBJECTS = {
   movedOff: (at: Date) => `You're no longer hosting the welcome call on ${formatCallTime(at)}`,
   moved: (at: Date) => `Your welcome call has moved to ${formatCallTime(at)}`,
   cancelled: (at: Date) => `The welcome call on ${formatCallTime(at)} is cancelled`,
+  own: (at: Date) => `For your calendar: the welcome call on ${formatCallTime(at)}`,
+  ownOff: (at: Date) => `For your calendar: you're not hosting on ${formatCallTime(at)}`,
+  meetLink: (at: Date) => `New Meet link for the welcome call on ${formatCallTime(at)}`,
   lumaEmail: 'Confirm your Luma email for PauseAI welcome calls',
 }
 
@@ -194,5 +197,54 @@ export function lumaEmailConfirmEmail(name: string, token: string): OnboardingEm
       `If you aren't ${name}, or don't know why you got this, ignore this email and nothing changes.`,
     ],
     buttons: [{ label: 'Confirm my Luma email', url: lumaEmailUrl(token) }],
+  }
+}
+
+/**
+ * After a host changed their own calls (took, moved, cancelled or swapped one), the invite or
+ * cancellation that keeps their calendar in step with the section.
+ */
+export function ownCallEmail(
+  host: Host,
+  { hosting, notHosting }: { hosting?: IcsCall; notHosting?: IcsCall },
+  meetLink: string | null,
+): OnboardingEmail {
+  const lines = [
+    hosting ? `You're hosting the welcome call on ${formatCallTime(hosting.startsAt)}.` : null,
+    notHosting
+      ? `You're not hosting the call on ${formatCallTime(notHosting.startsAt)} any more.`
+      : null,
+  ].filter((l): l is string => l !== null)
+  const at = (hosting ?? notHosting)!.startsAt
+  return {
+    subject: hosting ? ONBOARDING_SUBJECTS.own(at) : ONBOARDING_SUBJECTS.ownOff(at),
+    heading: hosting
+      ? `Your welcome call on ${formatCallTime(at)}`
+      : `You're not hosting on ${formatCallTime(at)}`,
+    paragraphs: [
+      ...lines,
+      'This email carries the calendar invite, so your calendar matches Global Onboarding.',
+      ...(hosting ? whereLines(hosting, meetLink) : []),
+    ],
+    buttons: [page()],
+    attachments: [
+      ...(hosting ? invite('REQUEST', hosting, host, meetLink) : []),
+      ...(notHosting ? invite('CANCEL', notHosting, host, meetLink) : []),
+    ],
+  }
+}
+
+/** The updated invite for a call whose Meet link the lead changed. */
+export function meetLinkEmail(host: Host, call: IcsCall, meetLink: string | null): OnboardingEmail {
+  return {
+    subject: ONBOARDING_SUBJECTS.meetLink(call.startsAt),
+    heading: `New Meet link for your welcome call on ${formatCallTime(call.startsAt)}`,
+    paragraphs: [
+      meetLink
+        ? `The call now runs on Google Meet at ${meetLink}. The invite in this email updates your calendar.`
+        : 'The call no longer has a Meet link. The invite in this email updates your calendar.',
+    ],
+    buttons: [page()],
+    attachments: invite('REQUEST', call, host, meetLink),
   }
 }
