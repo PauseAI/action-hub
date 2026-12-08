@@ -83,7 +83,10 @@ export function coverEmail(call: { startsAt: Date }, reason: CoverReason): Onboa
   }
 }
 
-/** Tells the other side of a swap which call they host now, with its invite and the old one's cancellation. */
+/**
+ * Tells the other side of a swap which call they host now, with its invite. Calendars act on one
+ * invite an email, so the old call's cancellation goes in an email of its own (movedOffEmail).
+ */
 export function swappedEmail(
   by: string,
   host: Host,
@@ -100,10 +103,7 @@ export function swappedEmail(
       'If that is not what you agreed, open Global Onboarding to swap back or ask for cover.',
     ],
     buttons: [page()],
-    attachments: [
-      ...invite('REQUEST', nowHosting, host, meetLink),
-      ...invite('CANCEL', noLongerHosting, host, meetLink),
-    ],
+    attachments: invite('REQUEST', nowHosting, host, meetLink),
   }
 }
 
@@ -202,35 +202,30 @@ export function lumaEmailConfirmEmail(name: string, token: string): OnboardingEm
 
 /**
  * After a host changed their own calls (took, moved, cancelled or swapped one), the invite or
- * cancellation that keeps their calendar in step with the section.
+ * cancellation that keeps their calendar in step with the section: one call an email, since
+ * calendars act on one invite an email.
  */
 export function ownCallEmail(
   host: Host,
-  { hosting, notHosting }: { hosting?: IcsCall; notHosting?: IcsCall },
+  call: IcsCall,
+  hosting: boolean,
   meetLink: string | null,
 ): OnboardingEmail {
-  const lines = [
-    hosting ? `You're hosting the welcome call on ${formatCallTime(hosting.startsAt)}.` : null,
-    notHosting
-      ? `You're not hosting the call on ${formatCallTime(notHosting.startsAt)} any more.`
-      : null,
-  ].filter((l): l is string => l !== null)
-  const at = (hosting ?? notHosting)!.startsAt
+  const at = formatCallTime(call.startsAt)
   return {
-    subject: hosting ? ONBOARDING_SUBJECTS.own(at) : ONBOARDING_SUBJECTS.ownOff(at),
-    heading: hosting
-      ? `Your welcome call on ${formatCallTime(at)}`
-      : `You're not hosting on ${formatCallTime(at)}`,
+    subject: hosting
+      ? ONBOARDING_SUBJECTS.own(call.startsAt)
+      : ONBOARDING_SUBJECTS.ownOff(call.startsAt),
+    heading: hosting ? `Your welcome call on ${at}` : `You're not hosting on ${at}`,
     paragraphs: [
-      ...lines,
+      hosting
+        ? `You're hosting the welcome call on ${at}.`
+        : `You're not hosting the call on ${at} any more.`,
       'This email carries the calendar invite, so your calendar matches Global Onboarding.',
-      ...(hosting ? whereLines(hosting, meetLink) : []),
+      ...(hosting ? whereLines(call, meetLink) : []),
     ],
     buttons: [page()],
-    attachments: [
-      ...(hosting ? invite('REQUEST', hosting, host, meetLink) : []),
-      ...(notHosting ? invite('CANCEL', notHosting, host, meetLink) : []),
-    ],
+    attachments: invite(hosting ? 'REQUEST' : 'CANCEL', call, host, meetLink),
   }
 }
 

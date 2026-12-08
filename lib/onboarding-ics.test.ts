@@ -83,6 +83,29 @@ describe('calendar invites', () => {
   })
 })
 
+describe('values from outside', () => {
+  it('keeps each value to its own line, so none can add a property', () => {
+    const { content } = inviteAttachment(
+      {
+        method: 'REQUEST',
+        call: { ...call, name: 'B\r\nATTENDEE:mailto:x@evil' },
+        to: { name: 'M\r\nX-A:1', email: 'm@x\r\nX-B:1' },
+      },
+      {
+        appUrl: 'https://actionhub.pauseai.info',
+        meetLink: 'https://meet.google.com/a\r\nATTENDEE:mailto:y@evil\u0000',
+        from: 'Hub <n@x\nX-C:1>',
+      },
+      now,
+    )
+    const props = lines(content)
+    expect(props.filter((l) => l.startsWith('ATTENDEE'))).toHaveLength(1)
+    expect(props.some((l) => /^X-[ABC]/.test(l))).toBe(false)
+    expect(props).toContain('URL:https://meet.google.com/aATTENDEE:mailto:y@evil')
+    expect(content).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f]|\r(?!\n)|(?<!\r)\n/)
+  })
+})
+
 describe('content lines', () => {
   it('folds at 75 octets without splitting a character', () => {
     expect(foldLine('short')).toBe('short')

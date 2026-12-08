@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   useMutation,
@@ -33,7 +33,7 @@ import Select from '@/components/ui/Select'
 import Textarea from '@/components/ui/Textarea'
 import { H1, H2, H3 } from '@/components/Heading'
 import { P } from '@/components/Text'
-import CallCalendar, { callState } from './CallCalendar'
+import CallCalendar, { addCallAt, callState } from './CallCalendar'
 
 type Overview = InferRouterOutputs<AppRouter>['onboarding']['overview']
 type Call = Overview['calls'][number]
@@ -275,6 +275,8 @@ function CallCard({
 function AddCall({ initialAt = '', onDone }: { initialAt?: string; onDone?: () => void }) {
   const [name, setName] = useState('Call B')
   const [at, setAt] = useState(initialAt)
+  // The calendar's dialog holds a second copy of this form beside the page's own.
+  const id = useId()
   const add = useAction({
     ...orpc.onboarding.add.mutationOptions(),
     onDone: () => {
@@ -293,18 +295,18 @@ function AddCall({ initialAt = '', onDone }: { initialAt?: string; onDone?: () =
     >
       {!onDone && <H3 className="w-full m-0">Add a one-off call</H3>}
       <div>
-        <FormLabel htmlFor="add-call-name">Name</FormLabel>
+        <FormLabel htmlFor={`${id}-name`}>Name</FormLabel>
         <Input
-          id="add-call-name"
+          id={`${id}-name`}
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
         />
       </div>
       <div>
-        <FormLabel htmlFor="add-call-at">When (UTC)</FormLabel>
+        <FormLabel htmlFor={`${id}-at`}>When (UTC)</FormLabel>
         <Input
-          id="add-call-at"
+          id={`${id}-at`}
           type="datetime-local"
           value={at}
           onChange={(e) => setAt(e.target.value)}
@@ -662,14 +664,6 @@ function savedView(): View {
   }
 }
 
-/** A day's call at `time`, or, on a day whose `time` has passed, at the next hour. */
-function addAt(day: Date, time: string): string {
-  const at = `${day.toISOString().slice(0, 10)}T${time}`
-  if (fromUtcInput(at) > new Date()) return at
-  const hour = 60 * 60 * 1000
-  return toUtcInput(new Date(Math.ceil(Date.now() / hour) * hour))
-}
-
 /** The coming calls as a list, which suits a phone, or a month; the choice is remembered. */
 function Calls({ overview }: { overview: Overview }) {
   // Only rendered once the overview has loaded, in the browser, so storage is there to read.
@@ -725,7 +719,12 @@ function Calls({ overview }: { overview: Overview }) {
         isOpen={addOn !== null}
         onClose={() => setAddOn(null)}
       >
-        {addOn && <AddCall initialAt={addAt(addOn, defaultTime)} onDone={() => setAddOn(null)} />}
+        {addOn && (
+          <AddCall
+            initialAt={addCallAt(addOn, defaultTime, new Date())}
+            onDone={() => setAddOn(null)}
+          />
+        )}
       </Modal>
     </>
   )

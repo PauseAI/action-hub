@@ -491,6 +491,11 @@ describe('the calendar', () => {
     })
     await userEvent.click(screen.getByRole('button', { name: `Add a call on ${label}` }))
     const adding = screen.getByRole('dialog', { name: 'Add a one-off call' })
+    // The page's own form keeps its labels while the dialog's copy is open.
+    const page = screen
+      .getAllByRole('form', { name: 'Add a call' })
+      .find((f) => !adding.contains(f))!
+    expect(within(page).getByLabelText('When (UTC)')).toHaveValue('')
     expect(within(adding).getByLabelText('When (UTC)')).toHaveValue(
       `${day.toISOString().slice(0, 10)}T09:30`,
     )
@@ -525,8 +530,11 @@ describe('the calendar', () => {
       timeZone: 'UTC',
     })
     await userEvent.click(screen.getByRole('button', { name: `Add a call on ${today}` }))
+    const adding = screen.getByRole('dialog', { name: 'Add a one-off call' })
     const next = new Date(Math.ceil(Date.now() / HOUR) * HOUR)
-    expect(screen.getByLabelText('When (UTC)')).toHaveValue(next.toISOString().slice(0, 16))
+    const expected =
+      next.getUTCDate() === new Date().getUTCDate() ? next.toISOString().slice(0, 16) : ''
+    expect(within(adding).getByLabelText('When (UTC)')).toHaveValue(expected)
   })
 
   it('gives a member no way to add a call, and keeps working without storage', async () => {

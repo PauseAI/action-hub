@@ -73,6 +73,19 @@ const dayTitle = (day: Date) =>
 const timeOf = (at: Date) => at.toISOString().slice(11, 16)
 
 /**
+ * The time a call added on `day` starts at, as a `datetime-local` value in UTC: `time`, or on a
+ * day where `time` has passed, the next hour; empty when that hour falls on another day.
+ */
+export function addCallAt(day: Date, time: string, now: Date): string {
+  const date = dayKey(day)
+  const at = `${date}T${time}`
+  if (new Date(`${at}:00Z`) > now) return at
+  const hour = 60 * 60 * 1000
+  const next = new Date(Math.ceil(now.getTime() / hour) * hour)
+  return dayKey(next) === date ? next.toISOString().slice(0, 16) : ''
+}
+
+/**
  * The calls as a month in UTC, as the regular calls are set. Each opens with `onOpen`; with
  * `onAdd`, each day from today has a button that adds a call on it, filling an empty day.
  */

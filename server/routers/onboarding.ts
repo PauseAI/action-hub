@@ -270,7 +270,7 @@ export const onboardingRouter = {
       prisma.onboardingCall.findUniqueOrThrow({ where: { id: call.id } }),
       meetLink(),
     ])
-    await emailMember(context.volunteer, ownCallEmail(context.volunteer, { hosting: taken }, link))
+    await emailMember(context.volunteer, ownCallEmail(context.volunteer, taken, true, link))
     if (call.hostId !== null) {
       // Covering for them: the call comes off the calendar of the host it was taken from.
       const before = await prisma.volunteer.findUniqueOrThrow({ where: { id: call.hostId } })
@@ -330,10 +330,12 @@ export const onboardingRouter = {
         them,
         swappedEmail(context.volunteer.name, them, nowTheirs, noLongerTheirs, link),
       )
+      await emailMember(them, movedOffEmail(them, noLongerTheirs, context.volunteer.name, link))
       await emailMember(
         context.volunteer,
-        ownCallEmail(context.volunteer, { hosting: noLongerTheirs, notHosting: nowTheirs }, link),
+        ownCallEmail(context.volunteer, noLongerTheirs, true, link),
       )
+      await emailMember(context.volunteer, ownCallEmail(context.volunteer, nowTheirs, false, link))
       return { message: `Swapped with ${them.name}` }
     }),
 
@@ -364,7 +366,7 @@ export const onboardingRouter = {
         await emailMember(
           moved.host,
           moved.host.id === context.volunteer.id
-            ? ownCallEmail(moved.host, { hosting: moved }, link)
+            ? ownCallEmail(moved.host, moved, true, link)
             : movedEmail(context.volunteer.name, moved.host, moved, call.startsAt, link),
         )
       }
@@ -386,7 +388,7 @@ export const onboardingRouter = {
       await emailMember(
         cancelled.host,
         cancelled.host.id === context.volunteer.id
-          ? ownCallEmail(cancelled.host, { notHosting: cancelled }, link)
+          ? ownCallEmail(cancelled.host, cancelled, false, link)
           : cancelledEmail(context.volunteer.name, cancelled.host, cancelled, link),
       )
     }
@@ -426,7 +428,7 @@ export const onboardingRouter = {
         await emailMember(
           updated.host,
           updated.host.id === me.id
-            ? ownCallEmail(me, { hosting: updated }, link)
+            ? ownCallEmail(me, updated, true, link)
             : assignedEmail(me.name, updated.host, updated, link),
         )
       }
@@ -435,7 +437,7 @@ export const onboardingRouter = {
         await emailMember(
           before,
           before.id === me.id
-            ? ownCallEmail(me, { notHosting: updated }, link)
+            ? ownCallEmail(me, updated, false, link)
             : movedOffEmail(before, updated, updated.host?.name ?? null, link),
         )
       }
@@ -515,8 +517,9 @@ export const onboardingRouter = {
     .input(
       z.object({
         meetLink: z
-          .url({ protocol: /^https$/ })
-          .max(300)
+          .string()
+          .regex(/^[^\x00-\x1f\x7f]*$/, 'Give the link on one line')
+          .pipe(z.url({ protocol: /^https$/ }).max(300))
           .nullable(),
         lumaTitle: z.string().trim().max(200).nullable(),
         lumaDescription: z.string().trim().max(5000).nullable(),

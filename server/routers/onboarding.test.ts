@@ -184,7 +184,7 @@ describe('hosting', () => {
     await clientAs(member).onboarding.swap({ callId: mine.id, withCallId: theirs.id })
     expect(await call(mine.id)).toMatchObject({ hostId: other.id, confirmedAt: null })
     expect(await call(theirs.id)).toMatchObject({ hostId: member.id })
-    expect(emails.lastTo(other.email!).subject).toBe(ONBOARDING_SUBJECTS.swapped('Max Member'))
+    expect(emails.to(other.email!)[0].subject).toBe(ONBOARDING_SUBJECTS.swapped('Max Member'))
   })
 
   it('counts swapping onto a close call as saying "I\'m on", so the team is not asked', async () => {
@@ -860,19 +860,31 @@ describe('calendar invites', () => {
     expect(invites(lead.email!)).toEqual([expect.objectContaining({ method: 'CANCEL' })])
   })
 
-  it('updates both sides of a swap', async () => {
+  it('updates both sides of a swap, one invite an email', async () => {
     const { member, other } = await team()
     const mine = await createOnboardingCall({ hostId: member.id, startsAt: inDays(10) })
     const theirs = await createOnboardingCall({ hostId: other.id, startsAt: inDays(14) })
     await clientAs(member).onboarding.swap({ callId: mine.id, withCallId: theirs.id })
-    expect(invites(other.email!)).toEqual([
-      expect.objectContaining({ method: 'REQUEST', uid: uid(mine.id), sequence: 1 }),
-      expect.objectContaining({ method: 'CANCEL', uid: uid(theirs.id), sequence: 1 }),
+    const sent = (address: string) => emails.to(address).map((e) => [e.subject, calendarInvites(e)])
+    expect(sent(other.email!)).toEqual([
+      [
+        ONBOARDING_SUBJECTS.swapped('Max Member'),
+        [expect.objectContaining({ method: 'REQUEST', uid: uid(mine.id), sequence: 1 })],
+      ],
+      [
+        ONBOARDING_SUBJECTS.movedOff(theirs.startsAt),
+        [expect.objectContaining({ method: 'CANCEL', uid: uid(theirs.id), sequence: 1 })],
+      ],
     ])
-    expect(emails.lastTo(member.email!).subject).toBe(ONBOARDING_SUBJECTS.own(theirs.startsAt))
-    expect(invites(member.email!)).toEqual([
-      expect.objectContaining({ method: 'REQUEST', uid: uid(theirs.id) }),
-      expect.objectContaining({ method: 'CANCEL', uid: uid(mine.id) }),
+    expect(sent(member.email!)).toEqual([
+      [
+        ONBOARDING_SUBJECTS.own(theirs.startsAt),
+        [expect.objectContaining({ method: 'REQUEST', uid: uid(theirs.id) })],
+      ],
+      [
+        ONBOARDING_SUBJECTS.ownOff(mine.startsAt),
+        [expect.objectContaining({ method: 'CANCEL', uid: uid(mine.id) })],
+      ],
     ])
   })
 
@@ -961,6 +973,22 @@ describe('calendar invites', () => {
     expect(emails.sent).toHaveLength(1)
     await clientAs(lead).onboarding.saveSettings({ meetLink: null, ...settings })
     expect(emails.last.html).toContain('no longer has a Meet link')
+  })
+
+  it('refuses a Meet link that runs over more than one line', async () => {
+    const { lead } = await team()
+    for (const meetLink of [
+      'https://meet.google.com/a\r\nX-A:1',
+      'https://meet.google.com/a\u0000',
+    ]) {
+      await expect(
+        clientAs(lead).onboarding.saveSettings({
+          meetLink,
+          lumaTitle: null,
+          lumaDescription: null,
+        }),
+      ).rejects.toMatchObject(badRequest)
+    }
   })
 
   it('raises the sequence when a host says they’re on or asks for cover', async () => {

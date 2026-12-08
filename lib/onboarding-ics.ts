@@ -37,11 +37,16 @@ const stamp = (at: Date) =>
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '')
 
+/** A value written as it is, such as a URL or an address, kept to its one line. */
+const oneLine = (value: string) => value.replace(/[\x00-\x1f\x7f]/g, '')
+
 const escapeText = (text: string) =>
-  text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n')
+  oneLine(
+    text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'),
+  )
 
 /** A quoted parameter value, such as a CN, can hold neither a quote nor a line break. */
-const paramText = (text: string) => `"${text.replace(/["\r\n]/g, '')}"`
+const paramText = (text: string) => `"${oneLine(text).replace(/"/g, '')}"`
 
 /** Folds a content line at 75 octets, never inside a UTF-8 character. */
 export function foldLine(line: string): string {
@@ -109,7 +114,9 @@ function event(
     `DTEND:${stamp(ends)}`,
     `SUMMARY:${escapeText(summary)}`,
     `DESCRIPTION:${escapeText(description.join('\n'))}`,
-    ...(ctx.meetLink ? [`LOCATION:${escapeText(ctx.meetLink)}`, `URL:${ctx.meetLink}`] : []),
+    ...(ctx.meetLink
+      ? [`LOCATION:${escapeText(ctx.meetLink)}`, `URL:${oneLine(ctx.meetLink)}`]
+      : []),
     `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
     ...extra,
     'END:VEVENT',
@@ -141,8 +148,8 @@ export function inviteAttachment(
       now,
       cancelled: method === 'CANCEL',
       extra: [
-        `ORGANIZER;CN=${paramText('PauseAI Global Onboarding')}:mailto:${fromAddress(ctx.from)}`,
-        `ATTENDEE;CN=${paramText(to.name)};ROLE=CHAIR;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:${to.email}`,
+        `ORGANIZER;CN=${paramText('PauseAI Global Onboarding')}:mailto:${oneLine(fromAddress(ctx.from))}`,
+        `ATTENDEE;CN=${paramText(to.name)};ROLE=CHAIR;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:${oneLine(to.email)}`,
       ],
     }),
   ])
