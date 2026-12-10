@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth-context'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
+import { asDataUrl } from '@/lib/read-file'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import {
   COVER_TYPES,
@@ -465,15 +466,6 @@ function RegularCalls({ overview }: { overview: Overview }) {
 }
 
 const MAX_COVER_MB = MAX_COVER_BYTES / 1024 / 1024
-
-function asDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(new Error('That file could not be read'))
-    reader.readAsDataURL(file)
-  })
-}
 
 /** The image at the top of every Luma event, uploaded to Luma as soon as it is chosen. */
 function LumaCover({ overview }: { overview: Overview }) {

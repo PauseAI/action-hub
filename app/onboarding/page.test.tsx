@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
 import { emails, linkParam } from '@/test/fakes/email'
@@ -251,6 +251,12 @@ describe('Global Onboarding, as the lead', () => {
       DEFAULT_LUMA_COVER_PREVIEW,
     )
     const input = within(settings).getByLabelText('Cover on Luma')
+    // The button opens the file picker; closing it without choosing anything does nothing.
+    const opened = vi.fn()
+    input.addEventListener('click', opened)
+    await userEvent.click(within(settings).getByRole('button', { name: 'Upload a cover' }))
+    expect(opened).toHaveBeenCalled()
+    fireEvent.change(input)
     const png = await sharp({
       create: { width: 800, height: 800, channels: 3, background: '#c33' },
     })
@@ -272,6 +278,19 @@ describe('Global Onboarding, as the lead', () => {
       new File([new Uint8Array(MAX_COVER_BYTES + 1)], 'huge.png', { type: 'image/png' }),
     )
     await screen.findByText('Covers must be 10 MB or smaller')
+    expect(luma.images.size).toBe(1)
+
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (
+      this: FileReader,
+    ) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    try {
+      await userEvent.upload(input, new File(['x'], 'offline.png', { type: 'image/png' }))
+      expect(await screen.findByText('That file could not be read')).toBeInTheDocument()
+    } finally {
+      read.mockRestore()
+    }
     expect(luma.images.size).toBe(1)
 
     await userEvent.click(within(settings).getByRole('button', { name: 'Use the usual cover' }))
