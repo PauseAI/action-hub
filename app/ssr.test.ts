@@ -68,8 +68,15 @@ describe('server rendering of client pages', () => {
     expect(html).toContain('<main id="main-content"><p>page body</p></main>')
   })
 
-  it('renders the header without a window', async () => {
-    const { default: Header } = await import('@/components/Header')
-    expect(await ssr(Header)).toContain('Action Hub')
+  it('renders the signed-out header around the page without a window', async () => {
+    const { default: AppShell } = await import('@/components/nav/AppShell')
+    const html = await ssr(() => createElement(AppShell, null, 'page body'))
+    expect(html).toContain('Action Hub')
+    expect(html).toContain('page body')
+  })
+
+  it('renders no Back button without a window, since only an installed app shows one', async () => {
+    const { default: BackButton } = await import('@/components/BackButton')
+    expect(await ssr(BackButton)).not.toContain('Back')
   })
 })

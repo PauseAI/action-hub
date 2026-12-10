@@ -583,7 +583,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
       {isSaving && (
         <div
           aria-hidden="true"
-          className="bg-surface border-brand-border text-text-light fixed bottom-4 left-6 z-[150] flex items-center gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg"
+          className="bg-surface border-brand-border text-text-light fixed bottom-4 left-6 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:left-[17.5rem] z-[150] flex items-center gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg"
         >
           <span
             aria-hidden="true"

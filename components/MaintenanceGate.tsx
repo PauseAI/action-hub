@@ -37,7 +37,7 @@ export default function MaintenanceGate({ children }: { children: React.ReactNod
       <>
         <div
           role="status"
-          className="bg-warning text-black text-center text-sm font-semibold py-2 px-4"
+          className="bg-warning text-black text-center text-sm font-semibold py-2 px-4 lg:pl-68"
         >
           Maintenance mode is on — only super admins can use the site.{' '}
           <Link href="/admin/platform-settings" className="underline">
