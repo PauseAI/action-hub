@@ -202,6 +202,23 @@ describe('keeping Luma in step', () => {
     )
   })
 
+  it('sends the cover saved while a run is under way to the calls it has yet to reach', async () => {
+    await createOnboardingCall({ startsAt: inDays(5) })
+    await createOnboardingCall({ startsAt: inDays(6) })
+    const newCover = 'https://images.lumacdn.com/uploads/new.png'
+    const create = luma.createEvent.bind(luma)
+    const spy = vi.spyOn(luma, 'createEvent').mockImplementationOnce(async (event) => {
+      await prisma.onboardingSettings.update({ where: { id: 1 }, data: { lumaCoverUrl: newCover } })
+      return create(event)
+    })
+    try {
+      await runOnboardingCallsJob(now)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(luma.live.map((e) => e.coverUrl)).toEqual([DEFAULT_LUMA_COVER_URL, newCover])
+  })
+
   it('uses the lead’s title, description and cover, and makes the call’s host a host of the event', async () => {
     await prisma.onboardingSettings.update({
       where: { id: 1 },

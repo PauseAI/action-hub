@@ -131,8 +131,6 @@ async function askTeam(now: Date): Promise<number> {
 
 type LumaTally = { created: number; updated: number; cancelled: number; errors: string[] }
 
-type Settings = Awaited<ReturnType<typeof onboardingSettings>>
-
 const HOST_SELECT = {
   select: {
     name: true,
@@ -228,15 +226,10 @@ async function syncHost(
 /**
  * Sends Luma each call it is out of date on: those up to WEEKS_AHEAD, and any further or just
  * started that already has an event, so a move or a late cancellation reaches it. Each call's
- * stale mark is cleared before it is read and Luma is called, so an edit made meanwhile marks it
- * again for the next run.
+ * stale mark is cleared before it and the settings are read and Luma is called, so an edit made
+ * meanwhile marks it again for the next run.
  */
-async function pushToLuma(
-  now: Date,
-  client: LumaClient,
-  settings: Settings,
-  lease: LumaLease,
-): Promise<LumaTally> {
+async function pushToLuma(now: Date, client: LumaClient, lease: LumaLease): Promise<LumaTally> {
   const tally: LumaTally = { created: 0, updated: 0, cancelled: 0, errors: [] }
   await markHostChanges(now)
   await markLostHosts()
@@ -282,6 +275,7 @@ async function pushToLuma(
         }
         continue
       }
+      const settings = await onboardingSettings()
       // An event that is over is left as it is, but for who hosts it.
       if (call.lumaEventId && call.startsAt.getTime() + CALL_MINUTES * 60 * 1000 <= now.getTime()) {
         await syncHost(client, call.lumaEventId, call)
@@ -407,7 +401,7 @@ export async function runOnboardingCallsJob(now: Date = new Date()) {
   if (!(await lease.take())) return { freed, made, reminded, asked, luma: 'busy' as const }
   let tally: LumaTally
   try {
-    tally = await pushToLuma(now, client, settings, lease)
+    tally = await pushToLuma(now, client, lease)
     await readGuests(now, client, tally.errors, lease)
   } finally {
     // Left to run out if this fails, so the failure that matters is the one reported.

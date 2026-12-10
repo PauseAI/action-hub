@@ -530,6 +530,30 @@ describe('the Luma cover', () => {
     )
   })
 
+  it('sends as a JPEG a PNG that would come out larger than the limit', async () => {
+    const { lead } = await team()
+    // Noise in a 256-colour palette is small, and triples once written out in full colour.
+    const side = 2400
+    const raw = Buffer.alloc(side * side * 3)
+    let seed = 1
+    for (let i = 0; i < raw.length; i++) {
+      // mulberry32, so the noise is the same every run
+      let t = (seed = (seed + 0x6d2b79f5) | 0)
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      raw[i] = (t ^ (t >>> 14)) >>> 24
+    }
+    const png = await sharp(raw, { raw: { width: side, height: side, channels: 3 } })
+      .png({ palette: true, colours: 256, effort: 1, dither: 0 })
+      .toBuffer()
+    await clientAs(lead).onboarding.setLumaCover({
+      coverDataUrl: `data:image/png;base64,${png.toString('base64')}`,
+    })
+    const [[, uploaded]] = [...luma.images]
+    expect(uploaded.contentType).toBe('image/jpeg')
+    expect(await sharp(uploaded.bytes).metadata()).toMatchObject({ format: 'jpeg', width: side })
+  })
+
   it('goes back to the usual cover', async () => {
     const { lead } = await team()
     await clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('png') })

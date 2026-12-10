@@ -172,6 +172,8 @@ describe('Global Onboarding, as a member', () => {
 })
 
 describe('Global Onboarding, as the lead', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('adds calls and regular calls, assigns hosts, and sets the Meet link', async () => {
     const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
     const member = await createOnboardingMember('MEMBER', { name: 'Jo Member' })
@@ -276,7 +278,6 @@ describe('Global Onboarding, as the lead', () => {
     await screen.findByText('Back to the usual cover; Luma is updated within the hour')
     expect(await within(settings).findByRole('img', { name: 'The usual cover' })).toBeVisible()
     expect(within(settings).queryByRole('button', { name: 'Use the usual cover' })).toBeNull()
-    vi.unstubAllEnvs()
   })
 
   it('says a copy that does not talk to Luma takes no cover', async () => {

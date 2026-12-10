@@ -4,7 +4,7 @@ import type { LumaImageType } from './luma'
 import { MAX_COVER_BYTES } from './onboarding'
 import { MAX_INPUT_PIXELS } from './profile-picture-server'
 
-/** Luma's covers are square; anything larger than this is shrunk to fit. */
+/** The longest side a cover is shrunk to, keeping its shape. */
 export const COVER_MAX_SIDE = 2400
 const FORMAT_MESSAGE = 'Upload a JPEG or PNG image'
 
@@ -39,8 +39,14 @@ export async function toLumaCover(
   const pipeline = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
     .rotate()
     .resize(COVER_MAX_SIDE, COVER_MAX_SIDE, { fit: 'inside', withoutEnlargement: true })
-  const output = await (format === 'jpeg' ? pipeline.jpeg({ quality: 90 }) : pipeline.png())
-    .toBuffer()
-    .catch(() => refuse('That image could not be read'))
+  const encode = (as: 'jpeg' | 'png') =>
+    (as === 'jpeg' ? pipeline.clone().jpeg({ quality: 90 }) : pipeline.clone().png())
+      .toBuffer()
+      .catch(() => refuse('That image could not be read'))
+  const output = await encode(format)
+  // A photo saved as PNG can grow when re-encoded losslessly; as a JPEG it fits.
+  if (format === 'png' && output.length > MAX_COVER_BYTES) {
+    return { image: new Uint8Array(await encode('jpeg')), contentType: 'image/jpeg' }
+  }
   return { image: new Uint8Array(output), contentType: `image/${format}` }
 }
