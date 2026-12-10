@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -23,6 +23,14 @@ const DAY = 24 * HOUR
 const inDays = (days: number) => new Date(Math.round((Date.now() + days * DAY) / HOUR) * HOUR)
 const card = (name: string, at: Date) =>
   screen.findByRole('region', { name: `${name}, ${formatCallTime(at)}` })
+const monthName = (at: Date) =>
+  at.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** Pages the calendar on to the month `at` falls in. */
+async function showMonthOf(at: Date) {
+  while (!screen.queryByRole('table', { name: `Calls in ${monthName(at)}` })) {
+    await userEvent.click(screen.getByRole('button', { name: 'Next month' }))
+  }
+}
 const call = (id: number) => prisma.onboardingCall.findUniqueOrThrow({ where: { id } })
 
 beforeEach(async () => {
@@ -400,5 +408,198 @@ describe('Luma email link page', () => {
     expect((await screen.findAllByRole('alert')).at(-1)).toHaveTextContent(
       'This link no longer works',
     )
+  })
+})
+
+describe('the calendar', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it('shows each call’s state on its day, and remembers the view', async () => {
+    const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
+    const other = await createOnboardingMember('MEMBER', { name: 'Alex Other' })
+    const at = inDays(5)
+    await createOnboardingCall({ name: 'Open', startsAt: at })
+    await createOnboardingCall({ name: 'Mine', hostId: lead.id, startsAt: at })
+    await createOnboardingCall({
+      name: 'Sure',
+      hostId: other.id,
+      confirmedAt: new Date(),
+      startsAt: at,
+    })
+    await createOnboardingCall({
+      name: 'Cover',
+      hostId: other.id,
+      coverRequestedAt: new Date(),
+      startsAt: at,
+    })
+    await createOnboardingCall({ name: 'Off', cancelledAt: new Date(), startsAt: at })
+    const { unmount } = await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Calendar' }))
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled()
+    await showMonthOf(at)
+    const when = formatCallTime(at)
+    for (const name of [
+      `Open, ${when}: Needs a host`,
+      `Mine, ${when}: Not confirmed yet, You`,
+      `Sure, ${when}: Confirmed, Alex Other`,
+      `Cover, ${when}: Cover needed, Alex Other`,
+      `Off, ${when}: Cancelled`,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('list', { name: 'Key' }).children).toHaveLength(5)
+    unmount()
+
+    await renderApp(<OnboardingPage />, { as: lead })
+    expect(await screen.findByRole('tab', { name: 'Calendar' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'List' }))
+    expect(await card('Open', at)).toBeInTheDocument()
+  })
+
+  it('opens a call to act on it, and lets the lead add one on a day', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    const open = await createOnboardingCall({ name: 'Call B', startsAt: inDays(6) })
+    await prisma.onboardingSlot.create({
+      data: { name: 'Call A', firstDay: inDays(100), everyWeeks: 2, time: '09:30' },
+    })
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Calendar' }))
+    await showMonthOf(open.startsAt)
+    await userEvent.click(screen.getByRole('button', { name: /^Call B, .*Needs a host/ }))
+    const dialog = screen.getByRole('dialog', {
+      name: `Call B, ${formatCallTime(open.startsAt)}`,
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: "I'll host" }))
+    await screen.findByText("You're hosting it")
+    expect(await within(dialog).findByText('Not confirmed yet')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const day = inDays(8)
+    await showMonthOf(day)
+    const label = day.toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+    await userEvent.click(screen.getByRole('button', { name: `Add a call on ${label}` }))
+    const adding = screen.getByRole('dialog', { name: 'Add a one-off call' })
+    // The page's own form keeps its labels while the dialog's copy is open.
+    const page = screen
+      .getAllByRole('form', { name: 'Add a call' })
+      .find((f) => !adding.contains(f))!
+    expect(within(page).getByLabelText('When (UTC)')).toHaveValue('')
+    expect(within(adding).getByLabelText('When (UTC)')).toHaveValue(
+      `${day.toISOString().slice(0, 10)}T09:30`,
+    )
+    await userEvent.click(within(adding).getByRole('button', { name: 'Add call' }))
+    await screen.findByText('Call added')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(
+      await prisma.onboardingCall.findFirst({
+        where: { startsAt: new Date(`${day.toISOString().slice(0, 10)}T09:30:00Z`) },
+      }),
+    ).not.toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: `Add a call on ${label}` }))
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: 'Add a one-off call' })).getByRole('button', {
+        name: 'Close',
+      }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('fills in the next hour for a call added today once the usual time has passed', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await prisma.onboardingSlot.create({
+      data: { name: 'Call A', firstDay: inDays(100), everyWeeks: 1, time: '00:00' },
+    })
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Calendar' }))
+    const today = new Date().toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+    await userEvent.click(screen.getByRole('button', { name: `Add a call on ${today}` }))
+    const adding = screen.getByRole('dialog', { name: 'Add a one-off call' })
+    const next = new Date(Math.ceil(Date.now() / HOUR) * HOUR)
+    const expected =
+      next.getUTCDate() === new Date().getUTCDate() ? next.toISOString().slice(0, 16) : ''
+    expect(within(adding).getByLabelText('When (UTC)')).toHaveValue(expected)
+  })
+
+  it('gives a member no way to add a call, and keeps working without storage', async () => {
+    // Only the view's own key is blocked; the session lives in storage too.
+    const { getItem, setItem } = Storage.prototype
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+      if (key === 'onboarding-view') throw new Error('blocked')
+      return getItem.call(this, key)
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, v) {
+      if (key === 'onboarding-view') throw new Error('blocked')
+      setItem.call(this, key, v)
+    })
+    const member = await createOnboardingMember()
+    await renderApp(<OnboardingPage />, { as: member })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Calendar' }))
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add a call on/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeDisabled()
+  })
+})
+
+describe('the calendar feed', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gives a member a feed to copy, a new address, and turns it off', async () => {
+    const member = await createOnboardingMember()
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await renderApp(<OnboardingPage />, { as: member })
+    await userEvent.click(await screen.findByRole('button', { name: 'Get my calendar feed' }))
+    await screen.findByText('Your calendar feed is ready')
+    const mine = await screen.findByRole('textbox', { name: 'Calls you host' })
+    const url = (mine as HTMLInputElement).value
+    expect(url).toMatch(/\/api\/onboarding\/calendar\/[\w-]+\/mine\.ics$/)
+    expect(screen.getByRole('textbox', { name: 'Every team call' })).toHaveValue(
+      url.replace('mine.ics', 'all.ics'),
+    )
+    expect(screen.getAllByRole('link', { name: 'Add to Google Calendar' })[0]).toHaveAttribute(
+      'href',
+      `https://calendar.google.com/calendar/render?${new URLSearchParams({ cid: url.replace(/^https?:/, 'webcal:') })}`,
+    )
+    expect(screen.getByText(/refreshes a subscribed calendar only every few hours/)).toBeVisible()
+    await userEvent.click(mine)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy calls you host address' }))
+    await screen.findByText('Address copied')
+    expect(writeText).toHaveBeenCalledWith(url)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy every team call address' }))
+    await screen.findByText(/Copy failed/)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Make a new address' }))
+    await screen.findByText(/the old one has stopped working/)
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Calls you host' })).not.toHaveValue(url),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off the feed' }))
+    await screen.findByText('Calendar feed turned off')
+    expect(await screen.findByRole('button', { name: 'Get my calendar feed' })).toBeVisible()
+  })
+
+  it('is not offered to a global admin off the team', async () => {
+    await renderApp(<OnboardingPage />, { as: await createAdmin() })
+    await screen.findByRole('heading', { name: 'The team' })
+    expect(screen.queryByRole('heading', { name: 'Calls in your own calendar' })).toBeNull()
   })
 })

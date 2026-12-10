@@ -1,6 +1,6 @@
 import { render } from '@react-email/components'
 import { env } from './env'
-import { emailTransport } from './email-transport'
+import { emailTransport, type EmailAttachment } from './email-transport'
 import { WelcomeAndConfirmEmail } from './emails/WelcomeAndConfirmEmail'
 import { ApplicationReceivedEmail } from './emails/ApplicationReceivedEmail'
 import { ApplicationApprovedEmail } from './emails/ApplicationApprovedEmail'
@@ -985,6 +985,8 @@ export type OnboardingEmail = {
   heading: string
   paragraphs: string[]
   buttons: FooterButton[]
+  /** The call's calendar invite or cancellation (lib/onboarding-ics.ts). */
+  attachments?: EmailAttachment[]
 }
 
 export function buildOnboardingCallHtml(name: string, email: OnboardingEmail): Promise<string> {
@@ -1015,7 +1017,11 @@ export async function sendOnboardingCallEmail({
   essential?: boolean
 }): Promise<boolean> {
   const html = await buildOnboardingCallHtml(name, email)
-  return essential
-    ? sendEssentialEmail(to, email.subject, html)
-    : sendEmail(to, email.subject, html)
+  return emailTransport().send({
+    to,
+    subject: email.subject,
+    html,
+    ...(essential && { essential }),
+    ...(email.attachments?.length && { attachments: email.attachments }),
+  })
 }

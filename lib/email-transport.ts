@@ -5,6 +5,13 @@ import type { PrismaClient } from '@/generated/prisma/client'
 import { env } from './env'
 import { logger } from './logger'
 
+export type EmailAttachment = {
+  filename: string
+  content: string
+  /** Such as `text/calendar; charset=utf-8; method=REQUEST`, which Gmail shows as an invite. */
+  contentType: string
+}
+
 export type OutgoingEmail = {
   to: string
   subject: string
@@ -12,6 +19,7 @@ export type OutgoingEmail = {
   replyTo?: string
   /** One person's own request, such as a password reset: kept out of the bulk cap. */
   essential?: boolean
+  attachments?: EmailAttachment[]
 }
 
 /**
@@ -50,13 +58,20 @@ export class ResendTransport extends EmailTransport {
     super()
   }
 
-  async send({ to, subject, html, replyTo }: OutgoingEmail): Promise<boolean> {
+  async send({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<boolean> {
     try {
       const payload: Parameters<Resend['emails']['send']>[0] = {
         from: this.config.FROM_EMAIL,
         to: [to],
         subject,
         html,
+      }
+      if (attachments?.length) {
+        payload.attachments = attachments.map((a) => ({
+          filename: a.filename,
+          content: Buffer.from(a.content),
+          contentType: a.contentType,
+        }))
       }
       const effectiveReplyTo = replyTo || this.config.REPLY_TO_EMAIL
       if (effectiveReplyTo) payload.replyTo = effectiveReplyTo
@@ -85,7 +100,7 @@ export class SesTransport extends EmailTransport {
     super()
   }
 
-  async send({ to, subject, html, replyTo }: OutgoingEmail): Promise<boolean> {
+  async send({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<boolean> {
     const effectiveReplyTo = replyTo || this.config.REPLY_TO_EMAIL
     try {
       await this.ses.send(
@@ -98,6 +113,14 @@ export class SesTransport extends EmailTransport {
             Simple: {
               Subject: { Data: subject, Charset: 'UTF-8' },
               Body: { Html: { Data: html, Charset: 'UTF-8' } },
+              ...(attachments?.length && {
+                Attachments: attachments.map((a) => ({
+                  FileName: a.filename,
+                  ContentType: a.contentType,
+                  ContentDisposition: 'ATTACHMENT' as const,
+                  RawContent: Buffer.from(a.content),
+                })),
+              }),
             },
           },
         }),
@@ -114,7 +137,7 @@ export class SesTransport extends EmailTransport {
 export class FileStubTransport extends EmailTransport {
   static readonly DIR = '/tmp/action-hub-emails'
 
-  async send({ to, subject, html }: OutgoingEmail): Promise<boolean> {
+  async send({ to, subject, html, attachments = [] }: OutgoingEmail): Promise<boolean> {
     const fs = await import('fs/promises')
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
     const slug = subject
@@ -127,6 +150,7 @@ export class FileStubTransport extends EmailTransport {
     const file = `${FileStubTransport.DIR}/${timestamp}_${slug}_${randomUUID().slice(0, 8)}.html`
     await fs.mkdir(FileStubTransport.DIR, { recursive: true })
     await fs.writeFile(file, html)
+    for (const a of attachments) await fs.writeFile(`${file.slice(0, -5)}_${a.filename}`, a.content)
     logger.info(`[EMAIL STUB] To: ${to} | Subject: ${subject}\n[EMAIL STUB] Preview: ${file}`)
     return true
   }

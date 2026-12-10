@@ -161,7 +161,7 @@ export const SECRET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ExperimentalOutreachLoginToken: ['tokenHash'],
   ExperimentalOutreachSession: ['tokenHash'],
   OnboardingCall: ['actionToken'],
-  OnboardingMember: ['lumaEmailToken'],
+  OnboardingMember: ['lumaEmailToken', 'calendarToken'],
   PasswordResetToken: ['token'],
   RejectedApplication: ['emailHash'],
   Session: ['tokenHash'],

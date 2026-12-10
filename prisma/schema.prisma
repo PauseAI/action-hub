@@ -1758,6 +1758,9 @@ model OnboardingMember {
   lumaEmailToken       String?   @unique @map("luma_email_token")
   /// When a Luma email was last given, confirmed or cleared; the link works for a week from it.
   lumaEmailRequestedAt DateTime? @map("luma_email_requested_at")
+  /// Signs their private calendar feed (app/api/onboarding/calendar); unset until they ask for one.
+  /// @zod.custom.omit([model])
+  calendarToken        String?   @unique @map("calendar_token")
   createdAt   DateTime       @default(now()) @map("created_at")
   volunteer   Volunteer      @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -1808,6 +1811,9 @@ model OnboardingCall {
   lumaStale        Boolean         @default(true) @map("luma_stale")
   /// Approved registrations, as Luma last reported them.
   lumaGuests       Int?            @map("luma_guests")
+  /// The calendar SEQUENCE of its invites and feed entry, raised whenever its time, host or
+  /// cancellation changes, so a calendar replaces the entry it holds.
+  icsSequence      Int             @default(0) @map("ics_sequence")
   createdAt        DateTime        @default(now()) @map("created_at")
   slot             OnboardingSlot? @relation(fields: [slotId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   host             Volunteer?      @relation("OnboardingCallHost", fields: [hostId], references: [id], onDelete: SetNull, onUpdate: NoAction)

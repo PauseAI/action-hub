@@ -47,7 +47,12 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   contact_messages: { subject: 'redact', message: 'redact' },
   contact_requests: { message: 'redact' },
   coordinators: { remit: 'keep' },
-  onboarding_members: { luma_email: 'null', pending_luma_email: 'null', luma_email_token: 'null' },
+  onboarding_members: {
+    luma_email: 'null',
+    pending_luma_email: 'null',
+    luma_email_token: 'null',
+    calendar_token: 'null',
+  },
   onboarding_slots: { name: 'keep', time: 'keep' },
   onboarding_calls: {
     name: 'keep',

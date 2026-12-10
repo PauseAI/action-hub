@@ -12,9 +12,19 @@ import {
   slotFallsOn,
   takenIsConfirmed,
 } from '@/lib/onboarding'
-import { assignedEmail, lumaEmailConfirmEmail, swappedEmail } from '@/lib/onboarding-emails'
+import {
+  assignedEmail,
+  cancelledEmail,
+  lumaEmailConfirmEmail,
+  meetLinkEmail,
+  movedEmail,
+  movedOffEmail,
+  ownCallEmail,
+  swappedEmail,
+} from '@/lib/onboarding-emails'
 import {
   ELIGIBLE,
+  calendarFeedUrls,
   emailMember,
   freshHost,
   meetLink,
@@ -37,12 +47,18 @@ const LUMA_EMAIL_LINK_DAYS = 7
 const memberProcedure = authedProcedure.use(async ({ context, next }) => {
   const member = await prisma.onboardingMember.findUnique({
     where: { volunteerId: context.volunteer.id },
-    select: { role: true },
+    select: { role: true, calendarToken: true },
   })
   const globalAdmin = context.access.globalAdmin
   if (!member && !globalAdmin) throw new ORPCError('FORBIDDEN')
   const role = member?.role ?? null
-  return next({ context: { role, manages: canManageTeam(role, globalAdmin) } })
+  return next({
+    context: {
+      role,
+      manages: canManageTeam(role, globalAdmin),
+      calendarToken: member?.calendarToken ?? null,
+    },
+  })
 })
 
 /** The lead, a deputy, or a global admin. */
@@ -69,7 +85,12 @@ const notHost = () => new ORPCError('FORBIDDEN', { message: 'Only its host can d
 async function confirm(id: number) {
   await prisma.onboardingCall.update({
     where: { id },
-    data: { confirmedAt: new Date(), coverRequestedAt: null, teamAskedAt: null },
+    data: {
+      confirmedAt: new Date(),
+      coverRequestedAt: null,
+      teamAskedAt: null,
+      icsSequence: { increment: 1 },
+    },
   })
 }
 
@@ -77,7 +98,12 @@ async function confirm(id: number) {
 async function requestCover(id: number) {
   await prisma.onboardingCall.update({
     where: { id },
-    data: { coverRequestedAt: new Date(), confirmedAt: null, teamAskedAt: null },
+    data: {
+      coverRequestedAt: new Date(),
+      confirmedAt: null,
+      teamAskedAt: null,
+      icsSequence: { increment: 1 },
+    },
   })
 }
 
@@ -137,7 +163,7 @@ export const onboardingRouter = {
       prisma.onboardingCall.findMany({
         where: { startsAt: { gte: since } },
         orderBy: { startsAt: 'asc' },
-        take: 40,
+        take: 100,
         include: { host: { select: { id: true, name: true } } },
       }),
       prisma.onboardingMember.findMany({
@@ -161,6 +187,7 @@ export const onboardingRouter = {
       isAdmin: context.access.globalAdmin,
       settings,
       lumaLive: lumaIsLive(),
+      calendarFeed: context.calendarToken ? calendarFeedUrls(context.calendarToken) : null,
       calls: calls.map((c) => ({
         id: c.id,
         name: c.name,
@@ -195,6 +222,32 @@ export const onboardingRouter = {
     }
   }),
 
+  /**
+   * Gives the member a private calendar feed, or a new address for it, which stops the old one
+   * working. Anyone holding the address sees the calls in it, as the team page shows them.
+   */
+  startCalendarFeed: memberProcedure.handler(async ({ context }) => {
+    if (!context.role) throw new ORPCError('FORBIDDEN', { message: 'Only the team has a feed' })
+    await prisma.onboardingMember.update({
+      where: { volunteerId: context.volunteer.id },
+      data: { calendarToken: newActionToken() },
+    })
+    return {
+      message: context.calendarToken
+        ? 'New feed address made; the old one has stopped working'
+        : 'Your calendar feed is ready',
+    }
+  }),
+
+  /** Stops the member's calendar feed; a calendar subscribed to it keeps what it last fetched. */
+  stopCalendarFeed: memberProcedure.handler(async ({ context }) => {
+    await prisma.onboardingMember.updateMany({
+      where: { volunteerId: context.volunteer.id },
+      data: { calendarToken: null },
+    })
+    return { message: 'Calendar feed turned off' }
+  }),
+
   /** "I'll host": a call with no host, or whose host asked for cover. */
   take: memberProcedure.input(callId).handler(async ({ input, context }) => {
     if (!context.role) throw new ORPCError('FORBIDDEN', { message: 'Only the team hosts calls' })
@@ -213,6 +266,16 @@ export const onboardingRouter = {
       data: freshHost(context.volunteer.id, confirmedAt),
     })
     if (count === 0) throw new ORPCError('CONFLICT', { message: 'Someone else just took it' })
+    const [taken, link] = await Promise.all([
+      prisma.onboardingCall.findUniqueOrThrow({ where: { id: call.id } }),
+      meetLink(),
+    ])
+    await emailMember(context.volunteer, ownCallEmail(context.volunteer, taken, true, link))
+    if (call.hostId !== null) {
+      // Covering for them: the call comes off the calendar of the host it was taken from.
+      const before = await prisma.volunteer.findUniqueOrThrow({ where: { id: call.hostId } })
+      await emailMember(before, movedOffEmail(before, taken, context.volunteer.name, link))
+    }
     return { message: "You're hosting it" }
   }),
 
@@ -257,8 +320,22 @@ export const onboardingRouter = {
           throw new ORPCError('CONFLICT', { message: 'One of those calls just changed' })
         }
       })
-      const them = await prisma.volunteer.findUniqueOrThrow({ where: { id: other } })
-      await emailMember(them, swappedEmail(context.volunteer.name, mine.startsAt, theirs.startsAt))
+      const [them, nowTheirs, noLongerTheirs] = await Promise.all([
+        prisma.volunteer.findUniqueOrThrow({ where: { id: other } }),
+        prisma.onboardingCall.findUniqueOrThrow({ where: { id: mine.id } }),
+        prisma.onboardingCall.findUniqueOrThrow({ where: { id: theirs.id } }),
+      ])
+      const link = await meetLink()
+      await emailMember(
+        them,
+        swappedEmail(context.volunteer.name, them, nowTheirs, noLongerTheirs, link),
+      )
+      await emailMember(them, movedOffEmail(them, noLongerTheirs, context.volunteer.name, link))
+      await emailMember(
+        context.volunteer,
+        ownCallEmail(context.volunteer, noLongerTheirs, true, link),
+      )
+      await emailMember(context.volunteer, ownCallEmail(context.volunteer, nowTheirs, false, link))
       return { message: `Swapped with ${them.name}` }
     }),
 
@@ -271,17 +348,28 @@ export const onboardingRouter = {
       if (input.startsAt <= new Date()) {
         throw new ORPCError('BAD_REQUEST', { message: 'Pick a time in the future' })
       }
-      await prisma.onboardingCall.update({
+      const moved = await prisma.onboardingCall.update({
         where: { id: call.id },
         data: {
           startsAt: input.startsAt,
           lumaStale: true,
           remindedAt: null,
           teamAskedAt: null,
+          icsSequence: { increment: 1 },
           // A host whose call someone else moved is asked again.
           ...(call.hostId !== context.volunteer.id && { confirmedAt: null }),
         },
+        include: { host: true },
       })
+      if (moved.host) {
+        const link = await meetLink()
+        await emailMember(
+          moved.host,
+          moved.host.id === context.volunteer.id
+            ? ownCallEmail(moved.host, moved, true, link)
+            : movedEmail(context.volunteer.name, moved.host, moved, call.startsAt, link),
+        )
+      }
       return { message: 'Time changed' }
     }),
 
@@ -290,10 +378,20 @@ export const onboardingRouter = {
     const call = await upcomingCall(input.callId)
     const own = call.hostId === context.volunteer.id && hostMayCancel(call, new Date())
     if (!context.manages && !own) throw new ORPCError('FORBIDDEN')
-    await prisma.onboardingCall.update({
+    const cancelled = await prisma.onboardingCall.update({
       where: { id: call.id },
-      data: { cancelledAt: new Date(), lumaStale: true },
+      data: { cancelledAt: new Date(), lumaStale: true, icsSequence: { increment: 1 } },
+      include: { host: true },
     })
+    if (cancelled.host) {
+      const link = await meetLink()
+      await emailMember(
+        cancelled.host,
+        cancelled.host.id === context.volunteer.id
+          ? ownCallEmail(cancelled.host, cancelled, false, link)
+          : cancelledEmail(context.volunteer.name, cancelled.host, cancelled, link),
+      )
+    }
     return { message: 'Call cancelled' }
   }),
 
@@ -324,10 +422,23 @@ export const onboardingRouter = {
         data: freshHost(input.hostId, confirmedAt),
         include: { host: true },
       })
-      if (updated.host && updated.host.id !== context.volunteer.id) {
+      const link = await meetLink()
+      const me = context.volunteer
+      if (updated.host) {
         await emailMember(
           updated.host,
-          assignedEmail(context.volunteer.name, updated, await meetLink()),
+          updated.host.id === me.id
+            ? ownCallEmail(me, updated, true, link)
+            : assignedEmail(me.name, updated.host, updated, link),
+        )
+      }
+      if (call.hostId !== null) {
+        const before = await prisma.volunteer.findUniqueOrThrow({ where: { id: call.hostId } })
+        await emailMember(
+          before,
+          before.id === me.id
+            ? ownCallEmail(me, updated, false, link)
+            : movedOffEmail(before, updated, updated.host?.name ?? null, link),
         )
       }
       return {
@@ -369,13 +480,19 @@ export const onboardingRouter = {
           if (slotFallsOn(slot, day) && startsAt > now) {
             await prisma.onboardingCall.update({
               where: { id: call.id },
-              data: { name: slot.name, startsAt, lumaStale: true },
+              data: { name: slot.name, startsAt, lumaStale: true, icsSequence: { increment: 1 } },
             })
           } else if (call.lumaEventId) {
             // Freed from its slot day, so the slot can make that day's call again.
             await prisma.onboardingCall.update({
               where: { id: call.id },
-              data: { cancelledAt: now, lumaStale: true, slotId: null, slotDay: null },
+              data: {
+                cancelledAt: now,
+                lumaStale: true,
+                slotId: null,
+                slotDay: null,
+                icsSequence: { increment: 1 },
+              },
             })
           } else {
             await prisma.onboardingCall.delete({ where: { id: call.id } })
@@ -400,8 +517,9 @@ export const onboardingRouter = {
     .input(
       z.object({
         meetLink: z
-          .url({ protocol: /^https$/ })
-          .max(300)
+          .string()
+          .regex(/^[^\x00-\x1f\x7f]*$/, 'Give the link on one line')
+          .pipe(z.url({ protocol: /^https$/ }).max(300))
           .nullable(),
         lumaTitle: z.string().trim().max(200).nullable(),
         lumaDescription: z.string().trim().max(5000).nullable(),
@@ -422,9 +540,22 @@ export const onboardingRouter = {
         }),
         prisma.onboardingCall.updateMany({
           where: { startsAt: { gt: new Date() }, cancelledAt: null },
-          data: { lumaStale: true },
+          data: {
+            lumaStale: true,
+            ...(before.meetLink !== input.meetLink && { icsSequence: { increment: 1 } }),
+          },
         }),
       ])
+      if (before.meetLink !== input.meetLink) {
+        // Each host's invite holds the link, so each gets one with the new link.
+        const hosted = await prisma.onboardingCall.findMany({
+          where: { startsAt: { gt: new Date() }, cancelledAt: null, hostId: { not: null } },
+          include: { host: true },
+        })
+        for (const call of hosted) {
+          await emailMember(call.host!, meetLinkEmail(call.host!, call, input.meetLink))
+        }
+      }
       const onLuma =
         lumaIsLive() &&
         (await prisma.onboardingCall.count({
@@ -473,16 +604,24 @@ export const onboardingRouter = {
       if (!outranks) {
         throw new ORPCError('FORBIDDEN', { message: 'Only the lead can remove a deputy' })
       }
-      await prisma.$transaction(async (tx) => {
+      const freed = await prisma.$transaction(async (tx) => {
         await tx.onboardingMember.delete({ where: { volunteerId: member.volunteerId } })
         const hosted = await tx.onboardingCall.findMany({
           where: { hostId: member.volunteerId, cancelledAt: null, startsAt: { gt: new Date() } },
           select: { id: true },
         })
+        const calls = []
         for (const call of hosted) {
-          await tx.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) })
+          calls.push(
+            await tx.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) }),
+          )
         }
+        return calls
       })
+      // Their calls come off their calendar, as for anyone the lead takes off a call.
+      const them = await prisma.volunteer.findUniqueOrThrow({ where: { id: member.volunteerId } })
+      const link = await meetLink()
+      for (const call of freed) await emailMember(them, movedOffEmail(them, call, null, link))
       return { message: 'Removed from the team' }
     }),
 

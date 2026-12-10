@@ -43,6 +43,65 @@ test.describe('Global Onboarding', () => {
     await expect(call.getByLabel('Host')).toHaveValue(String(member.id))
   })
 
+  test('The team schedules from the calendar and subscribes to a feed', async ({
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const lead = await createApprovedVolunteerNamed(baseUrl, fake.personName())
+    const member = await createApprovedVolunteerNamed(baseUrl, fake.personName())
+    expect((await adminApi.onboarding.setLead({ body: { email: lead.email } })).status).toBe(200)
+    const leadApi = createApiClient(baseUrl, lead.token)
+    expect((await leadApi.onboarding.addMember({ body: { email: member.email } })).status).toBe(200)
+    const callName = fake.projectTitle()
+    const now = new Date()
+    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 10))
+    const dayLabel = day.toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+
+    const leading = await signedInPage(browser, lead.token)
+    await leading.goto(`${baseUrl}/onboarding`)
+    await leading.getByRole('tab', { name: 'Calendar' }).click()
+    await leading.getByRole('button', { name: 'Next month' }).click()
+    await leading.getByRole('button', { name: `Add a call on ${dayLabel}` }).click()
+    const adding = leading.getByRole('dialog', { name: 'Add a one-off call' })
+    await adding.getByLabel('Name').fill(callName)
+    await snap(leading, 'adding a call from the calendar')
+    await adding.getByRole('button', { name: 'Add call' }).click()
+    await expect(adding).toHaveCount(0)
+    await expect(
+      leading.getByRole('button', { name: new RegExp(`${callName}.*Needs a host`) }),
+    ).toBeVisible()
+    await snap(leading, 'lead calendar')
+
+    const hosting = await signedInPage(browser, member.token)
+    await hosting.goto(`${baseUrl}/onboarding`)
+    await hosting.getByRole('tab', { name: 'Calendar' }).click()
+    await hosting.getByRole('button', { name: 'Next month' }).click()
+    await hosting.getByRole('button', { name: new RegExp(callName) }).click()
+    const dialog = hosting.getByRole('dialog', { name: new RegExp(callName) })
+    await dialog.getByRole('button', { name: "I'll host" }).click()
+    await expect(dialog.getByText('Not confirmed yet')).toBeVisible()
+    await snap(hosting, 'call open from the calendar')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(
+      hosting.getByRole('button', { name: new RegExp(`${callName}.*Not confirmed yet, You`) }),
+    ).toBeVisible()
+
+    await hosting.getByRole('button', { name: 'Get my calendar feed' }).click()
+    const address = hosting.getByRole('textbox', { name: 'Calls you host' })
+    await expect(address).toHaveValue(/\/mine\.ics$/)
+    await snap(hosting, 'calendar feed')
+    const feed = await hosting.request.get(await address.inputValue())
+    expect(feed.headers()['content-type']).toBe('text/calendar; charset=utf-8')
+    expect(await feed.text()).toContain(callName)
+  })
+
   test('Someone off the team is turned away', async ({ browser, baseUrl }) => {
     const outsider = await createApprovedVolunteerNamed(baseUrl, fake.personName())
     const page = await signedInPage(browser, outsider.token)
