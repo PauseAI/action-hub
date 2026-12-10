@@ -211,7 +211,9 @@ describe('every link in the nav opens a page that admits the person given it', (
   it('links a member of a local group to its people', async () => {
     const member = personas.find((p) => p.name === 'member')!
     const { nav } = await navOf(member)
-    expect(allLinks(nav).map((l) => l.label)).toContainEqual(expect.stringMatching(/ local group$/))
+    expect(allLinks(nav).map((l) => l.label)).toContainEqual(
+      expect.stringMatching(/^Group \d+ local group$/),
+    )
   })
 
   it("links a team's leader to the page that manages it", async () => {

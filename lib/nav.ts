@@ -189,10 +189,11 @@ function teamsSection(
     })
   }
   if (member && user.localGroup) {
-    // A group has no page of its own; the directory lists who is in it.
+    // A group has no page of its own; the directory's group filter lists who is in it, and
+    // those without a group whose location names it.
     links.push({
       href: `/volunteers?group=${encodeURIComponent(user.localGroup)}`,
-      label: `${user.localGroup} local group`,
+      label: /group$/i.test(user.localGroup) ? user.localGroup : `${user.localGroup} local group`,
       icon: 'group',
     })
   }

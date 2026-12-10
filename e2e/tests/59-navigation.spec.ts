@@ -200,7 +200,7 @@ test.describe('Navigation', () => {
 
   test("A member reaches their local group's people", async ({ browser, baseUrl }) => {
     const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
-    const name = `${fake.teamName()} Group`
+    const name = `${fake.teamName()} Circle`
     expect(
       (await adminApi.admin.localGroups.create({ body: { name, country: 'UK' } })).status,
     ).toBe(200)

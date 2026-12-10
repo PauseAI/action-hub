@@ -150,6 +150,10 @@ describe('navFor', () => {
       {},
     )
     expect(titles(applicant)).toEqual([null])
+    // A name that says it is a group already is not told so twice.
+    expect(
+      navFor(person({ localGroup: 'Bristol Group' }), none, {}).sections[1].links[0].label,
+    ).toBe('Bristol Group')
   })
 
   it('gives a coordinator the calls they sent', () => {
