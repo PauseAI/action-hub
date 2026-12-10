@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { createVolunteer, createAdmin, createProject, createTask } from '@/test/factories'
 import { clientAs } from '@/test/rpc'
 import { prisma } from '@/lib/prisma'
@@ -338,7 +338,15 @@ describe('rescheduleItems and the schedule', () => {
 })
 
 describe('ganttOverview', () => {
+  /** The overview starts an unpinned project no earlier than today, so today must precede May 2027. */
+  const holdTodayBeforeMay = () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-04-01T12:00:00Z'))
+  }
+  afterEach(() => vi.useRealTimers())
+
   it('places projects, and a project-to-project link pushes the successor out', async () => {
+    holdTodayBeforeMay()
     const a = await createProject({ startDate: day('2027-05-01') })
     await createTask(a.id, { startDate: day('2027-05-01'), deadline: day('2027-05-05') })
     const b = await createProject()
@@ -357,6 +365,7 @@ describe('ganttOverview', () => {
   })
 
   it('keeps a dragged project following the one it waits on', async () => {
+    holdTodayBeforeMay()
     const a = await createProject({ startDate: day('2027-05-01'), durationDays: 5 })
     const b = await createProject({ startDate: day('2027-05-02') })
     const dep = await link(a.id, b.id)
