@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest'
+import sharp from 'sharp'
 import { prisma } from '@/lib/prisma'
 import { ONBOARDING_SUBJECTS } from '@/lib/onboarding-emails'
 import {
@@ -8,6 +9,8 @@ import {
   createVolunteer,
 } from '@/test/factories'
 import { calendarInvites, emails, linkParam } from '@/test/fakes/email'
+import { setLumaClient } from '@/lib/luma'
+import { luma } from '@/test/fakes/luma'
 import { rateLimit } from '@/test/fakes/rate-limit'
 import { anon, clientAs } from '@/test/rpc'
 
@@ -463,6 +466,7 @@ describe('the lead’s tools', () => {
     expect((await clientAs(lead).onboarding.overview()).settings).toEqual({
       ...settings,
       lumaDescription: null,
+      lumaCoverUrl: null,
     })
     expect((await call(c.id)).lumaStale).toBe(true)
     expect(await clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: null })).toEqual({
@@ -480,6 +484,126 @@ describe('the lead’s tools', () => {
     await expect(
       clientAs(lead).onboarding.saveSettings({ ...settings, meetLink: 'javascript:alert(1)' }),
     ).rejects.toMatchObject(badRequest)
+  })
+})
+
+describe('the Luma cover', () => {
+  beforeEach(async () => {
+    await prisma.onboardingSettings.deleteMany()
+  })
+
+  const image = async (format: 'png' | 'jpeg' | 'webp', width = 1200, height = 1200) => {
+    const bytes = await sharp({ create: { width, height, channels: 3, background: '#c33' } })
+      .withExif({ IFD0: { Copyright: 'secret' } })
+      [format]()
+      .toBuffer()
+    return `data:image/${format};base64,${bytes.toString('base64')}`
+  }
+
+  it('uploads a JPEG or PNG to Luma, re-encoded, and marks every coming event to take it', async () => {
+    const { deputy } = await team()
+    const coming = await createOnboardingCall()
+    const past = await createOnboardingCall({ startsAt: new Date(Date.now() - DAY) })
+    const cancelled = await createOnboardingCall({ cancelledAt: new Date() })
+    await prisma.onboardingCall.updateMany({ data: { lumaStale: false } })
+
+    expect(
+      await clientAs(deputy).onboarding.setLumaCover({ coverDataUrl: await image('jpeg') }),
+    ).toEqual({ message: 'Cover saved; Luma is updated within the hour' })
+    const [[url, uploaded]] = [...luma.images]
+    expect(uploaded.contentType).toBe('image/jpeg')
+    const meta = await sharp(uploaded.bytes).metadata()
+    expect(meta).toMatchObject({ format: 'jpeg', width: 1200, height: 1200 })
+    expect(meta.exif).toBeUndefined()
+    expect((await clientAs(deputy).onboarding.overview()).settings.lumaCoverUrl).toBe(url)
+    expect(await call(coming.id)).toMatchObject({ lumaStale: true })
+    expect(await call(past.id)).toMatchObject({ lumaStale: false })
+    expect(await call(cancelled.id)).toMatchObject({ lumaStale: false })
+
+    // A large one is shrunk to fit Luma, keeping its shape.
+    await clientAs(deputy).onboarding.setLumaCover({ coverDataUrl: await image('png', 4800, 2400) })
+    const [, [pngUrl, png]] = [...luma.images]
+    expect(png.contentType).toBe('image/png')
+    expect(await sharp(png.bytes).metadata()).toMatchObject({ width: 2400, height: 1200 })
+    expect((await prisma.onboardingSettings.findUnique({ where: { id: 1 } }))?.lumaCoverUrl).toBe(
+      pngUrl,
+    )
+  })
+
+  it('goes back to the usual cover', async () => {
+    const { lead } = await team()
+    await clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('png') })
+    const c = await createOnboardingCall()
+    await prisma.onboardingCall.update({ where: { id: c.id }, data: { lumaStale: false } })
+    expect(await clientAs(lead).onboarding.setLumaCover({ coverDataUrl: null })).toEqual({
+      message: 'Back to the usual cover; Luma is updated within the hour',
+    })
+    expect((await clientAs(lead).onboarding.overview()).settings.lumaCoverUrl).toBeNull()
+    expect(await call(c.id)).toMatchObject({ lumaStale: true })
+  })
+
+  it('is for those who manage the team, and takes only an image Luma can show', async () => {
+    const { lead, member } = await team()
+    const jpeg = await image('jpeg')
+    await expect(
+      clientAs(member).onboarding.setLumaCover({ coverDataUrl: jpeg }),
+    ).rejects.toMatchObject(forbidden)
+    await expect(
+      clientAs(await createVolunteer()).onboarding.setLumaCover({ coverDataUrl: null }),
+    ).rejects.toMatchObject(forbidden)
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({
+        coverDataUrl: (await image('webp')).replace('image/webp', 'image/png'),
+      }),
+    ).rejects.toMatchObject({ message: 'Upload a JPEG or PNG image' })
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: 'https://example.com/x.png' }),
+    ).rejects.toMatchObject({ message: 'Upload a JPEG or PNG image' })
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: 'data:image/png;base64,bm9wZQ==' }),
+    ).rejects.toMatchObject({ message: 'Upload a JPEG or PNG image' })
+    const huge = `data:image/png;base64,${Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64')}`
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: huge }),
+    ).rejects.toMatchObject({ message: 'Covers must be 10 MB or smaller' })
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('png', 8000, 6000) }),
+    ).rejects.toMatchObject({ message: 'Covers must be 40 megapixels or smaller' })
+    // A JPEG cut off halfway passes the format check and fails to decode.
+    const whole = Buffer.from(jpeg.split(',')[1], 'base64')
+    const cut = `data:image/jpeg;base64,${whole.subarray(0, whole.length / 2).toString('base64')}`
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: cut }),
+    ).rejects.toMatchObject({ message: 'That image could not be read' })
+    expect(luma.images.size).toBe(0)
+  })
+
+  it('refuses a burst of uploads, or one Luma fails, and saves nothing', async () => {
+    const { lead } = await team()
+    const png = await image('png')
+    rateLimit.denyNext()
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: png }),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' })
+    luma.failNext()
+    await expect(
+      clientAs(lead).onboarding.setLumaCover({ coverDataUrl: png }),
+    ).rejects.toMatchObject({ message: "Luma didn't take the cover. Try again in a few minutes" })
+    expect(await prisma.onboardingSettings.findUnique({ where: { id: 1 } })).toBeNull()
+  })
+
+  it('takes no cover where Action Hub does not talk to Luma', async () => {
+    const { lead } = await team()
+    setLumaClient(null)
+    try {
+      await expect(
+        clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('png') }),
+      ).rejects.toMatchObject({
+        message: "This copy of Action Hub doesn't talk to Luma, so it can't take a cover",
+      })
+    } finally {
+      setLumaClient(luma)
+    }
   })
 })
 

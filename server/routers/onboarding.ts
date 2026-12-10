@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '@/lib/prisma'
-import { lumaIsLive } from '@/lib/luma'
+import { lumaClient, lumaIsLive } from '@/lib/luma'
+import { toLumaCover } from '@/lib/luma-cover-server'
+import { logger } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
 import {
+  MAX_COVER_DATA_URL_LENGTH,
   TIME_PATTERN,
   atTime,
   canManageTeam,
@@ -568,6 +571,55 @@ export const onboardingRouter = {
         }
       }
       return { message: 'Saved; Luma is updated within the hour' }
+    }),
+
+  /**
+   * Uploads a cover for every Luma event, or with null goes back to the default; every coming
+   * event is updated.
+   */
+  setLumaCover: managerProcedure
+    .input(z.object({ coverDataUrl: z.string().max(MAX_COVER_DATA_URL_LENGTH).nullable() }))
+    .handler(async ({ input, context }) => {
+      let lumaCoverUrl: string | null = null
+      if (input.coverDataUrl !== null) {
+        const client = lumaClient()
+        if (!client) {
+          throw new ORPCError('BAD_REQUEST', {
+            message: "This copy of Action Hub doesn't talk to Luma, so it can't take a cover",
+          })
+        }
+        // Each upload is decoded in full, so a burst of them could exhaust the server's memory.
+        const { allowed, retryAfterMs } = checkRateLimit(context.request, 'luma-cover-upload', {
+          limit: 10,
+          windowMs: 10 * 60_000,
+        })
+        if (!allowed) throw new ORPCError('TOO_MANY_REQUESTS', { cause: { retryAfterMs } })
+        const { image, contentType } = await toLumaCover(input.coverDataUrl)
+        try {
+          lumaCoverUrl = await client.uploadImage(image, contentType)
+        } catch (err) {
+          logger.error({ err }, 'Luma cover upload failed')
+          throw new ORPCError('BAD_GATEWAY', {
+            message: "Luma didn't take the cover. Try again in a few minutes",
+          })
+        }
+      }
+      await prisma.$transaction([
+        prisma.onboardingSettings.upsert({
+          where: { id: 1 },
+          create: { id: 1, lumaCoverUrl },
+          update: { lumaCoverUrl },
+        }),
+        prisma.onboardingCall.updateMany({
+          where: { startsAt: { gt: new Date() }, cancelledAt: null },
+          data: { lumaStale: true },
+        }),
+      ])
+      return {
+        message: lumaCoverUrl
+          ? 'Cover saved; Luma is updated within the hour'
+          : 'Back to the usual cover; Luma is updated within the hour',
+      }
     }),
 
   /** Adds someone by their Action Hub address, which keeps the directory out of it. */

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { setLumaClient } from '@/lib/luma'
-import { DEFAULT_LUMA_DESCRIPTION, DEFAULT_LUMA_TITLE } from '@/lib/onboarding'
+import {
+  DEFAULT_LUMA_COVER_URL,
+  DEFAULT_LUMA_DESCRIPTION,
+  DEFAULT_LUMA_TITLE,
+} from '@/lib/onboarding'
 import { ONBOARDING_SUBJECTS } from '@/lib/onboarding-emails'
 import { createOnboardingCall, createOnboardingMember } from '@/test/factories'
 import { calendarInvites, emails, linkParam } from '@/test/fakes/email'
@@ -189,6 +193,7 @@ describe('keeping Luma in step', () => {
       startAt: call.startsAt,
       endAt: new Date(call.startsAt.getTime() + 60 * 60 * 1000),
       meetingUrl: MEET,
+      coverUrl: DEFAULT_LUMA_COVER_URL,
     })
     luma.setGuests(event.id, 2)
     expect(await runOnboardingCallsJob(now)).toMatchObject({ created: 0, updated: 0 })
@@ -197,10 +202,14 @@ describe('keeping Luma in step', () => {
     )
   })
 
-  it('uses the lead’s title and description, and makes the call’s host a host of the event', async () => {
+  it('uses the lead’s title, description and cover, and makes the call’s host a host of the event', async () => {
     await prisma.onboardingSettings.update({
       where: { id: 1 },
-      data: { lumaTitle: 'Welcome!', lumaDescription: 'Come along' },
+      data: {
+        lumaTitle: 'Welcome!',
+        lumaDescription: 'Come along',
+        lumaCoverUrl: 'https://images.lumacdn.com/uploads/ours.png',
+      },
     })
     const first = await createOnboardingMember()
     const second = await createOnboardingMember()
@@ -210,6 +219,7 @@ describe('keeping Luma in step', () => {
     expect(event).toMatchObject({
       name: 'Welcome!',
       descriptionMd: 'Come along',
+      coverUrl: 'https://images.lumacdn.com/uploads/ours.png',
       hosts: [first.email],
     })
     await prisma.onboardingCall.update({

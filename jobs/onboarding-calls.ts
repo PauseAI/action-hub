@@ -5,6 +5,7 @@ import { lumaClient, type LumaClient } from '@/lib/luma'
 import {
   CALL_MINUTES,
   GUEST_COUNT_DAYS,
+  DEFAULT_LUMA_COVER_URL,
   DEFAULT_LUMA_DESCRIPTION,
   DEFAULT_LUMA_TITLE,
   REMIND_DAYS,
@@ -292,6 +293,7 @@ async function pushToLuma(
         endAt: new Date(call.startsAt.getTime() + CALL_MINUTES * 60 * 1000),
         descriptionMd: settings.lumaDescription ?? DEFAULT_LUMA_DESCRIPTION,
         meetingUrl: settings.meetLink,
+        coverUrl: settings.lumaCoverUrl ?? DEFAULT_LUMA_COVER_URL,
       }
       let eventId = call.lumaEventId
       if (eventId) {

@@ -39,6 +39,7 @@ export async function onboardingSettings() {
     meetLink: settings?.meetLink ?? null,
     lumaTitle: settings?.lumaTitle ?? null,
     lumaDescription: settings?.lumaDescription ?? null,
+    lumaCoverUrl: settings?.lumaCoverUrl ?? null,
   }
 }
 
