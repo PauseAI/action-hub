@@ -163,7 +163,7 @@ async function main(args: string[]): Promise<void> {
   const identity = readAgeIdentity()
   if (!identity) {
     throw new Error(
-      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "Action Hub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold it.`,
+      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "ActionHub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold it.`,
     )
   }
 

@@ -83,8 +83,8 @@ and the scripts that wipe or anonymise a database refuse to run against it. Set 
 those checks are off.
 
 For the restore (step 4) you also need, from Psono: the bucket's read-only key,
-"actionhub-backup-read", and Action Hub's age identity, "Action Hub - Object Storage (R2, B2,
-S3) Backup Encryption Key".
+"ActionHub - B2 Backup Read Key", and Action Hub's age identity, "ActionHub - Object Storage
+(R2, B2, S3) Backup Encryption Key".
 
 ## Failover
 
@@ -142,8 +142,8 @@ it called.
    ```bash
    RESTORE_DATABASE_URL=<External Database URL>
    BACKUP_AGE_IDENTITY_FILE=/path/to/the/identity/file
-   BACKUP_B2_READ_KEY_ID=<keyID from "actionhub-backup-read">
-   BACKUP_B2_READ_SECRET=<applicationKey from "actionhub-backup-read">
+   BACKUP_B2_READ_KEY_ID=<keyID from "ActionHub - B2 Backup Read Key">
+   BACKUP_B2_READ_SECRET=<applicationKey from "ActionHub - B2 Backup Read Key">
    ```
 
 4. In the checkout of `main`:
