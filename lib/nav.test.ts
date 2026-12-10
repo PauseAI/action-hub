@@ -135,6 +135,23 @@ describe('navFor', () => {
     )
   })
 
+  it("links a member to their local group's people, and an applicant to none", () => {
+    const nav = navFor(person({ localGroup: 'North & East London' }), none, {})
+    expect(nav.sections[1].links).toEqual([
+      {
+        href: '/volunteers?group=North%20%26%20East%20London',
+        label: 'North & East London local group',
+        icon: 'group',
+      },
+    ])
+    const applicant = navFor(
+      person({ approvalStatus: 'pending', localGroup: 'North & East London' }),
+      none,
+      {},
+    )
+    expect(titles(applicant)).toEqual([null])
+  })
+
   it('gives a coordinator the calls they sent', () => {
     const nav = navFor(ROLES.coordinator, none, {})
     expect(labels(nav, 'teams')).toEqual(['Calls you sent'])

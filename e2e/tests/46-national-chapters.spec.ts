@@ -21,7 +21,7 @@ test.describe('National chapters', () => {
     baseUrl,
     snap,
   }) => {
-    await ensureChapter(baseUrl, COUNTRY)
+    const chapterId = await ensureChapter(baseUrl, COUNTRY)
     const lead = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
     const deputy = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
 
@@ -37,8 +37,7 @@ test.describe('National chapters', () => {
 
     const leadPage = await signedInPage(browser, lead.token)
     try {
-      await leadPage.goto(`${baseUrl}/admin`)
-      await leadPage.getByRole('link', { name: 'Germany chapter' }).click()
+      await leadPage.goto(`${baseUrl}/admin/chapters/${chapterId}`)
       await expect(leadPage.getByRole('heading', { name: 'Germany chapter' })).toBeVisible({
         timeout: 10_000,
       })
@@ -112,8 +111,7 @@ test.describe('National chapters', () => {
     const kept = await createApprovedVolunteerNamed(baseUrl, name)
     const second = await createApprovedVolunteerNamed(baseUrl, name)
 
-    await adminPage.goto(`${baseUrl}/admin`)
-    await adminPage.getByRole('link', { name: /Possible duplicates/ }).click()
+    await adminPage.goto(`${baseUrl}/admin/duplicates`)
     await expect(adminPage.getByRole('heading', { name: 'Possible duplicates' })).toBeVisible({
       timeout: 10_000,
     })
@@ -177,8 +175,7 @@ test.describe('National chapters', () => {
       })
       await snap(page, 'member history')
 
-      await page.goto(`${baseUrl}/admin`)
-      await page.getByRole('link', { name: 'Germany chapter: deputies and members' }).click()
+      await page.goto(`${baseUrl}/admin/chapters/${chapterId}`)
       await expect(
         page.getByRole('button', { name: `Remove ${member.name} as deputy` }),
       ).toBeVisible({ timeout: 10_000 })

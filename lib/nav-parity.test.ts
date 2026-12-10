@@ -19,6 +19,7 @@ import {
   createChapterDeputy,
   createChapterLead,
   createCoordinator,
+  createLocalGroup,
   createMember,
   createOnboardingMember,
   createTeam,
@@ -94,7 +95,8 @@ beforeAll(async () => {
   const other = await createChapter()
   const team = await createTeam({ nationalChapterId: uk.id })
   ledTeam = team.id
-  const teamMember = await createMember(uk)
+  const group = await createLocalGroup({ nationalChapterId: uk.id, country: uk.country })
+  const teamMember = await createMember(uk, { localGroupId: group.id })
   const teamLeader = await createMember(uk)
   await prisma.teamMembership.createMany({
     data: [
@@ -190,6 +192,7 @@ describe('every link in the nav opens a page that admits the person given it', (
       '/admin/platform-settings',
       '/admin/cron-runs',
       '/admin/api-tokens',
+      '/admin/email-preview',
       '/coordinate',
       '/onboarding',
     ]
@@ -203,6 +206,12 @@ describe('every link in the nav opens a page that admits the person given it', (
         expect(hrefs.has(href), `${persona.name} and ${href} (${gate})`).toBe(expected)
       }
     }
+  })
+
+  it('links a member of a local group to its people', async () => {
+    const member = personas.find((p) => p.name === 'member')!
+    const { nav } = await navOf(member)
+    expect(allLinks(nav).map((l) => l.label)).toContainEqual(expect.stringMatching(/ local group$/))
   })
 
   it("links a team's leader to the page that manages it", async () => {

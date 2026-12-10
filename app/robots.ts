@@ -13,7 +13,6 @@ export default function robots(): MetadataRoute.Robots {
         '/settings',
         '/profile',
         '/bugs',
-        '/component-preview',
         '/projects',
         '/quick-tasks',
         '/tasks',

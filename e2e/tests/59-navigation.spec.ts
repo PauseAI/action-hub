@@ -198,6 +198,37 @@ test.describe('Navigation', () => {
     await page.context().close()
   })
 
+  test("A member reaches their local group's people", async ({ browser, baseUrl }) => {
+    const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const name = `${fake.teamName()} Group`
+    expect(
+      (await adminApi.admin.localGroups.create({ body: { name, country: 'UK' } })).status,
+    ).toBe(200)
+    const member = await createApprovedVolunteer(baseUrl)
+    const updated = await createApiClient(baseUrl, member.token).volunteers.updateMe({
+      body: { localGroup: name, country: 'UK' },
+    })
+    expect(updated.status).toBe(200)
+    const page = await signedInPage(browser, member.token)
+    await home(page, baseUrl)
+    const nav = await openNav(page)
+    await nav.getByRole('link', { name: `${name} local group` }).click()
+    await expect(page).toHaveURL(`${baseUrl}/volunteers?group=${encodeURIComponent(name)}`)
+    await expect(page.getByRole('link', { name: member.name })).toBeVisible({ timeout: 10_000 })
+    await page.context().close()
+  })
+
+  test('A global admin finds the email previews under Platform', async ({ adminPage, baseUrl }) => {
+    await home(adminPage, baseUrl)
+    const nav = await openNav(adminPage)
+    const platform = nav.getByRole('button', { name: 'Platform' })
+    if ((await platform.getAttribute('aria-expanded')) === 'false') await platform.click()
+    await nav.getByRole('link', { name: 'Email previews' }).click()
+    await expect(adminPage.getByRole('heading', { name: 'Email previews' })).toBeVisible({
+      timeout: 10_000,
+    })
+  })
+
   test('A global admin opens Platform, which stays open, and views the site as a volunteer', async ({
     adminPage,
     baseUrl,

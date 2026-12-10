@@ -3,7 +3,7 @@ import { createApiClient } from '../client'
 import { ensureChapter, makeChapterStaff } from '../actions/chapters'
 
 test.describe('Admin Landing Page Stats', () => {
-  test('Admin landing page shows volunteer/project/interest stat tiles and admin nav groups', async ({
+  test('Admin landing page shows volunteer/project/interest stat tiles', async ({
     adminPage,
     baseUrl,
   }) => {
@@ -26,10 +26,6 @@ test.describe('Admin Landing Page Stats', () => {
     await expect(adminPage.getByRole('heading', { name: 'Volunteer interest' })).toBeVisible()
     await expect(adminPage.getByText('Total interests')).toBeVisible()
     await expect(adminPage.getByText('Pending response')).toBeVisible()
-
-    await expect(adminPage.getByRole('link', { name: 'Manage applications' })).toBeVisible()
-    await expect(adminPage.getByRole('link', { name: 'Triage queue' })).toBeVisible()
-    await expect(adminPage.getByRole('link', { name: 'Platform settings' })).toBeVisible()
   })
 
   test('A non-admin visiting /admin is redirected away', async ({ volunteer, baseUrl }) => {
