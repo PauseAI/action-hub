@@ -50,3 +50,4 @@ A script that reruns one suspect file under the same parallel load (all unit fil
 - 2026-12-08: onboarding-calendar (#459): CI's unit job failed `ProjectEditor` "admins publish org projects directly" at 22 s with a PARSE_ERROR, touching no project code; the next push passed
 - 2026-12-10: onboarding-team-ux: `check-all` failed only `ProjectEditor` "admins publish org projects directly" at 22 s ("Delete task" not found), touching no project code; it passed 8 times alone, 4 of them with `TEST_RPC_JITTER_MS=200`
 - 2026-12-10: nav-sidebar (#463): CI's unit job failed the same `ProjectEditor` "admins publish org projects directly" at 22 s waiting for "Delete task"; passed 8/8 locally with and without `TEST_RPC_JITTER_MS=200`; job rerun
+- 2026-12-11: a rate-limiter change touching no project code: `check-all` failed e2e `40` "an import can be applied from the modal", both dialogs still open 5 s after Apply changes; 8/8 alone. It now waits for the import's toast

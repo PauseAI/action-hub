@@ -1,3 +1,4 @@
+import { getClientIp } from './client-ip'
 import { env } from './env'
 
 export type RateLimitConfig = { limit: number; windowMs: number }
@@ -70,17 +71,6 @@ export class DisabledRateLimiter extends RateLimiter {
   check(): RateLimitResult {
     return { allowed: true, retryAfterMs: 0 }
   }
-}
-
-// Trusts x-forwarded-for, which is only meaningful because the app is served behind a
-// proxy (Railway) that overwrites it. Reachable directly, this header is caller-supplied
-// and a client can rotate it to reset its own limit.
-function getClientIp(request: Request): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ??
-    request.headers.get('x-real-ip') ??
-    'unknown'
-  )
 }
 
 export function createRateLimiter(disabled = env.DISABLE_RATE_LIMIT): RateLimiter {
