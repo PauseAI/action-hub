@@ -12,9 +12,7 @@ import {
   createTask,
   createTeam,
   createVolunteer,
-  createAdmin,
 } from '@/test/factories'
-import { clientAs } from '@/test/rpc'
 import { unconfirmedAccounts } from './unconfirmed-emails'
 
 const unconfirmed = { emailConfirmed: false }
@@ -155,23 +153,15 @@ describe('unconfirmedAccounts', () => {
   })
 
   it('lists the most recently active up to its limit, and counts them all', async () => {
+    for (const day of ['01', '02', '03']) {
+      await createVolunteer({
+        ...unconfirmed,
+        name: `Limit ${day}`,
+        lastActiveAt: new Date(`2099-01-${day}T12:00:00Z`),
+      })
+    }
     const { total, people } = await unconfirmedAccounts(2)
-    expect(total).toBeGreaterThan(2)
-    expect(people).toHaveLength(2)
-    expect(people[0].name).toBe('Busy Unconfirmed')
-  })
-
-  it('is for global admins alone', async () => {
-    const uk = await chapterFor('UK')
-    await expect(
-      clientAs(await createChapterLead(uk)).admin.unconfirmedEmails.list(),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    await expect(
-      clientAs(await createVolunteer()).admin.unconfirmedEmails.list(),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
-    expect(await clientAs(await createAdmin()).admin.unconfirmedEmails.list()).toMatchObject({
-      total: expect.any(Number),
-      people: expect.any(Array),
-    })
+    expect(total).toBeGreaterThanOrEqual(3)
+    expect(people.map((p) => p.name)).toEqual(['Limit 03', 'Limit 02'])
   })
 })

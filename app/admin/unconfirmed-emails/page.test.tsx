@@ -10,6 +10,7 @@ import {
 } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
+import { failNextFetch } from '@/test/rpc-fetch'
 import AdminUnconfirmedEmailsPage from './page'
 
 const card = async (name: string) =>
@@ -60,6 +61,13 @@ describe('unconfirmed emails', () => {
     await renderApp(<AdminUnconfirmedEmailsPage />, { as: await createAdmin() })
     expect(await screen.findByText('Everyone has confirmed.')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('0 accounts, 0 of those listed')
+  })
+
+  it('says when the report cannot be loaded', async () => {
+    const admin = await createAdmin()
+    failNextFetch('admin/unconfirmedEmails/list')
+    await renderApp(<AdminUnconfirmedEmailsPage />, { as: admin })
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
   })
 
   it('sends anyone but a global admin away', async () => {

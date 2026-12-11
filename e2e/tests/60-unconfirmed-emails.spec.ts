@@ -31,7 +31,7 @@ test.describe('Unconfirmed emails', () => {
     await expect(adminPage.getByRole('heading', { name: 'Unconfirmed emails' })).toBeVisible({
       timeout: 10_000,
     })
-    await expect(adminPage.getByRole('status')).toContainText(/\d+ accounts?, /)
+    await expect(adminPage.getByRole('status')).toContainText(/^\d+ accounts?\b/)
     const card = adminPage.getByRole('listitem').filter({
       has: adminPage.getByRole('link', { name: person.name }),
     })

@@ -26,7 +26,7 @@ function involvement(person: UnconfirmedAccount): string[] {
 /** The report from unconfirmedAccounts (lib/unconfirmed-emails.ts); it changes no requirement. */
 export default function AdminUnconfirmedEmailsPage() {
   const { user, loading } = useRequireAdmin()
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     ...orpc.admin.unconfirmedEmails.list.queryOptions(),
     enabled: !!user?.isAdmin,
   })
@@ -43,6 +43,11 @@ export default function AdminUnconfirmedEmailsPage() {
         confirmed email is needed only for projects, calls for volunteers and contact requests; this
         shows who a wider requirement would stop, and what they are part of.
       </P>
+      {isError && (
+        <P role="alert" className="text-error">
+          The report could not be loaded. Try again in a moment.
+        </P>
+      )}
       {data && (
         <P role="status" className="font-semibold">
           {plural(data.total, 'account')}

@@ -48,6 +48,8 @@ const ONBOARDING_ROLES = {
   MEMBER: 'Onboarding member',
 }
 
+// No global admin is exempt here: an ADMIN_EMAILS address counts as admin only once confirmed
+// (isSuperAdmin, lib/auth.ts).
 const UNCONFIRMED = {
   approvalStatus: ApprovalStatus.approved,
   emailConfirmed: false,
