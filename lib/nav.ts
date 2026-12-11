@@ -73,6 +73,9 @@ export type NavUser = {
   chapter: { id: number; name: string } | null
   access: ChapterAccess
   onboardingRole?: 'LEAD' | 'DEPUTY' | 'MEMBER' | null
+  /** Their local group, if they have one. */
+  localGroup: string | null
+  localGroupId: number | null
 }
 
 export type NavTeam = { id: number; name: string; role: 'leader' | 'member' }
@@ -186,6 +189,14 @@ function teamsSection(
         : undefined,
     })
   }
+  if (member && user.localGroupId && user.localGroup) {
+    // A group has no page of its own; the directory lists its members.
+    links.push({
+      href: `/volunteers?groupId=${user.localGroupId}`,
+      label: /group$/i.test(user.localGroup) ? user.localGroup : `${user.localGroup} local group`,
+      icon: 'group',
+    })
+  }
   if (coordinates) links.push({ href: '/coordinate', label: 'Calls you sent', icon: 'sent' })
   if (links.length === 0) return null
   return { id: 'teams', title: 'Your teams and groups', startsCollapsed: false, links }
@@ -272,6 +283,7 @@ function platformSection(user: NavUser, counts: NavCounts): NavSection | null {
         icon: 'outreach',
       },
       { href: '/admin/platform-settings', label: 'Platform settings', icon: 'settings' },
+      { href: '/admin/email-preview', label: 'Email previews', icon: 'inbox' },
       { href: '/admin/cron-runs', label: 'Cron job runs', icon: 'clock' },
       { href: '/admin/api-tokens', label: 'API tokens', icon: 'key' },
       { href: '/admin/storybook/view/', label: 'Storybook', icon: 'book', external: true },

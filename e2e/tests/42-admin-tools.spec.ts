@@ -46,8 +46,7 @@ test.describe('Cron job runs', () => {
 
 test.describe('Roles and permissions', () => {
   test('Admin reads what each role may do', async ({ adminPage, baseUrl, snap }) => {
-    await adminPage.goto(`${baseUrl}/admin`)
-    await adminPage.getByRole('main').getByRole('link', { name: 'Roles and permissions' }).click()
+    await adminPage.goto(`${baseUrl}/admin/roles`)
     await expect(adminPage.getByRole('heading', { name: 'Roles and permissions' })).toBeVisible({
       timeout: 10_000,
     })

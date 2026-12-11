@@ -22,6 +22,8 @@ const person = (overrides: Partial<NavUser> = {}): NavUser => ({
   chapter: UK,
   access: { ...NO_ACCESS, chapterId: UK.id },
   onboardingRole: null,
+  localGroup: null,
+  localGroupId: null,
   ...overrides,
 })
 
@@ -133,6 +135,28 @@ describe('navFor', () => {
     expect(navFor(person({ onboardingRole: 'DEPUTY' }), none, {}).sections[1].links[0].note).toBe(
       'Deputy',
     )
+  })
+
+  it("links a member to their local group's people, and an applicant to none", () => {
+    const nav = navFor(person({ localGroup: 'North & East London', localGroupId: 5 }), none, {})
+    expect(nav.sections[1].links).toEqual([
+      {
+        href: '/volunteers?groupId=5',
+        label: 'North & East London local group',
+        icon: 'group',
+      },
+    ])
+    const applicant = navFor(
+      person({ approvalStatus: 'pending', localGroup: 'North & East London', localGroupId: 5 }),
+      none,
+      {},
+    )
+    expect(titles(applicant)).toEqual([null])
+    // A name that says it is a group already is not told so twice.
+    expect(
+      navFor(person({ localGroup: 'Bristol Group', localGroupId: 6 }), none, {}).sections[1]
+        .links[0].label,
+    ).toBe('Bristol Group')
   })
 
   it('gives a coordinator the calls they sent', () => {
