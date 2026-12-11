@@ -324,7 +324,11 @@ describe('ProjectEditor — new volunteer proposal', () => {
     await userEvent.type(screen.getByLabelText('What to submit (optional)'), 'A link')
     // Not yet live, so its tasks can't go on the quick tasks page.
     expect(screen.queryByRole('checkbox', { name: /quick task/i })).toBeNull()
-    // The button reads "Adding…" while the title's autosave creates the draft.
+    // The title's autosave turns the button into a disabled "Adding…" while it creates the draft,
+    // which can happen between finding the button and clicking it, so the draft comes first.
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/\d+\/edit$/), {
+      timeout: 20_000,
+    })
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
     )
