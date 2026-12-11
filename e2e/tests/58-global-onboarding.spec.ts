@@ -102,6 +102,23 @@ test.describe('Global Onboarding', () => {
     expect(await feed.text()).toContain(callName)
   })
 
+  test('The lead sees the cover every Luma event gets', async ({ browser, baseUrl, snap }) => {
+    const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const lead = await createApprovedVolunteerNamed(baseUrl, fake.personName())
+    expect((await adminApi.onboarding.setLead({ body: { email: lead.email } })).status).toBe(200)
+    const page = await signedInPage(browser, lead.token)
+    await page.goto(`${baseUrl}/onboarding`)
+    const settings = page.getByRole('form', { name: 'Every call' })
+    const cover = settings.getByRole('img', { name: 'The usual cover' })
+    await cover.scrollIntoViewIfNeeded()
+    await expect(cover).toBeVisible()
+    await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(400)
+    // The e2e server does not talk to Luma, so it offers no upload.
+    await expect(settings.getByText(/Covers are uploaded to Luma/)).toBeVisible()
+    await expect(settings.getByRole('button', { name: 'Upload a cover' })).toHaveCount(0)
+    await snap(page, 'luma cover setting')
+  })
+
   test('Someone off the team is turned away', async ({ browser, baseUrl }) => {
     const outsider = await createApprovedVolunteerNamed(baseUrl, fake.personName())
     const page = await signedInPage(browser, outsider.token)

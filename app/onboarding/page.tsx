@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
   useMutation,
@@ -14,9 +15,13 @@ import { useAuth } from '@/lib/auth-context'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
+import { asDataUrl } from '@/lib/read-file'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import {
+  COVER_TYPES,
+  DEFAULT_LUMA_COVER_PREVIEW,
   DEFAULT_LUMA_DESCRIPTION,
+  MAX_COVER_BYTES,
   DEFAULT_LUMA_TITLE,
   describeSlot,
   formatCallTime,
@@ -460,6 +465,88 @@ function RegularCalls({ overview }: { overview: Overview }) {
   )
 }
 
+const MAX_COVER_MB = MAX_COVER_BYTES / 1024 / 1024
+
+/** The image at the top of every Luma event, uploaded to Luma as soon as it is chosen. */
+function LumaCover({ overview }: { overview: Overview }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const showToast = useToast()
+  const set = useAction(orpc.onboarding.setLumaCover.mutationOptions())
+  const cover = overview.settings.lumaCoverUrl
+  const onChosen = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > MAX_COVER_BYTES) {
+      showToast(`Covers must be ${MAX_COVER_MB} MB or smaller`, 'error')
+      return
+    }
+    const coverDataUrl = await asDataUrl(file).catch((err) => showToast(errorText(err), 'error'))
+    if (coverDataUrl) set.mutate({ coverDataUrl })
+  }
+  return (
+    <div className="mt-3">
+      <P className="m-0 font-medium" id="luma-cover-label">
+        Cover on Luma
+      </P>
+      <div className="mt-1 flex flex-wrap items-center gap-4">
+        <Image
+          src={cover ?? DEFAULT_LUMA_COVER_PREVIEW}
+          alt={cover ? 'The cover uploaded for Luma' : 'The usual cover'}
+          width={128}
+          height={128}
+          unoptimized
+          className="h-32 w-32 rounded-md object-cover"
+        />
+        <div className="flex flex-col gap-2">
+          {overview.lumaLive ? (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={set.isPending}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  {set.isPending ? 'Uploading…' : 'Upload a cover'}
+                </Button>
+                {cover && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={set.isPending}
+                    onClick={() => set.mutate({ coverDataUrl: null })}
+                  >
+                    Use the usual cover
+                  </Button>
+                )}
+              </div>
+              <P className="m-0 text-sm text-text-light">
+                JPEG or PNG, up to {MAX_COVER_MB} MB; square suits Luma best. Saved as soon as you
+                choose it.
+              </P>
+            </>
+          ) : (
+            <P className="m-0 text-sm text-text-light">
+              Covers are uploaded to Luma, which this copy of Action Hub doesn&apos;t talk to.
+            </P>
+          )}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={COVER_TYPES}
+          aria-labelledby="luma-cover-label"
+          className="hidden"
+          onChange={onChosen}
+        />
+      </div>
+    </div>
+  )
+}
+
 function Settings({ overview }: { overview: Overview }) {
   const [meetLink, setMeetLink] = useState(overview.settings.meetLink ?? '')
   const [title, setTitle] = useState(overview.settings.lumaTitle ?? '')
@@ -508,6 +595,7 @@ function Settings({ overview }: { overview: Overview }) {
         placeholder={DEFAULT_LUMA_DESCRIPTION}
         onChange={(e) => setDescription(e.target.value)}
       />
+      <LumaCover overview={overview} />
       <Button type="submit" size="sm" className="mt-3" disabled={save.isPending}>
         Save
       </Button>

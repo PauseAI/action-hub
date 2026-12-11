@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
 import { emails, linkParam } from '@/test/fakes/email'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
-import { formatCallTime } from '@/lib/onboarding'
+import sharp from 'sharp'
+import { DEFAULT_LUMA_COVER_PREVIEW, MAX_COVER_BYTES, formatCallTime } from '@/lib/onboarding'
+import { luma } from '@/test/fakes/luma'
 import {
   createAdmin,
   createOnboardingCall,
@@ -170,6 +172,8 @@ describe('Global Onboarding, as a member', () => {
 })
 
 describe('Global Onboarding, as the lead', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('adds calls and regular calls, assigns hosts, and sets the Meet link', async () => {
     const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
     const member = await createOnboardingMember('MEMBER', { name: 'Jo Member' })
@@ -234,6 +238,73 @@ describe('Global Onboarding, as the lead', () => {
         null,
       ),
     )
+  })
+
+  it('uploads a cover for Luma, and goes back to the usual one', async () => {
+    vi.stubEnv('LUMA_API_KEY', 'key')
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    const settings = await screen.findByRole('form', { name: 'Every call' })
+    expect(within(settings).getByRole('img', { name: 'The usual cover' })).toHaveAttribute(
+      'src',
+      DEFAULT_LUMA_COVER_PREVIEW,
+    )
+    const input = within(settings).getByLabelText('Cover on Luma')
+    // The button opens the file picker; closing it without choosing anything does nothing.
+    const opened = vi.fn()
+    input.addEventListener('click', opened)
+    await userEvent.click(within(settings).getByRole('button', { name: 'Upload a cover' }))
+    expect(opened).toHaveBeenCalled()
+    fireEvent.change(input)
+    const png = await sharp({
+      create: { width: 800, height: 800, channels: 3, background: '#c33' },
+    })
+      .png()
+      .toBuffer()
+    await userEvent.upload(input, new File([png], 'cover.png', { type: 'image/png' }))
+    await screen.findByText('Cover saved; Luma is updated within the hour')
+    const [url] = luma.images.keys()
+    expect(
+      await within(settings).findByRole('img', { name: 'The cover uploaded for Luma' }),
+    ).toHaveAttribute('src', url)
+    expect((await prisma.onboardingSettings.findUnique({ where: { id: 1 } }))?.lumaCoverUrl).toBe(
+      url,
+    )
+
+    // Too big a file is turned away before it is sent.
+    await userEvent.upload(
+      input,
+      new File([new Uint8Array(MAX_COVER_BYTES + 1)], 'huge.png', { type: 'image/png' }),
+    )
+    await screen.findByText('Covers must be 10 MB or smaller')
+    expect(luma.images.size).toBe(1)
+
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (
+      this: FileReader,
+    ) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    try {
+      await userEvent.upload(input, new File(['x'], 'offline.png', { type: 'image/png' }))
+      expect(await screen.findByText('That file could not be read')).toBeInTheDocument()
+    } finally {
+      read.mockRestore()
+    }
+    expect(luma.images.size).toBe(1)
+
+    await userEvent.click(within(settings).getByRole('button', { name: 'Use the usual cover' }))
+    await screen.findByText('Back to the usual cover; Luma is updated within the hour')
+    expect(await within(settings).findByRole('img', { name: 'The usual cover' })).toBeVisible()
+    expect(within(settings).queryByRole('button', { name: 'Use the usual cover' })).toBeNull()
+  })
+
+  it('says a copy that does not talk to Luma takes no cover', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    const settings = await screen.findByRole('form', { name: 'Every call' })
+    expect(within(settings).getByText(/Covers are uploaded to Luma/)).toBeInTheDocument()
+    expect(within(settings).queryByRole('button', { name: 'Upload a cover' })).toBeNull()
   })
 
   it('adds people to the team, names a deputy and removes people', async () => {

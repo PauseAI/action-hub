@@ -7,12 +7,12 @@ type Sent = { url: string; method: string; headers: Record<string, string>; body
 /** A fetch that records each request and answers with the next of `replies`. */
 function fakeFetch(...replies: Array<{ status?: number; body: unknown }>) {
   const sent: Sent[] = []
-  const fetchFn = (async (url: URL, init: RequestInit) => {
+  const fetchFn = (async (url: URL | string, init: RequestInit) => {
     sent.push({
       url: url.toString(),
       method: init.method!,
       headers: init.headers as Record<string, string>,
-      body: init.body ? JSON.parse(init.body as string) : undefined,
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body,
     })
     const reply = replies.shift()!
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 })
@@ -26,6 +26,7 @@ const event = {
   endAt: new Date('2026-12-02T15:00:00Z'),
   descriptionMd: 'Hello',
   meetingUrl: 'https://meet.google.com/x',
+  coverUrl: 'https://images.lumacdn.com/uploads/cover.png',
 }
 
 describe('HttpLumaClient', () => {
@@ -43,6 +44,7 @@ describe('HttpLumaClient', () => {
         timezone: 'Etc/UTC',
         description_md: 'Hello',
         meeting_url: 'https://meet.google.com/x',
+        cover_url: 'https://images.lumacdn.com/uploads/cover.png',
       },
     })
   })
@@ -51,7 +53,7 @@ describe('HttpLumaClient', () => {
     const { sent, client } = fakeFetch({ body: {} }, { body: {} })
     await client.updateEvent('evt-1', { ...event, meetingUrl: null })
     expect(sent[0].url).toBe('https://public-api.luma.com/v1/events/update')
-    expect(sent[0].body).toMatchObject({ event_id: 'evt-1' })
+    expect(sent[0].body).toMatchObject({ event_id: 'evt-1', cover_url: event.coverUrl })
     expect(sent[0].body).not.toHaveProperty('meeting_url')
     await client.updateEvent('evt-1', event)
     expect(sent[1].body).toMatchObject({ meeting_url: event.meetingUrl })
@@ -106,6 +108,59 @@ describe('HttpLumaClient', () => {
         { event_id: 'evt-1', email: 'jo@pauseai.info' },
       ],
     ])
+  })
+
+  it('uploads a cover where Luma says, without the key, and returns its CDN address', async () => {
+    const image = new Uint8Array([1, 2, 3])
+    const { sent, client } = fakeFetch(
+      {
+        body: {
+          upload_url: 'https://uploads.example.com/put?sig=x',
+          file_url: 'https://images.lumacdn.com/event-covers/ab/cover.png',
+        },
+      },
+      { body: {} },
+    )
+    expect(await client.uploadImage(image, 'image/png')).toBe(
+      'https://images.lumacdn.com/event-covers/ab/cover.png',
+    )
+    expect(sent[0]).toMatchObject({
+      url: 'https://public-api.luma.com/v1/images/create-upload-url',
+      method: 'POST',
+      headers: { 'x-luma-api-key': 'key-1' },
+      body: { content_type: 'image/png' },
+    })
+    expect(sent[1]).toEqual({
+      url: 'https://uploads.example.com/put?sig=x',
+      method: 'PUT',
+      headers: { 'content-type': 'image/png' },
+      body: image,
+    })
+  })
+
+  it('refuses an upload Luma does not take, or would not serve as a cover', async () => {
+    const offCdn = fakeFetch({
+      body: {
+        upload_url: 'https://uploads.example.com/put',
+        file_url: 'https://evil.example/x.png',
+      },
+    })
+    await expect(offCdn.client.uploadImage(new Uint8Array([1]), 'image/png')).rejects.toThrow(
+      'Luma gave an image URL off its CDN',
+    )
+    expect(offCdn.sent).toHaveLength(1)
+    const refused = fakeFetch(
+      {
+        body: {
+          upload_url: 'https://uploads.example.com/put',
+          file_url: 'https://images.lumacdn.com/x.jpg',
+        },
+      },
+      { status: 403, body: {} },
+    )
+    await expect(refused.client.uploadImage(new Uint8Array([1]), 'image/jpeg')).rejects.toThrow(
+      "Luma's image upload answered 403",
+    )
   })
 
   it('throws Luma’s answer when it refuses', async () => {

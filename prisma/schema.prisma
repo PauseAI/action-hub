@@ -1830,6 +1830,8 @@ model OnboardingSettings {
   meetLink        String? @map("meet_link")
   lumaTitle       String? @map("luma_title")
   lumaDescription String? @map("luma_description")
+  /// The cover image uploaded to Luma's CDN; DEFAULT_LUMA_COVER_URL when unset.
+  lumaCoverUrl    String? @map("luma_cover_url")
   /// A run of the hourly job is talking to Luma until then, so another leaves it alone.
   lumaLeaseUntil  DateTime? @map("luma_lease_until")
 

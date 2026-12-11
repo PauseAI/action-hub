@@ -61,7 +61,12 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     luma_url: 'keep',
     luma_host_email: 'null',
   },
-  onboarding_settings: { meet_link: 'null', luma_title: 'keep', luma_description: 'keep' },
+  onboarding_settings: {
+    meet_link: 'null',
+    luma_title: 'keep',
+    luma_description: 'keep',
+    luma_cover_url: 'keep',
+  },
   countries: { code: 'keep', name: 'keep' },
   cron_job_runs: { job_name: 'keep', triggered_by: 'keep', status: 'keep', summary: 'null' },
   deletion_requests: { volunteer_email: 'null', status: 'keep' },
