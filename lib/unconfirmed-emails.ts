@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { DIRECTORY_PAGE_SIZE } from '@/lib/pagination'
 import { TERMINAL_STATUSES, UNAPPROVED_STATUSES } from '@/lib/project-status'
 import {
   ApprovalStatus,
@@ -20,9 +21,6 @@ const OPEN_QUICK_TASK = {
   type: WorkItemType.QUICK_TASK,
   status: { not: QuickTaskStatus.completed },
 }
-
-/** The most the report lists at once; the total is always counted in full. */
-export const REPORT_LIMIT = 500
 
 export type ProjectPart = { id: number; title: string; role: 'Owner' | 'Deputy' | 'Member' }
 
@@ -60,9 +58,12 @@ const UNCONFIRMED = {
 
 /**
  * Approved, live accounts whose email is not confirmed, and what they are part of: who a
- * confirmed-email requirement would stop. Most recently active first, up to REPORT_LIMIT.
+ * confirmed-email requirement would stop. Most recently active first, then by id, so pages never overlap; one page at a time.
  */
-export async function unconfirmedAccounts(limit = REPORT_LIMIT): Promise<{
+export async function unconfirmedAccounts({
+  limit = DIRECTORY_PAGE_SIZE,
+  offset = 0,
+}: { limit?: number; offset?: number } = {}): Promise<{
   total: number
   people: UnconfirmedAccount[]
 }> {
@@ -70,6 +71,7 @@ export async function unconfirmedAccounts(limit = REPORT_LIMIT): Promise<{
   const people = await prisma.volunteer.findMany({
     where: UNCONFIRMED,
     take: limit,
+    skip: offset,
     orderBy: [{ lastActiveAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
     select: {
       id: true,

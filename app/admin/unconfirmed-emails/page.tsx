@@ -1,13 +1,17 @@
 'use client'
 
+import { Suspense } from 'react'
 import Link from 'next/link'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRequireAdmin } from '@/lib/hooks/auth'
+import { useUrlParam } from '@/lib/hooks/url-filters'
+import { DIRECTORY_PAGE_SIZE as PAGE_SIZE } from '@/lib/pagination'
 import { orpc } from '@/lib/orpc'
 import { formatDate } from '@/lib/format-date'
 import { plural } from '@/lib/plural'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-emails'
+import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
@@ -23,17 +27,23 @@ function involvement(person: UnconfirmedAccount): string[] {
   return parts
 }
 
-/** The report from unconfirmedAccounts (lib/unconfirmed-emails.ts); it changes no requirement. */
-export default function AdminUnconfirmedEmailsPage() {
+function UnconfirmedEmailsReport() {
   const { user, loading } = useRequireAdmin()
+  const [pageParam, setPageParam] = useUrlParam('page')
+  const page = Math.max(1, parseInt(pageParam, 10) || 1)
   const { data, isError } = useQuery({
-    ...orpc.admin.unconfirmedEmails.list.queryOptions(),
+    ...orpc.admin.unconfirmedEmails.list.queryOptions({
+      input: { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
+    }),
     enabled: !!user?.isAdmin,
+    placeholderData: keepPreviousData,
   })
   if (loading || !user?.isAdmin) return null
 
   const people = data?.people ?? []
   const involved = people.filter((p) => involvement(p).length > 0).length
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE))
+  const first = (page - 1) * PAGE_SIZE + 1
 
   return (
     <main className="container py-5 pb-15">
@@ -51,9 +61,9 @@ export default function AdminUnconfirmedEmailsPage() {
       {data && (
         <P role="status" className="font-semibold">
           {plural(data.total, 'account')}
-          {people.length < data.total &&
-            ` (the ${people.length} most recently active listed)`}, {involved} of those listed part
-          of open work, a team or a role.
+          {people.length > 0 &&
+            `; showing ${first} to ${first + people.length - 1}, ${involved} of them part of open work, a team or a role`}
+          .
         </P>
       )}
       <ul className="list-none p-0 m-0 grid gap-3">
@@ -87,6 +97,39 @@ export default function AdminUnconfirmedEmailsPage() {
         })}
       </ul>
       {data?.total === 0 && <P className="text-text-light">Everyone has confirmed.</P>}
+      {totalPages > 1 && (
+        <nav aria-label="Pages" className="flex items-center justify-center gap-4 mt-6">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPageParam(page - 1 === 1 ? '' : String(page - 1))}
+          >
+            Previous
+          </Button>
+          <span className="text-sm text-text-light">
+            Page {page} of {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= totalPages}
+            onClick={() => setPageParam(String(page + 1))}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
     </main>
+  )
+}
+
+/** The report from unconfirmedAccounts (lib/unconfirmed-emails.ts); it changes no requirement. */
+export default function AdminUnconfirmedEmailsPage() {
+  // The page number lives in the URL, which needs a Suspense boundary to read.
+  return (
+    <Suspense>
+      <UnconfirmedEmailsReport />
+    </Suspense>
   )
 }

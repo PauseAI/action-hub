@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
+import { DIRECTORY_PAGE_SIZE } from '@/lib/pagination'
 import {
   createAdmin,
   createCoordinator,
@@ -57,7 +59,7 @@ describe('unconfirmed emails', () => {
     await renderApp(<AdminUnconfirmedEmailsPage />, { as: await createAdmin() })
 
     expect(await screen.findByRole('status')).toHaveTextContent(
-      /^\d+ accounts, \d+ of those listed part of open work, a team or a role\.$/,
+      /^\d+ accounts; showing 1 to \d+, \d+ of them part of open work, a team or a role\.$/,
     )
     const busy = await card('Team Leader Unconfirmed')
     expect(within(busy).getByRole('link', { name: 'Team Leader Unconfirmed' })).toHaveAttribute(
@@ -83,7 +85,41 @@ describe('unconfirmed emails', () => {
     await prisma.volunteer.updateMany({ data: { emailConfirmed: true } })
     await renderApp(<AdminUnconfirmedEmailsPage />, { as: await createAdmin() })
     expect(await screen.findByText('Everyone has confirmed.')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('0 accounts, 0 of those listed')
+    expect(screen.getByRole('status')).toHaveTextContent(/^0 accounts\.$/)
+    expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull()
+  })
+
+  it('pages through more accounts than fit on one page, keeping the total', async () => {
+    await prisma.volunteer.updateMany({ data: { emailConfirmed: true } })
+    for (let n = 0; n <= DIRECTORY_PAGE_SIZE; n++) {
+      await createVolunteer({
+        name: `Paged ${String(n).padStart(2, '0')}`,
+        emailConfirmed: false,
+        lastActiveAt: new Date(Date.UTC(2026, 0, 1, 0, 100 - n)),
+      })
+    }
+    await renderApp(<AdminUnconfirmedEmailsPage />, { as: await createAdmin() })
+    const total = DIRECTORY_PAGE_SIZE + 1
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      `${total} accounts; showing 1 to ${DIRECTORY_PAGE_SIZE},`,
+    )
+    expect(screen.getAllByRole('listitem')).toHaveLength(DIRECTORY_PAGE_SIZE)
+    expect(screen.queryByRole('link', { name: 'Paged 50' })).toBeNull()
+    const pages = screen.getByRole('navigation', { name: 'Pages' })
+    expect(within(pages).getByRole('button', { name: 'Previous' })).toBeDisabled()
+
+    await userEvent.click(within(pages).getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('link', { name: 'Paged 50' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `${total} accounts; showing ${total} to ${total},`,
+    )
+    expect(within(pages).getByText('Page 2 of 2')).toBeInTheDocument()
+    expect(within(pages).getByRole('button', { name: 'Next' })).toBeDisabled()
+
+    await userEvent.click(within(pages).getByRole('button', { name: 'Previous' }))
+    expect(await screen.findByRole('link', { name: 'Paged 00' })).toBeInTheDocument()
+    expect(window.location.search).toBe('')
   })
 
   it('says when the report cannot be loaded', async () => {

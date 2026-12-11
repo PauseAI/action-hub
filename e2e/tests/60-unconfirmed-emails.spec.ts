@@ -24,8 +24,10 @@ test.describe('Unconfirmed emails', () => {
       },
     })
     expect(signup.status).toBe(200)
-    const { id } = signup.body as { id: number }
+    const { id, token } = signup.body as { id: number; token: string }
     await approveVolunteer(baseUrl, id)
+    // Signed in since, so most recently active: on the first page however many others there are.
+    expect((await createApiClient(baseUrl, token).auth.me()).status).toBe(200)
 
     await adminPage.goto(`${baseUrl}/admin/unconfirmed-emails`)
     await expect(adminPage.getByRole('heading', { name: 'Unconfirmed emails' })).toBeVisible({

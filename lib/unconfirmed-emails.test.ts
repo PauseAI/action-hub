@@ -152,16 +152,31 @@ describe('unconfirmedAccounts', () => {
     expect(people[6].roles).toEqual(['Onboarding deputy'])
   })
 
-  it('lists the most recently active up to its limit, and counts them all', async () => {
-    for (const day of ['01', '02', '03']) {
-      await createVolunteer({
-        ...unconfirmed,
-        name: `Limit ${day}`,
-        lastActiveAt: new Date(`2099-01-${day}T12:00:00Z`),
-      })
+  it('pages through every account exactly once, most recently active first', async () => {
+    // Three share a last-active time, so only the id keeps their order the same on every page.
+    const tied = new Date('2099-01-01T12:00:00Z')
+    for (const n of [1, 2, 3]) {
+      await createVolunteer({ ...unconfirmed, name: `Tied ${n}`, lastActiveAt: tied })
     }
-    const { total, people } = await unconfirmedAccounts(2)
-    expect(total).toBeGreaterThanOrEqual(3)
-    expect(people.map((p) => p.name)).toEqual(['Limit 03', 'Limit 02'])
+    await createVolunteer({
+      ...unconfirmed,
+      name: 'Latest',
+      lastActiveAt: new Date('2099-02-01T12:00:00Z'),
+    })
+    const { total, people: all } = await unconfirmedAccounts({ limit: 100 })
+    expect(total).toBe(all.length)
+    expect(total).toBeGreaterThan(4)
+    expect(all.slice(0, 4).map((p) => p.name)).toEqual(['Latest', 'Tied 1', 'Tied 2', 'Tied 3'])
+
+    const paged: number[] = []
+    for (let offset = 0; offset < total; offset += 2) {
+      const page = await unconfirmedAccounts({ limit: 2, offset })
+      expect(page.total).toBe(total)
+      expect(page.people.length).toBeLessThanOrEqual(2)
+      paged.push(...page.people.map((p) => p.id))
+    }
+    expect(paged).toEqual(all.map((p) => p.id))
+    expect(new Set(paged).size).toBe(total)
+    expect((await unconfirmedAccounts({ limit: 2, offset: total })).people).toEqual([])
   })
 })
