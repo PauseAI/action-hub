@@ -16,8 +16,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const req = (ip?: string, header = 'x-forwarded-for') =>
-  new Request('http://localhost/', { headers: ip ? { [header]: ip } : {} })
+const req = (ip?: string) =>
+  new Request('http://localhost/', { headers: ip ? { 'x-forwarded-for': ip } : {} })
 
 /** A fresh in-memory limiter's check, so each test starts with an empty store. */
 function load() {
@@ -66,10 +66,23 @@ describe('checkRateLimit', () => {
     expect(blocked).toEqual({ allowed: false, retryAfterMs: 1000 })
     // A different route and a different IP are separate buckets.
     expect(checkRateLimit(req('1.1.1.1'), 'signup', cfg).allowed).toBe(true)
-    expect(checkRateLimit(req('2.2.2.2', 'x-real-ip'), 'login', cfg).allowed).toBe(true)
+    expect(checkRateLimit(req('2.2.2.2'), 'login', cfg).allowed).toBe(true)
     expect(checkRateLimit(req(), 'login', cfg).allowed).toBe(true)
     vi.advanceTimersByTime(1001)
     expect(checkRateLimit(req('1.1.1.1'), 'login', cfg).allowed).toBe(true)
+  })
+
+  it('gives each visitor behind the same Cloudflare edge its own bucket', () => {
+    vi.stubEnv('RAILWAY_SERVICE_ID', 'web')
+    const checkRateLimit = load()
+    const cfg = { limit: 1, windowMs: 1000 }
+    const viaCloudflare = (visitor: string) =>
+      new Request('http://localhost/', {
+        headers: { 'x-real-ip': '172.70.1.2', 'cf-connecting-ip': visitor },
+      })
+    expect(checkRateLimit(viaCloudflare('203.0.113.9'), 'login', cfg).allowed).toBe(true)
+    expect(checkRateLimit(viaCloudflare('198.51.100.7'), 'login', cfg).allowed).toBe(true)
+    expect(checkRateLimit(viaCloudflare('203.0.113.9'), 'login', cfg).allowed).toBe(false)
   })
 
   it('sweeps stale keys after the sweep interval and caps the store size', async () => {

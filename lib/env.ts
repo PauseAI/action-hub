@@ -89,6 +89,10 @@ export const env = {
   get RAILWAY_ENVIRONMENT_NAME(): string | undefined {
     return process.env.RAILWAY_ENVIRONMENT_NAME
   },
+  /** Set by Railway on every service; the Render standby sets RAILWAY_ENVIRONMENT_NAME but never this. */
+  get RAILWAY_SERVICE_ID(): string | undefined {
+    return process.env.RAILWAY_SERVICE_ID || undefined
+  },
 }
 
 export function validateEnv(): void {
