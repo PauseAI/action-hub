@@ -3,6 +3,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { prisma } from '@/lib/prisma'
 import {
   createAdmin,
+  createCoordinator,
+  createProject,
+  createTask,
   createTeam,
   createVolunteer,
   chapterFor,
@@ -29,6 +32,22 @@ describe('unconfirmed emails', () => {
     await prisma.teamMembership.create({
       data: { teamId: team.id, volunteerId: leader.id, role: 'leader' },
     })
+    const coordinator = await createCoordinator(uk, {
+      name: 'Coordinator Unconfirmed',
+      emailConfirmed: false,
+    })
+    const project = await createProject({ title: 'Banner Drop', assigneeId: coordinator.id })
+    const led = await createTask(project.id)
+    await prisma.workItem.update({ where: { id: led.id }, data: { assigneeId: coordinator.id } })
+    const helped = await createTask(project.id)
+    await prisma.workItemInterest.create({
+      data: {
+        volunteerId: coordinator.id,
+        workItemId: helped.id,
+        interestType: 'want_to_help_task',
+        status: 'accepted',
+      },
+    })
     await createVolunteer({
       name: 'Idle Unconfirmed',
       email: 'idle-unconfirmed@example.com',
@@ -49,6 +68,10 @@ describe('unconfirmed emails', () => {
     expect(busy).toHaveTextContent('Joined')
     expect(busy).toHaveTextContent('last active 2 December 2026')
     expect(busy).toHaveTextContent('Leaflets Team (leader)')
+
+    expect(await card('Coordinator Unconfirmed')).toHaveTextContent(
+      'Coordinator · leads 1 open task · helps on 1 open task · Owner of Banner Drop',
+    )
 
     const idle = await card('Idle Unconfirmed')
     expect(idle).toHaveTextContent('idle-unconfirmed@example.com · Holding pool')
