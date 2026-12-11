@@ -50,6 +50,7 @@ const PATHS: Record<Name | 'more' | 'sun' | 'moon' | 'eye' | 'signout' | 'flag',
   clock: ['M12 7v5l3 3', 'M12 3a9 9 0 100 18 9 9 0 000-18z'],
   key: ['M8 15a4 4 0 100-8 4 4 0 000 8z', 'M11 11h10', 'M18 11v3', 'M21 11v2'],
   book: ['M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z', 'M5 17a3 3 0 013-3h11'],
+  unconfirmed: ['M3 6h18v12H3z', 'M3 7l9 6 9-6', 'M19 14v3', 'M19 19v.01'],
   more: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
   sun: [
     'M12 16a4 4 0 100-8 4 4 0 000 8z',

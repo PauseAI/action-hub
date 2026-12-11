@@ -34,6 +34,7 @@ export type NavIcon =
   | 'clock'
   | 'key'
   | 'book'
+  | 'unconfirmed'
 
 export type NavLink = {
   href: string
@@ -275,6 +276,7 @@ function platformSection(user: NavUser, counts: NavCounts): NavSection | null {
         count: admin?.possibleDuplicates ?? 0,
       },
       { href: '/admin/required-actions', label: 'Outstanding actions', icon: 'actions' },
+      { href: '/admin/unconfirmed-emails', label: 'Unconfirmed emails', icon: 'unconfirmed' },
       { href: '/admin/skills', label: 'Skills', icon: 'skills' },
       { href: '/admin/bugs', label: 'Bug reports', icon: 'bug', count: admin?.openBugReports ?? 0 },
       {

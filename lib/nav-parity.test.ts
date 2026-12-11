@@ -193,6 +193,7 @@ describe('every link in the nav opens a page that admits the person given it', (
       '/admin/cron-runs',
       '/admin/api-tokens',
       '/admin/email-preview',
+      '/admin/unconfirmed-emails',
       '/coordinate',
       '/onboarding',
     ]
