@@ -1,4 +1,4 @@
-import type { Prisma } from '@/generated/prisma/client'
+import { Prisma } from '@/generated/prisma/client'
 import { generateAuthToken } from './auth'
 import { ADDRESSABLE } from './calls'
 import { sendOnboardingCallEmail, type OnboardingEmail } from './email'
@@ -17,6 +17,10 @@ export const REACHABLE = {
 
 /** Who may join the team: the same accounts a coordinator's call may reach. */
 export const ELIGIBLE = ADDRESSABLE
+
+/** ELIGIBLE as a condition on `volunteers`, for raw SQL; lib/onboarding-server.test.ts holds the two together. */
+export const ELIGIBLE_SQL = Prisma.sql`deleted_at IS NULL AND suspended_at IS NULL
+  AND duplicate_of_id IS NULL AND approval_status = 'approved' AND email_confirmed`
 
 export const newActionToken = generateAuthToken
 

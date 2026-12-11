@@ -17,3 +17,4 @@ A per-run database prefix and reports directory in `test/pg.ts` and `scripts/tes
 - 2026-11-18: a background `pkill -f` matched its own shell, so an earlier `check-all` kept running beside the next; 19 tests timed out and coverage hit a PARSE_ERROR across eight unrelated files
 - 2026-11-22: profile pictures ran one test file during `check-all` and lost the whole check-all run to missing tables
 - 2026-12-10: the Luma cover ran single test files during `check-all`; the check-all run lost ~30 unrelated tests to missing tables and had to be rerun (6 min)
+- 2026-12-10: onboarding-team-ux ran single test files beside its own `check-all` and lost the run to 40+ unrelated failures and a PARSE_ERROR; a `pkill -f vitest` also killed its own shell

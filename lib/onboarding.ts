@@ -48,8 +48,13 @@ export const COVER_TYPES = 'image/jpeg,image/png'
 /** Longest `data:` URL a cover of MAX_COVER_BYTES encodes to, its prefix included. */
 export const MAX_COVER_DATA_URL_LENGTH = Math.ceil(MAX_COVER_BYTES / 3) * 4 + 100
 
+/** The lead and global admins run the team and its calls; everyone else, their own calls. */
 export const canManageTeam = (role: OnboardingRole | null, globalAdmin: boolean) =>
-  globalAdmin || role === 'LEAD' || role === 'DEPUTY'
+  globalAdmin || role === 'LEAD'
+
+/** A people search needs this many characters, so the list can't be walked a letter at a time. */
+export const SEARCH_MIN = 3
+export const SEARCH_MAX = 100
 
 /** "HH:MM", 00:00 to 23:59. */
 export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
