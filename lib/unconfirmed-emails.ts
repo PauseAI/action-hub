@@ -58,7 +58,7 @@ const UNCONFIRMED = {
 
 /**
  * Approved, live accounts whose email is not confirmed, and what they are part of: who a
- * confirmed-email requirement would stop. Most recently active first, then by id, so pages never overlap; one page at a time.
+ * confirmed-email requirement would stop. Most recently active first, then by id, so pages of an unchanged list never overlap; one page at a time.
  */
 export async function unconfirmedAccounts({
   limit = DIRECTORY_PAGE_SIZE,

@@ -15,4 +15,24 @@ describe('admin.unconfirmedEmails.list', () => {
     const report = await clientAs(await createAdmin()).admin.unconfirmedEmails.list()
     expect(report.people.map((p) => p.id)).toContain(unconfirmed.id)
   })
+
+  it('returns the slice asked for, and refuses a page size or offset out of bounds', async () => {
+    const client = clientAs(await createAdmin())
+    for (let n = 0; n < 3; n++) await createVolunteer({ emailConfirmed: false })
+    const all = await client.admin.unconfirmedEmails.list({ limit: 100, offset: 0 })
+    const slice = await client.admin.unconfirmedEmails.list({ limit: 2, offset: 1 })
+    expect(slice.total).toBe(all.total)
+    expect(slice.people.map((p) => p.id)).toEqual(all.people.slice(1, 3).map((p) => p.id))
+    for (const input of [
+      { limit: 0 },
+      { limit: 101 },
+      { offset: -1 },
+      { offset: 1_000_001 },
+      { limit: 1.5 },
+    ]) {
+      await expect(client.admin.unconfirmedEmails.list(input)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+    }
+  })
 })

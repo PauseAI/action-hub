@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import Link from 'next/link'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRequireAdmin } from '@/lib/hooks/auth'
@@ -31,18 +31,26 @@ function UnconfirmedEmailsReport() {
   const { user, loading } = useRequireAdmin()
   const [pageParam, setPageParam] = useUrlParam('page')
   const page = Math.max(1, parseInt(pageParam, 10) || 1)
-  const { data, isError } = useQuery({
+  const { data, isError, isPlaceholderData } = useQuery({
     ...orpc.admin.unconfirmedEmails.list.queryOptions({
       input: { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
     }),
     enabled: !!user?.isAdmin,
     placeholderData: keepPreviousData,
   })
+  const lastPage = data && Math.max(1, Math.ceil(data.total / PAGE_SIZE))
+  // A bookmarked page, or one emptied as people confirm, goes to the last page there is.
+  useEffect(() => {
+    if (lastPage && !isPlaceholderData && page > lastPage) {
+      setPageParam(lastPage === 1 ? '' : String(lastPage))
+    }
+  }, [lastPage, isPlaceholderData, page, setPageParam])
   if (loading || !user?.isAdmin) return null
 
   const people = data?.people ?? []
   const involved = people.filter((p) => involvement(p).length > 0).length
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE))
+  // Without a total (the page failed to load), still offer the way back.
+  const totalPages = lastPage ?? page
   const first = (page - 1) * PAGE_SIZE + 1
 
   return (
@@ -61,7 +69,9 @@ function UnconfirmedEmailsReport() {
       {data && (
         <P role="status" className="font-semibold">
           {plural(data.total, 'account')}
+          {/* While the next page loads, the rows on screen are still the last page's. */}
           {people.length > 0 &&
+            !isPlaceholderData &&
             `; showing ${first} to ${first + people.length - 1}, ${involved} of them part of open work, a team or a role`}
           .
         </P>
@@ -102,7 +112,7 @@ function UnconfirmedEmailsReport() {
           <Button
             variant="outline"
             size="sm"
-            disabled={page <= 1}
+            disabled={page <= 1 || isPlaceholderData}
             onClick={() => setPageParam(page - 1 === 1 ? '' : String(page - 1))}
           >
             Previous
@@ -113,7 +123,7 @@ function UnconfirmedEmailsReport() {
           <Button
             variant="outline"
             size="sm"
-            disabled={page >= totalPages}
+            disabled={page >= totalPages || isPlaceholderData}
             onClick={() => setPageParam(String(page + 1))}
           >
             Next

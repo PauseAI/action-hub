@@ -122,6 +122,30 @@ describe('unconfirmed emails', () => {
     expect(window.location.search).toBe('')
   })
 
+  it('takes a page past the end to the last page there is', async () => {
+    await createVolunteer({ name: 'Out Of Range Unconfirmed', emailConfirmed: false })
+    await renderApp(<AdminUnconfirmedEmailsPage />, {
+      as: await createAdmin(),
+      url: '/admin/unconfirmed-emails?page=9',
+    })
+    await waitFor(() => expect(window.location.search).not.toContain('page=9'))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/showing \d+ to \d+/))
+  })
+
+  it('keeps the way back when a later page fails to load', async () => {
+    const admin = await createAdmin()
+    failNextFetch('admin/unconfirmedEmails/list')
+    await renderApp(<AdminUnconfirmedEmailsPage />, {
+      as: admin,
+      url: '/admin/unconfirmed-emails?page=2',
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    const pages = screen.getByRole('navigation', { name: 'Pages' })
+    expect(within(pages).getByText('Page 2 of 2')).toBeInTheDocument()
+    await userEvent.click(within(pages).getByRole('button', { name: 'Previous' }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/showing 1 to/))
+  })
+
   it('says when the report cannot be loaded', async () => {
     const admin = await createAdmin()
     failNextFetch('admin/unconfirmedEmails/list')

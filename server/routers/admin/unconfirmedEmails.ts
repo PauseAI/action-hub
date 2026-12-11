@@ -10,7 +10,7 @@ export const adminUnconfirmedEmailsRouter = {
       z
         .object({
           limit: z.number().int().min(1).max(100).optional().default(DIRECTORY_PAGE_SIZE),
-          offset: z.number().int().min(0).optional().default(0),
+          offset: z.number().int().min(0).max(1_000_000).optional().default(0),
         })
         .optional()
         .default({ limit: DIRECTORY_PAGE_SIZE, offset: 0 }),
