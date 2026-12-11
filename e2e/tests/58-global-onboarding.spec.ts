@@ -2,21 +2,30 @@ import { test, expect } from '../fixtures'
 import { createApprovedVolunteerNamed, readAdminToken, signedInPage } from '../fixtures'
 import { createApiClient } from '../client'
 import { fake } from '../fake'
+import { selectFilterDropdown } from '../actions/ui'
 
-// The lead, named by a global admin, adds a member and a call; the member takes it and says
+// A global admin names the lead, who adds a member and a call; the member takes it and says
 // they're on. Every other path is a router or page test.
 test.describe('Global Onboarding', () => {
   test('The lead adds a call and a member, who hosts it', async ({ browser, baseUrl, snap }) => {
-    const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
     const lead = await createApprovedVolunteerNamed(baseUrl, fake.personName())
     const member = await createApprovedVolunteerNamed(baseUrl, fake.personName())
-    expect((await adminApi.onboarding.setLead({ body: { email: lead.email } })).status).toBe(200)
     const callName = fake.projectTitle()
+
+    const admin = await signedInPage(browser, readAdminToken(baseUrl))
+    await admin.goto(`${baseUrl}/onboarding`)
+    const leadForm = admin.getByRole('form', { name: 'Team lead' })
+    await expect(leadForm.getByText('Only global admins can change this')).toBeVisible()
+    await selectFilterDropdown(admin, 'Team lead', lead.name, leadForm)
+    await leadForm.getByRole('button', { name: 'Make lead' }).click()
+    await expect(admin.getByText(`${lead.name} leads Global Onboarding`)).toBeVisible()
 
     const leading = await signedInPage(browser, lead.token)
     await leading.goto(`${baseUrl}/onboarding`)
     await expect(leading.getByRole('heading', { name: 'Global Onboarding' })).toBeVisible()
-    await leading.getByLabel('Add someone by their Action Hub email').fill(member.email)
+    await expect(leading.getByRole('form', { name: 'Team lead' })).toHaveCount(0)
+    await selectFilterDropdown(leading, 'Person to add to the team', member.name)
+    await snap(leading, 'adding to the team')
     await leading.getByRole('button', { name: 'Add to team' }).click()
     await expect(leading.getByText(`${member.name} is on the team`)).toBeVisible()
 
@@ -33,6 +42,7 @@ test.describe('Global Onboarding', () => {
     const theirs = hosting.getByRole('region', { name: new RegExp(callName) })
     await expect(theirs.getByText('Needs a host')).toBeVisible()
     await expect(hosting.getByRole('form', { name: 'Add a call' })).toHaveCount(0)
+    await expect(hosting.getByRole('form', { name: 'Add to the team' })).toHaveCount(0)
     await theirs.getByRole('button', { name: "I'll host" }).click()
     await expect(theirs.getByText('Not confirmed yet')).toBeVisible()
     await theirs.getByRole('button', { name: "I'm on" }).click()
@@ -51,9 +61,11 @@ test.describe('Global Onboarding', () => {
     const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
     const lead = await createApprovedVolunteerNamed(baseUrl, fake.personName())
     const member = await createApprovedVolunteerNamed(baseUrl, fake.personName())
-    expect((await adminApi.onboarding.setLead({ body: { email: lead.email } })).status).toBe(200)
+    expect((await adminApi.onboarding.setLead({ body: { volunteerId: lead.id } })).status).toBe(200)
     const leadApi = createApiClient(baseUrl, lead.token)
-    expect((await leadApi.onboarding.addMember({ body: { email: member.email } })).status).toBe(200)
+    expect((await leadApi.onboarding.addMember({ body: { volunteerId: member.id } })).status).toBe(
+      200,
+    )
     const callName = fake.projectTitle()
     const now = new Date()
     const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 10))
@@ -105,7 +117,7 @@ test.describe('Global Onboarding', () => {
   test('The lead sees the cover every Luma event gets', async ({ browser, baseUrl, snap }) => {
     const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
     const lead = await createApprovedVolunteerNamed(baseUrl, fake.personName())
-    expect((await adminApi.onboarding.setLead({ body: { email: lead.email } })).status).toBe(200)
+    expect((await adminApi.onboarding.setLead({ body: { volunteerId: lead.id } })).status).toBe(200)
     const page = await signedInPage(browser, lead.token)
     await page.goto(`${baseUrl}/onboarding`)
     const settings = page.getByRole('form', { name: 'Every call' })

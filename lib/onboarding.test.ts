@@ -108,9 +108,9 @@ describe('wording', () => {
     )
   })
 
-  it('lets the lead, a deputy and a global admin manage the team', () => {
+  it('lets only the lead and global admins manage the team', () => {
     expect(canManageTeam('LEAD', false)).toBe(true)
-    expect(canManageTeam('DEPUTY', false)).toBe(true)
+    expect(canManageTeam('DEPUTY', false)).toBe(false)
     expect(canManageTeam('MEMBER', false)).toBe(false)
     expect(canManageTeam(null, true)).toBe(true)
   })

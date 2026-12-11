@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { ONBOARDING_SUBJECTS } from '@/lib/onboarding-emails'
 import {
   createAdmin,
+  createChapter,
   createOnboardingCall,
   createOnboardingMember,
   createVolunteer,
@@ -281,16 +282,62 @@ describe('times and cancelling', () => {
   })
 })
 
+describe('a deputy', () => {
+  it('manages nothing: the team and the calls are the lead’s and global admins’', async () => {
+    const { deputy, member } = await team()
+    const hosted = await createOnboardingCall({ hostId: member.id })
+    const slot = await prisma.onboardingSlot.create({
+      data: { name: 'Call A', firstDay: inDays(1), everyWeeks: 2, time: '14:00' },
+    })
+    const as = clientAs(deputy).onboarding
+    expect(await as.overview()).toMatchObject({ role: 'DEPUTY', manages: false })
+    const outsider = await createVolunteer()
+    const refused = [
+      () => as.people({ search: 'abc' }),
+      () => as.addMember({ volunteerId: outsider.id }),
+      () => as.removeMember({ volunteerId: member.id }),
+      () => as.add({ name: 'Extra', startsAt: inDays(3) }),
+      () => as.assign({ callId: hosted.id, hostId: deputy.id }),
+      () => as.saveSlot({ name: 'Call C', firstDay: inDays(2), everyWeeks: 1, time: '10:00' }),
+      () => as.removeSlot({ slotId: slot.id }),
+      () => as.saveSettings({ meetLink: null, lumaTitle: null, lumaDescription: null }),
+      () => as.cancel({ callId: hosted.id }),
+      () => as.requestCover({ callId: hosted.id }),
+      () => as.setTime({ callId: hosted.id, startsAt: inDays(5) }),
+      () => as.setLumaEmail({ volunteerId: member.id, lumaEmail: null }),
+      () => as.setRole({ volunteerId: member.id, role: 'DEPUTY' }),
+      () => as.setLead({ volunteerId: deputy.id }),
+      () => as.setLumaCover({ coverDataUrl: null }),
+    ]
+    for (const attempt of refused) await expect(attempt()).rejects.toMatchObject(forbidden)
+    expect(await call(hosted.id)).toMatchObject({ hostId: member.id, cancelledAt: null })
+  })
+
+  it('still runs their own calls, Luma email and feed', async () => {
+    const { deputy } = await team()
+    const own = await createOnboardingCall({ hostId: deputy.id })
+    const open = await createOnboardingCall({ startsAt: inDays(3) })
+    const as = clientAs(deputy).onboarding
+    await as.confirm({ callId: own.id })
+    await as.setTime({ callId: own.id, startsAt: inDays(6) })
+    await as.requestCover({ callId: own.id })
+    await as.take({ callId: open.id })
+    await as.setLumaEmail({ volunteerId: deputy.id, lumaEmail: null })
+    await as.startCalendarFeed()
+    expect(await call(open.id)).toMatchObject({ hostId: deputy.id })
+  })
+})
+
 describe('the lead’s tools', () => {
   it('adds a one-off call, and refuses one in the past', async () => {
-    const { deputy, member } = await team()
+    const { lead, member } = await team()
     const startsAt = inDays(12)
-    await clientAs(deputy).onboarding.add({ name: 'Extra call', startsAt })
+    await clientAs(lead).onboarding.add({ name: 'Extra call', startsAt })
     expect(await prisma.onboardingCall.findFirst({ where: { name: 'Extra call' } })).toMatchObject({
       startsAt,
     })
     await expect(
-      clientAs(deputy).onboarding.add({ name: 'Old', startsAt: inDays(-1) }),
+      clientAs(lead).onboarding.add({ name: 'Old', startsAt: inDays(-1) }),
     ).rejects.toMatchObject(badRequest)
     await expect(clientAs(member).onboarding.add({ name: 'Mine', startsAt })).rejects.toMatchObject(
       forbidden,
@@ -501,27 +548,27 @@ describe('the Luma cover', () => {
   }
 
   it('uploads a JPEG or PNG to Luma, re-encoded, and marks every coming event to take it', async () => {
-    const { deputy } = await team()
+    const { lead } = await team()
     const coming = await createOnboardingCall()
     const past = await createOnboardingCall({ startsAt: new Date(Date.now() - DAY) })
     const cancelled = await createOnboardingCall({ cancelledAt: new Date() })
     await prisma.onboardingCall.updateMany({ data: { lumaStale: false } })
 
     expect(
-      await clientAs(deputy).onboarding.setLumaCover({ coverDataUrl: await image('jpeg') }),
+      await clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('jpeg') }),
     ).toEqual({ message: 'Cover saved; Luma is updated within the hour' })
     const [[url, uploaded]] = [...luma.images]
     expect(uploaded.contentType).toBe('image/jpeg')
     const meta = await sharp(uploaded.bytes).metadata()
     expect(meta).toMatchObject({ format: 'jpeg', width: 1200, height: 1200 })
     expect(meta.exif).toBeUndefined()
-    expect((await clientAs(deputy).onboarding.overview()).settings.lumaCoverUrl).toBe(url)
+    expect((await clientAs(lead).onboarding.overview()).settings.lumaCoverUrl).toBe(url)
     expect(await call(coming.id)).toMatchObject({ lumaStale: true })
     expect(await call(past.id)).toMatchObject({ lumaStale: false })
     expect(await call(cancelled.id)).toMatchObject({ lumaStale: false })
 
     // A large one is shrunk to fit Luma, keeping its shape.
-    await clientAs(deputy).onboarding.setLumaCover({ coverDataUrl: await image('png', 4800, 2400) })
+    await clientAs(lead).onboarding.setLumaCover({ coverDataUrl: await image('png', 4800, 2400) })
     const [, [pngUrl, png]] = [...luma.images]
     expect(png.contentType).toBe('image/png')
     expect(await sharp(png.bytes).metadata()).toMatchObject({ width: 2400, height: 1200 })
@@ -632,46 +679,85 @@ describe('the Luma cover', () => {
 })
 
 describe('the team', () => {
-  it('adds someone by their address, only an approved account', async () => {
-    const { deputy } = await team()
-    const joining = await createVolunteer({ name: 'Lee New' })
-    await clientAs(deputy).onboarding.addMember({ email: joining.email!.toUpperCase() })
+  it('adds anyone with an approved account, from any chapter, hidden profiles too', async () => {
+    const { lead } = await team()
+    const joining = await createVolunteer({
+      name: 'Lee New',
+      nationalChapterId: (await createChapter()).id,
+      consentMakeProfileVisibleInDirectory: false,
+    })
+    expect(await clientAs(lead).onboarding.addMember({ volunteerId: joining.id })).toEqual({
+      message: 'Lee New is on the team',
+    })
     expect(
       await prisma.onboardingMember.findUnique({ where: { volunteerId: joining.id } }),
     ).toMatchObject({ role: 'MEMBER' })
-    await clientAs(deputy).onboarding.addMember({ email: joining.email! })
+    await clientAs(lead).onboarding.addMember({ volunteerId: joining.id })
     const pending = await createVolunteer({ approvalStatus: 'pending' })
     await expect(
-      clientAs(deputy).onboarding.addMember({ email: pending.email! }),
+      clientAs(lead).onboarding.addMember({ volunteerId: pending.id }),
     ).rejects.toMatchObject(notFound)
   })
 
+  it('finds people by name across chapters, giving the lead only name and place', async () => {
+    const { lead } = await team()
+    const chapter = await createChapter()
+    const hidden = await createVolunteer({
+      name: 'Zoë Faraway',
+      country: 'Germany',
+      nationalChapterId: chapter.id,
+      consentMakeProfileVisibleInDirectory: false,
+    })
+    await createVolunteer({ name: 'Zoe Pending', approvalStatus: 'pending' })
+    await createVolunteer({ name: 'Zoe Suspended', suspendedAt: new Date() })
+    expect(await clientAs(lead).onboarding.people({ search: 'zoe' })).toEqual([
+      { id: hidden.id, name: 'Zoë Faraway', country: 'Germany', chapter: chapter.name },
+    ])
+    for (let i = 0; i < 21; i++) await createVolunteer({ name: `Many Person ${i}` })
+    expect(await clientAs(lead).onboarding.people({ search: 'Many Person' })).toHaveLength(20)
+    expect(await clientAs(lead).onboarding.people({ search: '%%%' })).toEqual([])
+    const onTeam = await createOnboardingMember('MEMBER', { name: 'Quill Onteam' })
+    const ids = async (notOnTeam: boolean) =>
+      (await clientAs(lead).onboarding.people({ search: 'Quill Onteam', notOnTeam })).map(
+        (p) => p.id,
+      )
+    expect(await ids(false)).toEqual([onTeam.id])
+    expect(await ids(true)).toEqual([])
+    for (const search of ['zo', ' zo ', 'z'.repeat(101)]) {
+      await expect(clientAs(lead).onboarding.people({ search })).rejects.toMatchObject(badRequest)
+    }
+    expect(rateLimit.configFor(`onboarding-people:${lead.id}`)).toEqual({
+      limit: 20,
+      windowMs: 60 * 1000,
+    })
+    rateLimit.denyNext(1000)
+    await expect(clientAs(lead).onboarding.people({ search: 'zoe' })).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+    })
+  })
+
   it('removes a member and frees the calls they were hosting, leaving cancelled ones be', async () => {
-    const { deputy, member } = await team()
+    const { lead, member } = await team()
     const c = await createOnboardingCall({ hostId: member.id, confirmedAt: new Date() })
     const cancelled = await createOnboardingCall({ hostId: member.id, cancelledAt: new Date() })
     await prisma.onboardingCall.update({
       where: { id: cancelled.id },
       data: { lumaStale: false },
     })
-    await clientAs(deputy).onboarding.removeMember({ volunteerId: member.id })
+    await clientAs(lead).onboarding.removeMember({ volunteerId: member.id })
     expect(await call(c.id)).toMatchObject({ hostId: null, confirmedAt: null })
     expect(await call(cancelled.id)).toMatchObject({ hostId: member.id, lumaStale: false })
     await expect(
-      clientAs(deputy).onboarding.removeMember({ volunteerId: member.id }),
+      clientAs(lead).onboarding.removeMember({ volunteerId: member.id }),
     ).rejects.toMatchObject(notFound)
   })
 
-  it('keeps deputies and the lead from being removed by anyone below them', async () => {
+  it('lets only a global admin remove the lead', async () => {
     const { lead, deputy } = await team()
-    const second = await createOnboardingMember('DEPUTY')
-    await expect(
-      clientAs(deputy).onboarding.removeMember({ volunteerId: second.id }),
-    ).rejects.toMatchObject(forbidden)
     await expect(
       clientAs(lead).onboarding.removeMember({ volunteerId: lead.id }),
     ).rejects.toMatchObject(forbidden)
-    await clientAs(lead).onboarding.removeMember({ volunteerId: second.id })
+    await clientAs(lead).onboarding.removeMember({ volunteerId: deputy.id })
     await clientAs(await createAdmin()).onboarding.removeMember({ volunteerId: lead.id })
   })
 
@@ -915,7 +1001,7 @@ describe('the team', () => {
   it('lets a global admin name the lead, who replaces the last', async () => {
     const { lead, member } = await team()
     const admin = clientAs(await createAdmin())
-    await admin.onboarding.setLead({ email: member.email! })
+    await admin.onboarding.setLead({ volunteerId: member.id })
     const roles = await prisma.onboardingMember.findMany({
       where: { volunteerId: { in: [lead.id, member.id] } },
     })
@@ -924,16 +1010,19 @@ describe('the team', () => {
       [member.id]: 'LEAD',
     })
     const outsider = await createVolunteer()
-    await admin.onboarding.setLead({ email: outsider.email! })
+    await admin.onboarding.setLead({ volunteerId: outsider.id })
     expect(
       await prisma.onboardingMember.findUnique({ where: { volunteerId: outsider.id } }),
     ).toMatchObject({ role: 'LEAD' })
-    await expect(admin.onboarding.setLead({ email: 'nobody@example.com' })).rejects.toMatchObject(
+    const pending = await createVolunteer({ approvalStatus: 'pending' })
+    await expect(admin.onboarding.setLead({ volunteerId: pending.id })).rejects.toMatchObject(
       notFound,
     )
-    await expect(
-      clientAs(member).onboarding.setLead({ email: member.email! }),
-    ).rejects.toMatchObject(forbidden)
+    for (const viewer of [lead, member]) {
+      await expect(
+        clientAs(viewer).onboarding.setLead({ volunteerId: viewer.id }),
+      ).rejects.toMatchObject(forbidden)
+    }
   })
 })
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { Prisma } from '@/generated/prisma/client'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '@/lib/prisma'
 import { lumaClient, lumaIsLive } from '@/lib/luma'
@@ -7,6 +8,8 @@ import { logger } from '@/lib/logger'
 import { checkRateLimit } from '@/lib/rate-limit'
 import {
   MAX_COVER_DATA_URL_LENGTH,
+  SEARCH_MAX,
+  SEARCH_MIN,
   TIME_PATTERN,
   atTime,
   canManageTeam,
@@ -27,6 +30,7 @@ import {
 } from '@/lib/onboarding-emails'
 import {
   ELIGIBLE,
+  ELIGIBLE_SQL,
   calendarFeedUrls,
   emailMember,
   freshHost,
@@ -39,8 +43,12 @@ import { OnboardingRole } from '@/generated/prisma/enums'
 import { adminProcedure, authedProcedure, publicProcedure } from '../procedures'
 
 const callId = z.object({ callId: z.number().int() })
+const volunteerId = z.object({ volunteerId: z.number().int() })
 const name = z.string().trim().min(1).max(100)
 const future = z.date()
+
+/** How many people one search of `people` returns. */
+const PEOPLE_LIMIT = 20
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long the link confirming a Luma email works. */
@@ -64,7 +72,7 @@ const memberProcedure = authedProcedure.use(async ({ context, next }) => {
   })
 })
 
-/** The lead, a deputy, or a global admin. */
+/** The lead, or a global admin. */
 const managerProcedure = memberProcedure.use(({ context, next }) => {
   if (!context.manages) throw new ORPCError('FORBIDDEN')
   return next()
@@ -80,6 +88,19 @@ async function upcomingCall(id: number, now = new Date()) {
 
 async function isMember(volunteerId: number) {
   return Boolean(await prisma.onboardingMember.findUnique({ where: { volunteerId } }))
+}
+
+const notEligible = () =>
+  new ORPCError('NOT_FOUND', { message: 'No approved Action Hub account found for them' })
+
+/** Someone who may join the team: an approved, confirmed, live account. */
+async function eligible(id: number) {
+  const volunteer = await prisma.volunteer.findFirst({
+    where: { ...ELIGIBLE, id },
+    select: { id: true, name: true },
+  })
+  if (!volunteer) throw notEligible()
+  return volunteer
 }
 
 const notHost = () => new ORPCError('FORBIDDEN', { message: 'Only its host can do that' })
@@ -129,12 +150,6 @@ const noPendingLumaEmail = () => ({
   lumaEmailToken: null,
   lumaEmailRequestedAt: new Date(),
 })
-
-/** The lead, or a global admin, gives anyone's Luma email and sees it; a deputy only their own. */
-const setsLumaEmails = (context: {
-  role: OnboardingRole | null
-  access: { globalAdmin: boolean }
-}) => context.role === 'LEAD' || context.access.globalAdmin
 
 const linkGone = () =>
   new ORPCError('NOT_FOUND', {
@@ -207,7 +222,7 @@ export const onboardingRouter = {
       })),
       // A member's Luma address is theirs to see, and the lead's, who gives it for them.
       members: members.map((m) => {
-        const shown = setsLumaEmails(context) || m.volunteer.id === context.volunteer.id
+        const shown = context.manages || m.volunteer.id === context.volunteer.id
         return {
           ...m.volunteer,
           role: m.role,
@@ -376,7 +391,7 @@ export const onboardingRouter = {
       return { message: 'Time changed' }
     }),
 
-  /** The lead's, or a deputy's; a host may cancel a call nobody has registered for. */
+  /** The lead's; a host may cancel a call nobody has registered for. */
   cancel: memberProcedure.input(callId).handler(async ({ input, context }) => {
     const call = await upcomingCall(input.callId)
     const own = call.hostId === context.volunteer.id && hostMayCancel(call, new Date())
@@ -622,17 +637,54 @@ export const onboardingRouter = {
       }
     }),
 
-  /** Adds someone by their Action Hub address, which keeps the directory out of it. */
-  addMember: managerProcedure.input(z.object({ email: z.email() })).handler(async ({ input }) => {
-    const volunteer = await prisma.volunteer.findFirst({
-      where: { ...ELIGIBLE, email: { equals: input.email.trim(), mode: 'insensitive' } },
-      select: { id: true, name: true },
-    })
-    if (!volunteer) {
-      throw new ORPCError('NOT_FOUND', {
-        message: 'No approved Action Hub account has that address',
+  /**
+   * Whoever may join the team, by name, across every chapter and hidden profiles included, so
+   * the lead can find anyone; only what picking someone needs.
+   */
+  people: managerProcedure
+    .input(
+      z.object({
+        search: z.string().trim().min(SEARCH_MIN).max(SEARCH_MAX),
+        /** Leaves out whoever is on the team already. */
+        notOnTeam: z.boolean().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const { allowed } = checkRateLimit(
+        context.request,
+        `onboarding-people:${context.volunteer.id}`,
+        { limit: 20, windowMs: 60 * 1000 },
+      )
+      if (!allowed) {
+        throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many searches; try later' })
+      }
+      const like = `%${input.search.replace(/[\\%_]/g, '\\$&')}%`
+      const matching = await prisma.$queryRaw<{ id: number }[]>`
+        SELECT id FROM volunteers
+        WHERE ${ELIGIBLE_SQL} AND public.unaccent(name) ILIKE public.unaccent(${like})
+          ${
+            input.notOnTeam
+              ? Prisma.sql`AND id NOT IN (SELECT volunteer_id FROM onboarding_members)`
+              : Prisma.empty
+          }
+        ORDER BY name, id
+        LIMIT ${PEOPLE_LIMIT}
+      `
+      const found = await prisma.volunteer.findMany({
+        where: { id: { in: matching.map((r) => r.id) } },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true, country: true, chapter: { select: { name: true } } },
       })
-    }
+      return found.map((v) => ({
+        id: v.id,
+        name: v.name,
+        country: v.country,
+        chapter: v.chapter?.name ?? null,
+      }))
+    }),
+
+  addMember: managerProcedure.input(volunteerId).handler(async ({ input }) => {
+    const volunteer = await eligible(input.volunteerId)
     await prisma.onboardingMember.upsert({
       where: { volunteerId: volunteer.id },
       create: { volunteerId: volunteer.id },
@@ -642,40 +694,34 @@ export const onboardingRouter = {
   }),
 
   /** Takes someone off the team and off the calls they were hosting, which then need a host. */
-  removeMember: managerProcedure
-    .input(z.object({ volunteerId: z.number().int() }))
-    .handler(async ({ input, context }) => {
-      const member = await prisma.onboardingMember.findUnique({
-        where: { volunteerId: input.volunteerId },
+  removeMember: managerProcedure.input(volunteerId).handler(async ({ input, context }) => {
+    const member = await prisma.onboardingMember.findUnique({
+      where: { volunteerId: input.volunteerId },
+    })
+    if (!member) throw new ORPCError('NOT_FOUND')
+    if (member.role === 'LEAD' && !context.access.globalAdmin) {
+      throw new ORPCError('FORBIDDEN', { message: 'Only a global admin can remove the lead' })
+    }
+    const freed = await prisma.$transaction(async (tx) => {
+      await tx.onboardingMember.delete({ where: { volunteerId: member.volunteerId } })
+      const hosted = await tx.onboardingCall.findMany({
+        where: { hostId: member.volunteerId, cancelledAt: null, startsAt: { gt: new Date() } },
+        select: { id: true },
       })
-      if (!member) throw new ORPCError('NOT_FOUND')
-      const outranks =
-        context.access.globalAdmin ||
-        (context.role === 'LEAD' && member.role !== 'LEAD') ||
-        member.role === 'MEMBER'
-      if (!outranks) {
-        throw new ORPCError('FORBIDDEN', { message: 'Only the lead can remove a deputy' })
+      const calls = []
+      for (const call of hosted) {
+        calls.push(
+          await tx.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) }),
+        )
       }
-      const freed = await prisma.$transaction(async (tx) => {
-        await tx.onboardingMember.delete({ where: { volunteerId: member.volunteerId } })
-        const hosted = await tx.onboardingCall.findMany({
-          where: { hostId: member.volunteerId, cancelledAt: null, startsAt: { gt: new Date() } },
-          select: { id: true },
-        })
-        const calls = []
-        for (const call of hosted) {
-          calls.push(
-            await tx.onboardingCall.update({ where: { id: call.id }, data: freshHost(null) }),
-          )
-        }
-        return calls
-      })
-      // Their calls come off their calendar, as for anyone the lead takes off a call.
-      const them = await prisma.volunteer.findUniqueOrThrow({ where: { id: member.volunteerId } })
-      const link = await meetLink()
-      for (const call of freed) await emailMember(them, movedOffEmail(them, call, null, link))
-      return { message: 'Removed from the team' }
-    }),
+      return calls
+    })
+    // Their calls come off their calendar, as for anyone the lead takes off a call.
+    const them = await prisma.volunteer.findUniqueOrThrow({ where: { id: member.volunteerId } })
+    const link = await meetLink()
+    for (const call of freed) await emailMember(them, movedOffEmail(them, call, null, link))
+    return { message: 'Removed from the team' }
+  }),
 
   /**
    * The address of a member's own Luma account; a member sets theirs, the lead anyone's. Luma makes
@@ -686,7 +732,7 @@ export const onboardingRouter = {
   setLumaEmail: memberProcedure
     .input(z.object({ volunteerId: z.number().int(), lumaEmail: z.email().max(200).nullable() }))
     .handler(async ({ input, context }) => {
-      if (input.volunteerId !== context.volunteer.id && !setsLumaEmails(context)) {
+      if (input.volunteerId !== context.volunteer.id && !context.manages) {
         throw new ORPCError('FORBIDDEN', {
           message: "Only the lead sets someone else's Luma email",
         })
@@ -786,7 +832,7 @@ export const onboardingRouter = {
       return { message: `Confirmed: ${member.pendingLumaEmail} is added to their Luma events` }
     }),
 
-  /** The lead names deputies, who can then manage the team too. */
+  /** The lead names deputies. */
   setRole: memberProcedure
     .input(
       z.object({
@@ -807,16 +853,8 @@ export const onboardingRouter = {
     }),
 
   /** A global admin names the lead, who joins the team if not on it; the old lead stays on. */
-  setLead: adminProcedure.input(z.object({ email: z.email() })).handler(async ({ input }) => {
-    const volunteer = await prisma.volunteer.findFirst({
-      where: { ...ELIGIBLE, email: { equals: input.email.trim(), mode: 'insensitive' } },
-      select: { id: true, name: true },
-    })
-    if (!volunteer) {
-      throw new ORPCError('NOT_FOUND', {
-        message: 'No approved Action Hub account has that address',
-      })
-    }
+  setLead: adminProcedure.input(volunteerId).handler(async ({ input }) => {
+    const volunteer = await eligible(input.volunteerId)
     await prisma.$transaction([
       prisma.onboardingMember.updateMany({
         where: { role: OnboardingRole.LEAD },
