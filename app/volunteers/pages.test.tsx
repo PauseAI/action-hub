@@ -115,7 +115,7 @@ describe('volunteer directory', () => {
     expect(screen.queryByRole('link', { name: 'Only Nearby' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
 
-    // Picking a group from the filter replaces the members-only view rather than narrowing it.
+    // Picking a group from the filter leaves the members-only view.
     await userEvent.click(screen.getByRole('button', { name: 'Local group filter' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Members Only Group' }))
     await screen.findByRole('link', { name: 'Only Nearby' })
@@ -123,11 +123,11 @@ describe('volunteer directory', () => {
     expect(screen.queryByText('Members of Members Only Group')).toBeNull()
   })
 
-  it("says it lists one group's members even when that group can't be named", async () => {
+  it("says when the group asked for can't be shown", async () => {
     const elsewhere = await createLocalGroup({ nationalChapterId: (await createChapter()).id })
     const me = await createMember(await chapterFor('UK'))
     await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${elsewhere.id}` })
-    expect(await screen.findByText('Members of one local group')).toBeInTheDocument()
+    expect(await screen.findByText("That local group can't be shown.")).toBeInTheDocument()
   })
 
   it('keeps a duplicate account listed, marked for a global admin', async () => {

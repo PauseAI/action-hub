@@ -89,11 +89,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
   })
   const localGroups: LocalGroupOption[] = localGroupsData?.groups ?? []
 
-  const {
-    data: volunteersData,
-    isPending: loadingVolunteers,
-    isPlaceholderData,
-  } = useQuery({
+  const { data: volunteersData, isPending: loadingVolunteers } = useQuery({
     ...orpc.volunteers.list.queryOptions({
       input: {
         ...(urlSearch ? { search: urlSearch } : {}),
@@ -168,7 +164,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
                 id="location-filter"
                 label="Local group"
                 ariaLabel="Local group filter"
-                value={locationFilter}
+                value={locationFilter || memberGroup?.name || ''}
                 options={[
                   { value: '', label: 'All local groups' },
                   ...localGroups.map((g) => ({ value: g.name, label: g.name })),
@@ -189,9 +185,9 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
           </div>
         </div>
 
-        {groupId && !isPlaceholderData && (memberGroup || groupUnknown) && (
+        {groupId && (memberGroup || groupUnknown) && (
           <P className="mb-4">
-            {memberGroup ? `Members of ${memberGroup.name}` : 'Members of one local group'}
+            {memberGroup ? `Members of ${memberGroup.name}` : "That local group can't be shown."}
           </P>
         )}
 

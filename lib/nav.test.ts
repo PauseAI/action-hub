@@ -22,6 +22,8 @@ const person = (overrides: Partial<NavUser> = {}): NavUser => ({
   chapter: UK,
   access: { ...NO_ACCESS, chapterId: UK.id },
   onboardingRole: null,
+  localGroup: null,
+  localGroupId: null,
   ...overrides,
 })
 

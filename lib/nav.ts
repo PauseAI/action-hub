@@ -74,8 +74,8 @@ export type NavUser = {
   access: ChapterAccess
   onboardingRole?: 'LEAD' | 'DEPUTY' | 'MEMBER' | null
   /** Their local group, if they have one. */
-  localGroup?: string | null
-  localGroupId?: number | null
+  localGroup: string | null
+  localGroupId: number | null
 }
 
 export type NavTeam = { id: number; name: string; role: 'leader' | 'member' }

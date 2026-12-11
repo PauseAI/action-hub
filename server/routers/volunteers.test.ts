@@ -21,23 +21,24 @@ import type { InterestStatus } from '@/generated/prisma/enums'
 
 describe('volunteers.list', () => {
   it("filters by a group's id to its members alone, not those whose location names it", async () => {
-    const group = await createLocalGroup({ name: 'Exact Members Group' })
-    const me = await createVolunteer({ localGroupId: group.id, name: 'Exact Member' })
-    const nearby = await createVolunteer({ name: 'Exact Nearby', location: 'Exact Members Group' })
-    // The rest of this file counts the directory, so these leave it whatever happens.
-    try {
-      const list = (input: Parameters<ReturnType<typeof clientAs>['volunteers']['list']>[0]) =>
-        clientAs(me)
-          .volunteers.list(input)
-          .then((r) => r.volunteers.map((v) => v.name).sort())
-      expect(await list({ localGroup: 'Exact Members Group' })).toEqual([
-        'Exact Member',
-        'Exact Nearby',
-      ])
-      expect(await list({ localGroupId: group.id })).toEqual(['Exact Member'])
-    } finally {
-      await prisma.volunteer.deleteMany({ where: { id: { in: [me.id, nearby.id] } } })
-    }
+    // A chapter of its own, so the directory counts elsewhere in this file never see them.
+    const chapter = await createChapter()
+    const group = await createLocalGroup({
+      name: 'Exact Members Group',
+      nationalChapterId: chapter.id,
+      country: chapter.country,
+    })
+    const me = await createMember(chapter, { localGroupId: group.id, name: 'Exact Member' })
+    await createMember(chapter, { name: 'Exact Nearby', location: 'Exact Members Group' })
+    const list = (input: Parameters<ReturnType<typeof clientAs>['volunteers']['list']>[0]) =>
+      clientAs(me)
+        .volunteers.list(input)
+        .then((r) => r.volunteers.map((v) => v.name).sort())
+    expect(await list({ localGroup: 'Exact Members Group' })).toEqual([
+      'Exact Member',
+      'Exact Nearby',
+    ])
+    expect(await list({ localGroupId: group.id })).toEqual(['Exact Member'])
   })
 
   it('filters the approved, visible directory by skill, search and location', async () => {
