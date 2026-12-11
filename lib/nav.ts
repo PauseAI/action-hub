@@ -73,8 +73,9 @@ export type NavUser = {
   chapter: { id: number; name: string } | null
   access: ChapterAccess
   onboardingRole?: 'LEAD' | 'DEPUTY' | 'MEMBER' | null
-  /** The name of their local group, if they have one. */
+  /** Their local group, if they have one. */
   localGroup?: string | null
+  localGroupId?: number | null
 }
 
 export type NavTeam = { id: number; name: string; role: 'leader' | 'member' }
@@ -188,11 +189,10 @@ function teamsSection(
         : undefined,
     })
   }
-  if (member && user.localGroup) {
-    // A group has no page of its own; the directory's group filter lists who is in it, and
-    // those without a group whose location names it.
+  if (member && user.localGroupId && user.localGroup) {
+    // A group has no page of its own; the directory lists its members.
     links.push({
-      href: `/volunteers?group=${encodeURIComponent(user.localGroup)}`,
+      href: `/volunteers?groupId=${user.localGroupId}`,
       label: /group$/i.test(user.localGroup) ? user.localGroup : `${user.localGroup} local group`,
       icon: 'group',
     })

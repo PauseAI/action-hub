@@ -198,23 +198,35 @@ test.describe('Navigation', () => {
     await page.context().close()
   })
 
-  test("A member reaches their local group's people", async ({ browser, baseUrl }) => {
+  test("A member reaches their local group's members, and only them", async ({
+    browser,
+    baseUrl,
+  }) => {
     const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
     const name = `${fake.teamName()} Circle`
-    expect(
-      (await adminApi.admin.localGroups.create({ body: { name, country: 'UK' } })).status,
-    ).toBe(200)
+    const created = await adminApi.admin.localGroups.create({ body: { name, country: 'UK' } })
+    expect(created.status).toBe(200)
+    const groupId = (created.body as { id: number }).id
     const member = await createApprovedVolunteer(baseUrl)
-    const updated = await createApiClient(baseUrl, member.token).volunteers.updateMe({
+    const placed = await createApiClient(baseUrl, member.token).volunteers.updateMe({
       body: { localGroup: name, country: 'UK' },
     })
-    expect(updated.status).toBe(200)
+    expect(placed.status).toBe(200)
+    // Someone with no group whose location names it is near the group, not in it.
+    const nearby = await createApprovedVolunteer(baseUrl)
+    const located = await createApiClient(baseUrl, nearby.token).volunteers.updateMe({
+      body: { localGroup: null, location: name, country: 'UK' },
+    })
+    expect(located.status).toBe(200)
+
     const page = await signedInPage(browser, member.token)
     await home(page, baseUrl)
     const nav = await openNav(page)
     await nav.getByRole('link', { name: `${name} local group` }).click()
-    await expect(page).toHaveURL(`${baseUrl}/volunteers?group=${encodeURIComponent(name)}`)
-    await expect(page.getByRole('link', { name: member.name })).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(`${baseUrl}/volunteers?groupId=${groupId}`)
+    await expect(page.getByText(`Members of ${name}`)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('link', { name: member.name })).toBeVisible()
+    await expect(page.getByRole('link', { name: nearby.name })).toHaveCount(0)
     await page.context().close()
   })
 

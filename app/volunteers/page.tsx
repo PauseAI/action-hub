@@ -39,6 +39,9 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
   const [searchInput, setSearchInput, urlSearch] = useUrlSearchInput('q')
   const [skillFilter, setSkillFilter] = useUrlParam('skill')
   const [locationFilter, setLocationFilter] = useUrlParam('group')
+  // The members of one group, as the nav's "your local group" link asks for.
+  const [groupIdParam] = useUrlParam('groupId')
+  const groupId = parseInt(groupIdParam, 10) || undefined
   const [chapterParam, setChapterParam] = useUrlParam('chapter')
   const isGlobal = seesEveryChapter(user.access)
   const { label: countryLabel, loaded: countriesLoaded } = useCountries()
@@ -50,7 +53,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
     router.replace('?', { scroll: false })
   }
 
-  const hasFilters = searchInput || skillFilter || locationFilter || chapterParam
+  const hasFilters = searchInput || skillFilter || locationFilter || chapterParam || groupId
 
   // Reset to page 1 whenever a filter changes, but not on the initial mount
   // (which would clobber a deep-linked ?page=N&skill=... URL).
@@ -93,6 +96,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
         ...(skillFilter ? { skillIds: [parseInt(skillFilter, 10)] } : {}),
         ...(isGlobal && chapterParam ? { chapter: chapterSelection(chapterParam) } : {}),
         ...(locationFilter ? { localGroup: locationFilter } : {}),
+        ...(groupId ? { localGroupId: groupId } : {}),
         limit: PAGE_SIZE,
         offset: (page - 1) * PAGE_SIZE,
       },
@@ -104,6 +108,10 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
     // click on a result lands right as that swap happens (more likely when the debounce
     // timer itself is delayed under load), the click's navigation is lost.
     placeholderData: keepPreviousData,
+  })
+  const { data: memberGroup } = useQuery({
+    ...orpc.localGroups.getById.queryOptions({ input: { id: groupId ?? 0 } }),
+    enabled: !!groupId,
   })
   const volunteers: Volunteer[] = volunteersData?.volunteers ?? []
   const total = volunteersData?.total ?? 0
@@ -172,6 +180,8 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
             )}
           </div>
         </div>
+
+        {memberGroup && <P className="mb-4">Members of {memberGroup.name}</P>}
 
         <div id="volunteersList">
           {/* [test hook] loading class polled by tests to detect when fetch completes */}

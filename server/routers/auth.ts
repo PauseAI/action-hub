@@ -437,6 +437,7 @@ export const authRouter = {
       chapter: vol.chapter,
       access,
       onboardingRole: vol.onboardingMember?.role ?? null,
+      localGroupId: vol.localGroupId,
     }
     // Super admin is decided by email address, so it has to be withdrawn here explicitly.
     return viewingAsVolunteer

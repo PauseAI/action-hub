@@ -258,6 +258,8 @@ export const volunteersRouter = {
         /** A global admin's or coordinator's choice of chapter; everyone else sees their own. */
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroup: z.string().optional(),
+        /** Only the members of this group, unlike `localGroup`, which also takes in location. */
+        localGroupId: z.number().int().optional(),
         limit: z.number().int().min(1).max(100).optional().default(50),
         offset: z.number().int().min(0).optional().default(0),
       }),
@@ -286,6 +288,9 @@ export const volunteersRouter = {
         textConditions.push(
           Prisma.sql`(local_group_id IN (SELECT id FROM local_groups WHERE name = ${input.localGroup}) OR (local_group_id IS NULL AND public.unaccent(COALESCE(location, '')) ILIKE public.unaccent(${like})))`,
         )
+      }
+      if (input.localGroupId !== undefined) {
+        textConditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
       }
       const matchingIds = textConditions.length
         ? (

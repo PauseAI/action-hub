@@ -103,6 +103,19 @@ describe('volunteer directory', () => {
     expect(await screen.findByRole('button', { name: 'Local group filter' })).toBeInTheDocument()
   })
 
+  it("lists only a group's members when opened from the nav's local group link", async () => {
+    const uk = await chapterFor('UK')
+    const group = await createLocalGroup({ name: 'Members Only Group', nationalChapterId: uk.id })
+    const me = await createMember(uk, { localGroupId: group.id })
+    await createMember(uk, { name: 'Group Member', localGroupId: group.id })
+    await createMember(uk, { name: 'Only Nearby', location: 'Members Only Group' })
+    await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${group.id}` })
+    expect(await screen.findByText('Members of Members Only Group')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Group Member' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Only Nearby' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+  })
+
   it('keeps a duplicate account listed, marked for a global admin', async () => {
     const kept = await createVolunteer({ name: 'Dupe Kept' })
     await createVolunteer({ name: 'Dupe Old', duplicateOfId: kept.id })

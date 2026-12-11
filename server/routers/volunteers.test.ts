@@ -51,6 +51,14 @@ describe('volunteers.list', () => {
     expect((await names({ search: 'Searchable' })).sort()).toEqual(['Ann Searchable', 'Bob'])
     expect(await names({ localGroup: 'Lambeth North' })).toEqual(['Ann Searchable'])
     expect(await names({ localGroup: 'Paris' })).toEqual(['Bob'])
+    // By id, only the group's members: not someone whose location merely names it.
+    const lambeth = await createVolunteer({ name: 'Near Lambeth', location: 'Lambeth North' })
+    expect((await names({ localGroup: 'Lambeth North' })).sort()).toEqual([
+      'Ann Searchable',
+      'Near Lambeth',
+    ])
+    expect(await names({ localGroupId: ann.localGroupId! })).toEqual(['Ann Searchable'])
+    await prisma.volunteer.delete({ where: { id: lambeth.id } })
     expect((await c.volunteers.list({ limit: 1, offset: 1 })).volunteers).toHaveLength(1)
     expect(
       (await c.volunteers.list({ skillIds: [skill.id] })).volunteers[0].skills[0],
