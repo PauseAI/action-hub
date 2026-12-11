@@ -186,7 +186,7 @@ test.describe('Navigation', () => {
         })
       ).status,
     ).toBe(200)
-    expect((await adminApi.onboarding.addMember({ body: { email: person.email } })).status).toBe(
+    expect((await adminApi.onboarding.addMember({ body: { volunteerId: person.id } })).status).toBe(
       200,
     )
     const page = await signedInPage(browser, person.token)
