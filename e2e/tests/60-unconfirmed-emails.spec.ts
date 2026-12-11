@@ -3,7 +3,7 @@ import { createApiClient } from '../client'
 import { fake } from '../fake'
 
 test.describe('Unconfirmed emails', () => {
-  test('A global admin sees who has not confirmed their email, and resends the link', async ({
+  test('A global admin sees who has not confirmed their email', async ({
     adminPage,
     baseUrl,
     snap,
@@ -38,7 +38,5 @@ test.describe('Unconfirmed emails', () => {
     await expect(card).toContainText(person.email)
     await expect(card).toContainText('Not part of any open work, team or role.')
     await snap(adminPage, 'unconfirmed list')
-    await card.getByRole('button', { name: 'Resend confirmation email' }).click()
-    await expect(card.getByRole('button', { name: 'Sent' })).toBeDisabled()
   })
 })

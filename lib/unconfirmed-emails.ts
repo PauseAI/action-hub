@@ -1,15 +1,28 @@
 import { prisma } from '@/lib/prisma'
+import { TERMINAL_STATUSES, UNAPPROVED_STATUSES } from '@/lib/project-status'
 import {
   ApprovalStatus,
   InterestStatus,
-  ProjectStatus,
+  QuickTaskStatus,
   TaskStatus,
   WorkItemType,
 } from '@/generated/prisma/enums'
 
-/** Projects still under way: what someone is part of, as opposed to done or put away. */
-const OPEN_PROJECT = { notIn: [ProjectStatus.completed, ProjectStatus.archived] }
-const OPEN_TASK = { not: TaskStatus.completed }
+/** Approved and not yet finished: live work, not a draft or something done or put away. */
+const OPEN_PROJECT = { notIn: [...UNAPPROVED_STATUSES, ...TERMINAL_STATUSES] }
+/** An unfinished task on a live project. */
+const OPEN_TASK = {
+  type: WorkItemType.TASK,
+  status: { not: TaskStatus.completed },
+  parent: { status: OPEN_PROJECT },
+}
+const OPEN_QUICK_TASK = {
+  type: WorkItemType.QUICK_TASK,
+  status: { not: QuickTaskStatus.completed },
+}
+
+/** The most the report lists at once; the total is always counted in full. */
+export const REPORT_LIMIT = 500
 
 export type ProjectPart = { id: number; title: string; role: 'Owner' | 'Deputy' | 'Member' }
 
@@ -20,7 +33,7 @@ export type UnconfirmedAccount = {
   chapter: string | null
   joinedAt: Date | null
   lastActiveAt: Date | null
-  lastSignInAt: Date | null
+  /** Open tasks and quick tasks they hold. */
   tasksLeading: number
   tasksHelping: number
   projects: ProjectPart[]
@@ -35,19 +48,26 @@ const ONBOARDING_ROLES = {
   MEMBER: 'Onboarding member',
 }
 
+const UNCONFIRMED = {
+  approvalStatus: ApprovalStatus.approved,
+  emailConfirmed: false,
+  deletedAt: null,
+  suspendedAt: null,
+  mergedIntoId: null,
+}
+
 /**
  * Approved, live accounts whose email is not confirmed, and what they are part of: who a
- * confirmed-email requirement would stop. Most recently active first. Read only.
+ * confirmed-email requirement would stop. Most recently active first, up to REPORT_LIMIT.
  */
-export async function unconfirmedAccounts(): Promise<UnconfirmedAccount[]> {
+export async function unconfirmedAccounts(limit = REPORT_LIMIT): Promise<{
+  total: number
+  people: UnconfirmedAccount[]
+}> {
+  const total = await prisma.volunteer.count({ where: UNCONFIRMED })
   const people = await prisma.volunteer.findMany({
-    where: {
-      approvalStatus: ApprovalStatus.approved,
-      emailConfirmed: false,
-      deletedAt: null,
-      suspendedAt: null,
-      mergedIntoId: null,
-    },
+    where: UNCONFIRMED,
+    take: limit,
     orderBy: [{ lastActiveAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
     select: {
       id: true,
@@ -56,13 +76,9 @@ export async function unconfirmedAccounts(): Promise<UnconfirmedAccount[]> {
       createdAt: true,
       lastActiveAt: true,
       chapter: { select: { name: true } },
-      sessions: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
       workItemsAssigned: {
         where: {
-          OR: [
-            { type: WorkItemType.TASK, status: OPEN_TASK },
-            { type: WorkItemType.PROJECT, status: OPEN_PROJECT },
-          ],
+          OR: [OPEN_TASK, OPEN_QUICK_TASK, { type: WorkItemType.PROJECT, status: OPEN_PROJECT }],
         },
         select: { id: true, type: true, title: true },
       },
@@ -70,7 +86,7 @@ export async function unconfirmedAccounts(): Promise<UnconfirmedAccount[]> {
         where: {
           status: InterestStatus.accepted,
           OR: [
-            { workItem: { type: WorkItemType.TASK, status: OPEN_TASK } },
+            { workItem: OPEN_TASK },
             { workItem: { type: WorkItemType.PROJECT, status: OPEN_PROJECT } },
           ],
         },
@@ -91,42 +107,45 @@ export async function unconfirmedAccounts(): Promise<UnconfirmedAccount[]> {
     },
   })
 
-  return people.map((p) => {
-    const projects = new Map<number, ProjectPart>()
-    const add = (id: number, title: string, role: ProjectPart['role']) => {
-      if (!projects.has(id)) projects.set(id, { id, title, role })
-    }
-    for (const item of p.workItemsAssigned) {
-      if (item.type === WorkItemType.PROJECT) add(item.id, item.title, 'Owner')
-    }
-    for (const { project } of p.deputyRoles) add(project.id, project.title, 'Deputy')
-    for (const { workItem } of p.workItemInterests) {
-      if (workItem.type === WorkItemType.PROJECT) add(workItem.id, workItem.title, 'Member')
-    }
+  return {
+    total,
+    people: people.map((p) => {
+      const projects = new Map<number, ProjectPart>()
+      const add = (id: number, title: string, role: ProjectPart['role']) => {
+        if (!projects.has(id)) projects.set(id, { id, title, role })
+      }
+      for (const item of p.workItemsAssigned) {
+        if (item.type === WorkItemType.PROJECT) add(item.id, item.title, 'Owner')
+      }
+      for (const { project } of p.deputyRoles) add(project.id, project.title, 'Deputy')
+      for (const { workItem } of p.workItemInterests) {
+        if (workItem.type === WorkItemType.PROJECT) add(workItem.id, workItem.title, 'Member')
+      }
 
-    const roles: string[] = []
-    if (p.ledChapter) roles.push(`${p.ledChapter.name} lead`)
-    if (p.chapterDeputyRole) roles.push(`${p.chapterDeputyRole.chapter.name} deputy`)
-    if (p.coordinatorRole) roles.push('Coordinator')
-    if (p.onboardingMember) roles.push(ONBOARDING_ROLES[p.onboardingMember.role])
+      const roles: string[] = []
+      if (p.ledChapter) roles.push(`${p.ledChapter.name} lead`)
+      if (p.chapterDeputyRole) roles.push(`${p.chapterDeputyRole.chapter.name} deputy`)
+      if (p.coordinatorRole) roles.push('Coordinator')
+      if (p.onboardingMember) roles.push(ONBOARDING_ROLES[p.onboardingMember.role])
 
-    return {
-      id: p.id,
-      name: p.name,
-      email: p.email,
-      chapter: p.chapter?.name ?? null,
-      joinedAt: p.createdAt,
-      lastActiveAt: p.lastActiveAt,
-      lastSignInAt: p.sessions[0]?.createdAt ?? null,
-      tasksLeading: p.workItemsAssigned.filter((i) => i.type === WorkItemType.TASK).length,
-      tasksHelping: p.workItemInterests.filter((i) => i.workItem.type === WorkItemType.TASK).length,
-      projects: [...projects.values()],
-      teams: p.teamMemberships.map((m) => ({
-        id: m.team.id,
-        name: m.team.name,
-        leader: m.role === 'leader',
-      })),
-      roles,
-    }
-  })
+      return {
+        id: p.id,
+        name: p.name,
+        email: p.email,
+        chapter: p.chapter?.name ?? null,
+        joinedAt: p.createdAt,
+        lastActiveAt: p.lastActiveAt,
+        tasksLeading: p.workItemsAssigned.filter((i) => i.type !== WorkItemType.PROJECT).length,
+        tasksHelping: p.workItemInterests.filter((i) => i.workItem.type === WorkItemType.TASK)
+          .length,
+        projects: [...projects.values()],
+        teams: p.teamMemberships.map((m) => ({
+          id: m.team.id,
+          name: m.team.name,
+          leader: m.role === 'leader',
+        })),
+        roles,
+      }
+    }),
+  }
 }
