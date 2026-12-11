@@ -51,9 +51,11 @@ test.describe('Bug Reporting', () => {
     const page = await context.newPage()
     try {
       await page.goto(`${baseUrl}/`)
-      await expect(
-        page.getByRole('button', { name: 'Report a bug or give feedback' }),
-      ).not.toBeVisible()
+      // Signed out, the header offers a way in, and no account or More to report from.
+      await expect(page.getByRole('link', { name: 'Login' })).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('button', { name: 'More' })).toHaveCount(0)
+      await expect(page.locator('aside')).toHaveCount(0)
+      await expect(page.getByText('Report a bug or give feedback')).toHaveCount(0)
     } finally {
       await context.close()
     }

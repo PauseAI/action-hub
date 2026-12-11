@@ -18,7 +18,7 @@ async function headerHydrated(page: Page): Promise<void> {
   await expect(
     page
       .getByRole('navigation', { name: 'Main', includeHidden: true })
-      .getByRole('link', { name: 'Projects', includeHidden: true }),
+      .getByRole('link', { name: 'Projects', exact: true, includeHidden: true }),
   ).toBeAttached()
 }
 
