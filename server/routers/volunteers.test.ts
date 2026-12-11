@@ -20,6 +20,26 @@ import { createSession } from '@/lib/auth'
 import type { InterestStatus } from '@/generated/prisma/enums'
 
 describe('volunteers.list', () => {
+  it("filters by a group's id to its members alone, not those whose location names it", async () => {
+    const group = await createLocalGroup({ name: 'Exact Members Group' })
+    const me = await createVolunteer({ localGroupId: group.id, name: 'Exact Member' })
+    const nearby = await createVolunteer({ name: 'Exact Nearby', location: 'Exact Members Group' })
+    // The rest of this file counts the directory, so these leave it whatever happens.
+    try {
+      const list = (input: Parameters<ReturnType<typeof clientAs>['volunteers']['list']>[0]) =>
+        clientAs(me)
+          .volunteers.list(input)
+          .then((r) => r.volunteers.map((v) => v.name).sort())
+      expect(await list({ localGroup: 'Exact Members Group' })).toEqual([
+        'Exact Member',
+        'Exact Nearby',
+      ])
+      expect(await list({ localGroupId: group.id })).toEqual(['Exact Member'])
+    } finally {
+      await prisma.volunteer.deleteMany({ where: { id: { in: [me.id, nearby.id] } } })
+    }
+  })
+
   it('filters the approved, visible directory by skill, search and location', async () => {
     const me = await createVolunteer()
     const skill = await createSkill()
@@ -51,14 +71,6 @@ describe('volunteers.list', () => {
     expect((await names({ search: 'Searchable' })).sort()).toEqual(['Ann Searchable', 'Bob'])
     expect(await names({ localGroup: 'Lambeth North' })).toEqual(['Ann Searchable'])
     expect(await names({ localGroup: 'Paris' })).toEqual(['Bob'])
-    // By id, only the group's members: not someone whose location merely names it.
-    const lambeth = await createVolunteer({ name: 'Near Lambeth', location: 'Lambeth North' })
-    expect((await names({ localGroup: 'Lambeth North' })).sort()).toEqual([
-      'Ann Searchable',
-      'Near Lambeth',
-    ])
-    expect(await names({ localGroupId: ann.localGroupId! })).toEqual(['Ann Searchable'])
-    await prisma.volunteer.delete({ where: { id: lambeth.id } })
     expect((await c.volunteers.list({ limit: 1, offset: 1 })).volunteers).toHaveLength(1)
     expect(
       (await c.volunteers.list({ skillIds: [skill.id] })).volunteers[0].skills[0],

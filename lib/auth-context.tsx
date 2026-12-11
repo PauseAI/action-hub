@@ -30,7 +30,7 @@ interface User {
   location: string | null
   country: string | null
   localGroup: string | null
-  localGroupId?: number | null
+  localGroupId: number | null
   locationConfirmedAt: Date | null
   skills: Array<{
     id: number

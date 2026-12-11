@@ -40,7 +40,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
   const [skillFilter, setSkillFilter] = useUrlParam('skill')
   const [locationFilter, setLocationFilter] = useUrlParam('group')
   // The members of one group, as the nav's "your local group" link asks for.
-  const [groupIdParam] = useUrlParam('groupId')
+  const [groupIdParam, setGroupIdParam] = useUrlParam('groupId')
   const groupId = parseInt(groupIdParam, 10) || undefined
   const [chapterParam, setChapterParam] = useUrlParam('chapter')
   const isGlobal = seesEveryChapter(user.access)
@@ -64,7 +64,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
       return
     }
     setPageParam('')
-  }, [urlSearch, skillFilter, locationFilter, chapterParam, setPageParam])
+  }, [urlSearch, skillFilter, locationFilter, chapterParam, groupId, setPageParam])
 
   const { data: skillsData } = useQuery({
     ...orpc.skills.list.queryOptions({ input: {} }),
@@ -89,7 +89,11 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
   })
   const localGroups: LocalGroupOption[] = localGroupsData?.groups ?? []
 
-  const { data: volunteersData, isPending: loadingVolunteers } = useQuery({
+  const {
+    data: volunteersData,
+    isPending: loadingVolunteers,
+    isPlaceholderData,
+  } = useQuery({
     ...orpc.volunteers.list.queryOptions({
       input: {
         ...(urlSearch ? { search: urlSearch } : {}),
@@ -109,7 +113,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
     // timer itself is delayed under load), the click's navigation is lost.
     placeholderData: keepPreviousData,
   })
-  const { data: memberGroup } = useQuery({
+  const { data: memberGroup, isError: groupUnknown } = useQuery({
     ...orpc.localGroups.getById.queryOptions({ input: { id: groupId ?? 0 } }),
     enabled: !!groupId,
   })
@@ -155,6 +159,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
                 onChange={(value) => {
                   setChapterParam(value)
                   setLocationFilter('')
+                  setGroupIdParam('')
                 }}
               />
             )}
@@ -168,7 +173,10 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
                   { value: '', label: 'All local groups' },
                   ...localGroups.map((g) => ({ value: g.name, label: g.name })),
                 ]}
-                onChange={setLocationFilter}
+                onChange={(value) => {
+                  setLocationFilter(value)
+                  setGroupIdParam('')
+                }}
                 searchable
               />
             )}
@@ -181,7 +189,11 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
           </div>
         </div>
 
-        {memberGroup && <P className="mb-4">Members of {memberGroup.name}</P>}
+        {groupId && !isPlaceholderData && (memberGroup || groupUnknown) && (
+          <P className="mb-4">
+            {memberGroup ? `Members of ${memberGroup.name}` : 'Members of one local group'}
+          </P>
+        )}
 
         <div id="volunteersList">
           {/* [test hook] loading class polled by tests to detect when fetch completes */}
