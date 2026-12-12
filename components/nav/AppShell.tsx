@@ -62,26 +62,21 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
   }, [open, close, ref])
 }
 
-function AccountMenu({ nav, onReportBug }: { nav: Nav; onReportBug: () => void }) {
+function AccountMenu({ nav }: { nav: Nav }) {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
   useDismiss(open, close, ref)
   return (
-    <div ref={ref} className="relative border-t border-brand-border p-3">
+    <div ref={ref} className="relative">
       {open && (
         <div
           role="menu"
           aria-label="Account"
-          className="absolute bottom-full inset-x-3 mb-1 flex flex-col rounded-lg border border-brand-border bg-surface p-1.5 shadow-lg"
+          className="absolute bottom-full inset-x-0 mb-1 flex flex-col rounded-lg border border-brand-border bg-surface p-1.5 shadow-lg"
         >
-          <AccountActions
-            account={nav.account}
-            layout="menu"
-            onReportBug={onReportBug}
-            onDone={close}
-          />
+          <AccountActions account={nav.account} layout="menu" onDone={close} />
         </div>
       )}
       <button
@@ -128,7 +123,19 @@ function Sidebar({
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
         {nav && <NavSections sections={nav.sections} current={current} />}
       </nav>
-      {nav && <AccountMenu nav={nav} onReportBug={onReportBug} />}
+      {nav && (
+        <div className="border-t border-brand-border p-3">
+          <button
+            type="button"
+            onClick={onReportBug}
+            className="mb-1 flex w-full items-center gap-3 rounded-lg bg-transparent border-0 px-2 py-1.5 text-left text-[0.95rem] text-brand-text cursor-pointer hover:bg-brand-bg"
+          >
+            <NavIcon name="flag" />
+            Report a bug or idea
+          </button>
+          <AccountMenu nav={nav} />
+        </div>
+      )}
     </aside>
   )
 }

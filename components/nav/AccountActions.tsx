@@ -13,9 +13,9 @@ const SHEET_ITEM =
   'flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-brand-border text-brand-text no-underline bg-transparent cursor-pointer hover:bg-brand-bg disabled:opacity-60'
 
 /**
- * What a person does with their account: their profile and settings, reporting a bug, the
- * theme, the volunteer's view for staff, and signing out. A list in the sidebar's menu; a grid
- * of buttons in the phone's More sheet.
+ * What a person does with their account: their profile and settings, the theme, the
+ * volunteer's view for staff, and signing out. A list in the sidebar's menu; a grid of buttons in
+ * the phone's More sheet.
  */
 export default function AccountActions({
   account,
@@ -25,7 +25,8 @@ export default function AccountActions({
 }: {
   account: Nav['account']
   layout: 'menu' | 'sheet'
-  onReportBug: () => void
+  /** Offers "Report a bug" among the actions. */
+  onReportBug?: () => void
   /** After any action, so the menu or sheet can close. */
   onDone: () => void
 }) {
@@ -51,10 +52,11 @@ export default function AccountActions({
           {link.label}
         </Link>
       ))}
-      {button('Report a bug or give feedback', 'flag', () => {
-        onDone()
-        onReportBug()
-      })}
+      {onReportBug &&
+        button('Report a bug or give feedback', 'flag', () => {
+          onDone()
+          onReportBug()
+        })}
       {button(dark ? 'Light mode' : 'Dark mode', dark ? 'sun' : 'moon', () =>
         setTheme(dark ? 'light' : 'dark'),
       )}

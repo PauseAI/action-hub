@@ -289,14 +289,19 @@ describe('AppShell', () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'))
   })
 
-  it('reports a bug from the account menu and from More', async () => {
+  it('reports a bug from the sidebar, outside the account menu, and from More', async () => {
     const vol = await createMember(await chapterFor('UK'), confirmed)
     await mount(vol, '/dashboard')
     const menu = await openAccountMenu(vol.name)
+    expect(within(menu).queryByRole('menuitem', { name: /Report a bug/ })).toBeNull()
     await userEvent.click(
-      within(menu).getByRole('menuitem', { name: 'Report a bug or give feedback' }),
+      within(screen.getByRole('complementary')).getByRole('button', {
+        name: 'Report a bug or idea',
+      }),
     )
     const report = await screen.findByRole('dialog', { name: 'Report an issue' })
+    // The open account menu closes behind it.
+    expect(screen.queryByRole('menu')).toBeNull()
     await userEvent.click(within(report).getByLabelText('Close'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 

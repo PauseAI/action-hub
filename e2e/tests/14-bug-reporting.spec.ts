@@ -55,7 +55,7 @@ test.describe('Bug Reporting', () => {
       await expect(page.getByRole('link', { name: 'Login' })).toBeVisible({ timeout: 10_000 })
       await expect(page.getByRole('button', { name: 'More' })).toHaveCount(0)
       await expect(page.locator('aside')).toHaveCount(0)
-      await expect(page.getByText('Report a bug or give feedback')).toHaveCount(0)
+      await expect(page.getByText(/Report a bug/)).toHaveCount(0)
     } finally {
       await context.close()
     }
