@@ -190,6 +190,25 @@ describe('admin.chapters for a global admin', () => {
       where: { targetVolunteerId: member.id, action: 'VOLUNTEER_REASSIGNED' },
     })
     expect(event.details).toEqual({ fromChapterId: from.id, localGroupId: target.id })
+
+    // Already in that chapter, a group is refused rather than dropped on a move that does nothing.
+    const other = await group(to, 'Other group')
+    await expect(
+      c.admin.chapters.reassign({
+        volunteerId: member.id,
+        chapterId: to.id,
+        localGroupId: other.id,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'They are already in that chapter' })
+    // A pooled member asked into a group with the pool is refused too.
+    const pooled = await createVolunteer()
+    await expect(
+      c.admin.chapters.reassign({
+        volunteerId: pooled.id,
+        chapterId: null,
+        localGroupId: target.id,
+      }),
+    ).rejects.toMatchObject(badRequest)
   })
 })
 

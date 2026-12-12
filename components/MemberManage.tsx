@@ -954,8 +954,8 @@ function MoveChapter({
               </>
             )}
             <p className="mb-0">
-              They lose any chapter role, their local group and any pending transfer request. Their
-              projects and teams stay as they are.
+              They lose any chapter role, their current local group and any pending transfer
+              request. Their projects and teams stay as they are.
               {targetName && ` They join ${targetName}${groupName ? `, in ${groupName}` : ''}.`}
             </p>
           </>
@@ -968,7 +968,7 @@ function MoveChapter({
           move.mutate({
             volunteerId: member.id,
             chapterId: targetChapterId,
-            localGroupId: group ? Number(group) : null,
+            localGroupId: groupName ? Number(group) : null,
           })
         }
         onClose={dialog.close}

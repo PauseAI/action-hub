@@ -208,11 +208,6 @@ export async function moveToChapter(
     select: { id: true, nationalChapterId: true },
   })
   if (!volunteer) throw new ORPCError('NOT_FOUND', { message: 'Volunteer not found' })
-  if (volunteer.nationalChapterId === chapterId) return
-  const chapter = chapterId
-    ? await tx.nationalChapter.findUnique({ where: { id: chapterId } })
-    : null
-  if (chapterId && !chapter) throw new ORPCError('NOT_FOUND', { message: 'Chapter not found' })
   if (localGroupId !== null) {
     const group = await tx.localGroup.findUnique({ where: { id: localGroupId } })
     if (!group || group.nationalChapterId !== chapterId) {
@@ -220,7 +215,15 @@ export async function moveToChapter(
         message: 'That local group is not in the chapter they are moving to',
       })
     }
+    if (volunteer.nationalChapterId === chapterId) {
+      throw new ORPCError('BAD_REQUEST', { message: 'They are already in that chapter' })
+    }
   }
+  if (volunteer.nationalChapterId === chapterId) return
+  const chapter = chapterId
+    ? await tx.nationalChapter.findUnique({ where: { id: chapterId } })
+    : null
+  if (chapterId && !chapter) throw new ORPCError('NOT_FOUND', { message: 'Chapter not found' })
 
   await dropRoles(tx, volunteerId, actorId)
   await tx.chapterTransferRequest.updateMany({
