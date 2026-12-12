@@ -2,9 +2,8 @@
 /**
  * Restores the newest production backup, unchanged, into the standby database on Render: the
  * failover counterpart of fetch-prod-db, which anonymises. docs/standby-render.md is the runbook.
- * It refuses any database but a new standby's, so it can never overwrite one in use,
- * production, or another app's. Migrations newer than the dump are left to the web
- * service, which applies them when it starts.
+ * It restores only into a new standby (`assertNewStandby`). Migrations newer than the dump are
+ * left to the web service, which applies them when it starts.
  *
  * Reads, only from the env file: RESTORE_DATABASE_URL, the standby's external
  * connection URL (its own name, so a DATABASE_URL in .env.local can never be the target); an age
@@ -65,6 +64,11 @@ async function withClient<T>(dbUrl: string, fn: (db: Client) => Promise<T>): Pro
   }
 }
 
+async function countVolunteers(db: Client): Promise<number> {
+  const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
+  return rows[0].n
+}
+
 /**
  * Throws unless the database is a new standby: a public schema with no tables, or Action Hub's
  * migrated schema with no volunteers in it, as the web service's first start leaves it. Any
@@ -84,8 +88,7 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
       `Refusing to restore: database "${name}" holds ${tables} table(s) and is not Action Hub's. Check RESTORE_DATABASE_URL is the standby's.`,
     )
   }
-  const count = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM public.volunteers')
-  const volunteers = count.rows[0].n
+  const volunteers = await countVolunteers(db)
   if (volunteers > 0) {
     throw new Error(
       `Refusing to restore: database "${name}" already holds ${volunteers} volunteer(s). Only a new standby is restored into.`,
@@ -94,12 +97,27 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
 }
 
 /**
- * Empties the public schema of the database at `dbUrl` (a libpq URL) and restores the dump into
- * it, refusing first unless it is a new standby (`assertNewStandby`). A failed restore empties the schema again, so the
- * next attempt is not refused over a partial copy; if that fails too, the restore's error is
- * the one thrown.
+ * The number of volunteers the restore left, throwing if there are none: `/api/health` only runs
+ * `SELECT 1`, so it answers for an empty database too.
  */
-export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<void> {
+async function restoredVolunteers(db: Client): Promise<number> {
+  const volunteers = await countVolunteers(db)
+  if (volunteers === 0) {
+    throw new Error(
+      "The restore finished but left no volunteers: the backup is empty. Don't go on with this standby.",
+    )
+  }
+  return volunteers
+}
+
+/**
+ * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
+ * and returns the number of volunteers restored (`restoredVolunteers`), refusing first unless it
+ * is a new standby (`assertNewStandby`). A failed restore empties the schema again, so the next
+ * attempt is not refused over a partial copy; if that fails too, the restore's error is the one
+ * thrown.
+ */
+export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
     await assertNewStandby(db, new URL(dbUrl).pathname.slice(1))
     await emptyPublicSchema(db)
@@ -116,6 +134,7 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<v
     }
     throw err
   }
+  return withClient(dbUrl, restoredVolunteers)
 }
 
 async function main(args: string[]): Promise<void> {
@@ -144,7 +163,7 @@ async function main(args: string[]): Promise<void> {
   const identity = readAgeIdentity()
   if (!identity) {
     throw new Error(
-      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "Action Hub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold it.`,
+      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "ActionHub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold it.`,
     )
   }
 
@@ -154,7 +173,8 @@ async function main(args: string[]): Promise<void> {
 
   const dbUrl = withTls(libpqUrl(target))
   logger.info(`Restoring into ${new URL(dbUrl).host}${new URL(dbUrl).pathname}...`)
-  await restoreStandby(dump, dbUrl)
+  const volunteers = await restoreStandby(dump, dbUrl)
+  logger.info(`Restored ${volunteers} volunteer(s).`)
   logger.info('Done. Restart the web service so it applies any newer migrations.')
 }
 

@@ -1,13 +1,17 @@
-// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by the cron service
-// (.railway/railway.ts), which carries only Node and this file, so it imports nothing but Node.
+// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by Railway's cron service
+// (.railway/railway.ts) and, on the standby, by render.yaml's cron job; each carries only Node and
+// this file, so it imports nothing but Node.
 //
 // Environment:
 //   CRON_SECRET            required; sent as the bearer token
 //   CRON_URL               optional; defaults to production's /api/cron/daily
+//   CRON_URL_REQUIRED      set by the standby's render.yaml, which must never call production:
+//                          with no CRON_URL the run pings <healthcheck>/fail and exits 1
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
-//                          The run pings <url>/start, then <url> on success or <url>/fail
-//                          otherwise, with the status and response as the body, so a run that
-//                          fails or never starts raises an alert. Unset, nothing is pinged.
+//                          Once the URL check passes, the run pings <url>/start, then <url> on
+//                          success or <url>/fail otherwise, with the status and response as the
+//                          body, so a run that fails or never starts raises an alert. Unset,
+//                          nothing is pinged.
 //
 // A run fails on a non-2xx response, a network error, or any job in the response reporting
 // `{ error }` or `{ failed: n > 0 }`: the route answers 200 when a single job throws
@@ -54,7 +58,8 @@ export async function run({
   log = console,
   pingTimeoutMs = PING_TIMEOUT_MS,
 } = {}) {
-  const url = env.CRON_URL?.trim() || DEFAULT_URL
+  const cronUrl = env.CRON_URL?.trim()
+  const url = cronUrl || DEFAULT_URL
   const secret = env.CRON_SECRET
   const healthcheck = env.CRON_HEALTHCHECK_URL?.trim()
   const redact = (text) => (secret ? text.replaceAll(secret, '[redacted]') : text)
@@ -78,6 +83,14 @@ export async function run({
       const cause = err?.cause?.message ? ` (${err.cause.message})` : ''
       log.error(`[cron-trigger] healthcheck ping${suffix} failed: ${err?.message ?? err}${cause}`)
     }
+  }
+
+  if (!cronUrl && env.CRON_URL_REQUIRED) {
+    log.error(
+      '[cron-trigger] CRON_URL is not set; not defaulting to production (CRON_URL_REQUIRED)',
+    )
+    await ping('/fail', 'CRON_URL is not set')
+    return 1
   }
 
   if (!healthcheck) log.log('[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)')

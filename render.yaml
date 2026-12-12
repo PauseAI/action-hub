@@ -3,8 +3,9 @@
 #
 # It mirrors production on Railway (.railway/railway.ts, docs/railway.md): the same Dockerfiles,
 # so the same pinned Node, start-up migrations and pg tools, the same hourly cron trigger, and
-# Postgres 18. No values live here: each `sync: false` variable is entered from Psono when the
-# Blueprint is created, and .railway/render.test.ts keeps the lists in step with Railway's.
+# Postgres 18. No values live here but the standby's own flags: each `sync: false` variable is
+# entered from Psono when the Blueprint is created, and .railway/render.test.ts keeps the lists
+# in step with Railway's.
 
 databases:
   - name: actionhub-db
@@ -16,8 +17,8 @@ databases:
     # Production's Railway volume is 5 GB.
     diskSizeGB: 5
     # Closed to the internet: the services reach it over Render's private network. The restore
-    # and failback add the deputy's own IP for as long as they need it, and every Blueprint sync
-    # closes it again.
+    # and failback add the deputy's own IP for as long as they need it, then remove it. A
+    # Blueprint sync also closes it.
     ipAllowList: []
 
 services:
@@ -86,8 +87,11 @@ services:
           name: actionhub-web
           envVarKey: CRON_SECRET
       # The web service's own onrender.com URL plus /api/cron/daily, so runs never depend on DNS
-      # or reach Railway. Unset, trigger.mjs calls production's domain.
+      # or reach Railway.
       - key: CRON_URL
         sync: false
+      # With no CRON_URL, trigger.mjs then exits 1, calling nothing but the healthcheck's /fail.
+      - key: CRON_URL_REQUIRED
+        value: 'true'
       - key: CRON_HEALTHCHECK_URL
         sync: false
