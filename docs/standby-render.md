@@ -59,6 +59,10 @@ You need:
 - A computer with Node 24 and a checkout of this repository's `main`, with `npm ci`, `psql`, and
   `pg_restore` 18 or newer: `pg_restore --version` says which. On a Mac, `npm run install:pg-tools`
   installs both; on Linux, install `postgresql-client-18` from https://www.postgresql.org/download/.
+  On Ubuntu with an older PostgreSQL also installed, run
+  `export PATH="/usr/lib/postgresql/18/bin:$PATH"` in the shell you restore from. Don't set
+  `PGCLUSTER=18/main` instead: Ubuntu's `pg_wrapper` then uses the local cluster's port, and the
+  connection to Render times out.
 
 The values to enter, from Psono:
 
@@ -71,6 +75,7 @@ The values to enter, from Psono:
 | `REPLY_TO_EMAIL`                | web     | production's                                                      | production's                                             |
 | `GOOGLE_CLIENT_ID`              | web     | production's                                                      | production's (Google sign-in won't work on onrender.com) |
 | `ADMIN_EMAILS`                  | web     | production's                                                      | production's                                             |
+| `LUMA_API_KEY`                  | web     | production's                                                      | **empty**, so nothing reaches the real Luma calendar     |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | web     | production's                                                      | **empty**, so the rehearsal isn't counted                |
 | `SENTRY_DSN`                    | web     | production's                                                      | **empty**, so the rehearsal reports nothing to Sentry    |
 | `SENTRY_AUTH_TOKEN`             | web     | production's                                                      | **empty**                                                |
@@ -100,15 +105,17 @@ Write down the time you start each step; it tells us how long a failover takes.
 3. Check the page lists exactly `actionhub-web`, `actionhub-cron` and `actionhub-db`, and that
    the workspace has none of them already. Render adds a suffix to a name the workspace already
    uses, and teardown deletes these three by name. If the page shows other names, stop.
-4. **Apply.** Render creates the database, then builds and deploys the web service (about ten
+4. **Apply.** Render creates the database, then builds and deploys the web service (about five
    minutes; the build compiles the whole app). Its first start migrates the empty database.
 5. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, a push
-   to `main` that changes `render.yaml` re-applies it, which empties the database's **Access
-   Control** list in the middle of a restore and recreates whatever teardown has already deleted.
+   to `main` that changes `render.yaml` re-applies it, which empties the database's **PostgreSQL
+   Inbound IP Rules** in the middle of a restore and recreates whatever teardown has already deleted.
 
-Render only asks for these values when the Blueprint is created. To change one later, edit it on
-the service's **Environment** page and pick **Save and deploy**: **Save only** leaves the running
-service on the old values.
+Render only asks for these values when the Blueprint is created, and doesn't store the ones left
+empty: to set one later, **Edit** the service's **Environment** page and **Add variable**. On a
+running service, pick **Save and deploy** (**Save only** leaves it on the old values). A suspended
+service offers only **Save** and can't be deployed; **Resume** deploys it again with the values
+saved meanwhile.
 
 ### 2. Hold the web service and the cron job
 
@@ -123,8 +130,9 @@ being filled.
 
 Open `actionhub-web`. Its URL is at the top of the page, such as
 `https://actionhub-web.onrender.com` (Render may add a suffix). On `actionhub-cron`'s
-**Environment** page set `CRON_URL` to that URL followed by `/api/cron/daily`, set
-`CRON_HEALTHCHECK_URL` (failover only), and **Save and deploy**.
+**Environment** page, **Edit**, **Add variable** `CRON_URL`: that URL followed by
+`/api/cron/daily`. Add `CRON_HEALTHCHECK_URL` too (failover only), and **Save**. The cron job is
+suspended, so it picks them up when it is resumed in step 7.
 
 From then on the cron job calls the web service directly, so it never depends on DNS, and never
 reaches Railway's copy of the app if Railway comes back. Step 7 checks the run's log for the URL
@@ -132,9 +140,10 @@ it called.
 
 ### 4. Restore the newest backup
 
-1. The database accepts no connections from the internet. On `actionhub-db`, **Access Control**,
-   add your own IP address (the page offers it). Then **Connect > External**, and copy the
-   **External Database URL**.
+1. The database accepts no connections from the internet. On `actionhub-db`, **Networking >
+   PostgreSQL Inbound IP Rules**, **Add source** with your own IP address as `<ip>/32`, and
+   **Save**. (The workspace and environment rules above it allow `0.0.0.0/0`; only this one
+   locks the database.) Then **Connect > External**, and copy the **External Database URL**.
 2. Save the age identity from Psono to a file outside the repository, readable only by you
    (`chmod 600`).
 3. Make a file outside the repository, say `~/standby.env`, also `chmod 600`:
@@ -170,15 +179,17 @@ it called.
    erases the standby's database: run it only before step 5, and only after checking the URL's
    host is the one on `actionhub-db`'s **Info** page.
 
-5. On `actionhub-db`, **Access Control**, remove your IP address again. Don't count on a
+5. On `actionhub-db`, **Networking > PostgreSQL Inbound IP Rules**, remove your IP address and
+   **Save**. Don't count on a
    Blueprint sync to do it: one runs only when `render.yaml` changes on `main`, and never in a
    rehearsal, where Auto Sync is off.
 6. Delete `~/standby.env` and the identity file.
 
 ### 5. Resume the web service and check it
 
-1. On `actionhub-web`, **Resume**. It may rebuild first (about ten minutes). Start-up applies any migration newer than the backup. In **Logs**, look for
-   `prisma migrate deploy` finishing and Next starting.
+1. On `actionhub-web`, **Resume**. It builds and deploys again (about a minute), with any
+   variable saved while it was suspended. Start-up applies any migration newer than the backup.
+   In **Logs**, look for `prisma migrate deploy` finishing and Next starting.
 2. Open `<onrender.com URL>/api/health`: it answers `{"ok":true}`.
 3. Open the `onrender.com` URL in a browser; the home page loads. (Google sign-in only works on
    `action.pauseai.info`, so sign-in is checked in step 6.)
@@ -188,11 +199,15 @@ it called.
 1. On `actionhub-web`, **Settings > Custom Domains > Add**: `action.pauseai.info`. Render shows
    the `onrender.com` hostname to point it at.
 2. In Cloudflare, `pauseai.info` > **DNS > Records**, find the `action` record. **Write down its
-   current target and proxy status**: the failback puts them back.
+   current target and proxy status**: the failback puts them back. It is normally proxied (orange
+   cloud), with SSL/TLS set to Full.
 3. Edit it: type `CNAME`, target the `onrender.com` hostname, proxy status **DNS only** (grey
    cloud), so Render can issue a certificate. Delete any `AAAA` record for `action`.
-4. Back on Render, **Verify**. Once the certificate shows as issued (usually a few minutes), you
-   may set the Cloudflare record back to the proxy status you wrote down.
+4. Back on Render, **Verify**. Once the certificate shows as issued (usually a few minutes), set
+   the Cloudflare record back to the proxy status you wrote down. Cloudflare's cache and WAF rules
+   for `action` apply to Render as they did to Railway. One difference: on Render the rate limiter
+   keys on the first `X-Forwarded-For` entry, which a caller can set, so it is easier to get
+   around than on Railway. That is accepted for a failover.
 5. Check `https://action.pauseai.info/api/health` answers `{"ok":true}`, sign in with Google,
    and open a page with data on it.
 
@@ -219,7 +234,8 @@ everything written on Render since the failover. Pick a quiet time; Action Hub i
 few minutes.
 
 You need `pg_dump` and `pg_restore` 18 (see [Before you start](#before-you-start)), the Render
-database's External Database URL, with your own IP added to its **Access Control**, and Railway's
+database's External Database URL, with your own IP added to its **PostgreSQL Inbound IP Rules**
+(step 4), and Railway's
 public database URL (Railway > `Postgres` > **Variables** > `DATABASE_PUBLIC_URL`).
 
 1. **Stop writes on Render.** Suspend `actionhub-cron`. On `actionhub-web`, **Settings >
@@ -237,7 +253,8 @@ public database URL (Railway > `Postgres` > **Variables** > `DATABASE_PUBLIC_URL
      --dbname "$RAILWAY_URL" render-final.dump
    ```
 
-   Then, on `actionhub-db`, **Access Control**, remove your IP address again.
+   Then, on `actionhub-db`, **Networking > PostgreSQL Inbound IP Rules**, remove your IP address
+   and **Save**.
 
 3. **Restart Railway's web service** (it applies any migration that ran on Render only), and
    check `https://catalyse.up.railway.app/api/health`.
@@ -259,10 +276,11 @@ everything. Run one after any change to `render.yaml`, the Dockerfiles or the ba
 and at least twice a year. **Read the warning at the top of this page first.**
 
 - **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `RESEND_API_KEY`,
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and `CRON_HEALTHCHECK_URL`
-  empty, `RAILWAY_ENVIRONMENT_NAME` `rehearsal`, and Auto Sync off (step 1.5). Enter `APP_URL`
-  in step 3, on `actionhub-web`'s **Environment** page, as its `onrender.com` URL, so links
-  point at the rehearsal.
+  `LUMA_API_KEY`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and
+  `CRON_HEALTHCHECK_URL` empty, `RAILWAY_ENVIRONMENT_NAME` `rehearsal`, and Auto Sync off (step
+  1.5). In step 3, also add `APP_URL` on `actionhub-web`'s **Environment** page as its
+  `onrender.com` URL, so links point at the rehearsal, and **Save**: step 5's **Resume** picks it
+  up.
 - **R2.** Failover steps 4 and 5. Then, instead of step 7: on `actionhub-cron`, **Resume** and
   **Trigger Run**. Nobody is told the app has moved. The run's log shows, in order:
   - `[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)`, then
@@ -273,6 +291,7 @@ and at least twice a year. **Read the warning at the top of this page first.**
   - `HTTP 200` and a result for each job. No job reports `error`. With no key, a job that
     emails either says `skipped` or reports sends that appear only as
     `[EMAIL NOT CONFIGURED] Would send to ...` lines in the web service's logs: nothing leaves.
+    A result such as `"applications-summary":{"sent":4}` counts those lines, not real emails.
 
   Render shows the run as succeeded. Sign-in is not checked, since Google refuses the
   `onrender.com` origin.
