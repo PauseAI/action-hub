@@ -282,7 +282,7 @@ export const adminChaptersRouter = {
           group: localGroupId
             ? (await tx.localGroup.findUniqueOrThrow({ where: { id: localGroupId }, ...name })).name
             : null,
-          leftChapter: before?.nationalChapterId != null,
+          leftChapter: Boolean(before?.nationalChapterId),
         }
       })
       if (!moved) return { message: 'Already there' }
