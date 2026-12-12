@@ -76,14 +76,17 @@ function AccountMenu({ nav, onReportBug }: { nav: Nav; onReportBug: () => void }
           aria-label="Account"
           className="absolute bottom-full inset-x-3 mb-1 flex flex-col rounded-lg border border-brand-border bg-surface p-1.5 shadow-lg"
         >
-          <AccountActions
-            account={nav.account}
-            layout="menu"
-            onReportBug={onReportBug}
-            onDone={close}
-          />
+          <AccountActions account={nav.account} layout="menu" onDone={close} />
         </div>
       )}
+      <button
+        type="button"
+        onClick={onReportBug}
+        className="mb-1 flex w-full items-center gap-3 rounded-lg bg-transparent border-0 px-2 py-1.5 text-left text-[0.95rem] text-brand-text cursor-pointer hover:bg-brand-bg"
+      >
+        <NavIcon name="flag" />
+        Report a bug
+      </button>
       <button
         type="button"
         aria-haspopup="menu"
