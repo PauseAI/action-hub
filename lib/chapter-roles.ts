@@ -191,8 +191,9 @@ async function dropRoles(tx: Tx, volunteerId: number, actorId: number | null) {
 
 /**
  * Moves a volunteer into `chapterId` (null: the holding pool). Their country follows the
- * chapter's, their local group belonged to the old chapter so it goes, and so do any staff role
- * and pending transfer request. The projects and teams they are on are left alone.
+ * chapter's, their local group belonged to the old chapter so it goes (replaced by `localGroupId`,
+ * one of the new chapter's groups, when given), and so do any staff role and pending transfer
+ * request. The projects and teams they are on are left alone.
  */
 export async function moveToChapter(
   tx: Tx,
@@ -200,6 +201,7 @@ export async function moveToChapter(
   chapterId: number | null,
   actorId: number | null,
   action: ChapterAuditAction = ChapterAuditAction.VOLUNTEER_REASSIGNED,
+  localGroupId: number | null = null,
 ) {
   const volunteer = await tx.volunteer.findFirst({
     where: { id: volunteerId, deletedAt: null },
@@ -211,6 +213,14 @@ export async function moveToChapter(
     ? await tx.nationalChapter.findUnique({ where: { id: chapterId } })
     : null
   if (chapterId && !chapter) throw new ORPCError('NOT_FOUND', { message: 'Chapter not found' })
+  if (localGroupId !== null) {
+    const group = await tx.localGroup.findUnique({ where: { id: localGroupId } })
+    if (!group || group.nationalChapterId !== chapterId) {
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'That local group is not in the chapter they are moving to',
+      })
+    }
+  }
 
   await dropRoles(tx, volunteerId, actorId)
   await tx.chapterTransferRequest.updateMany({
@@ -221,7 +231,7 @@ export async function moveToChapter(
     where: { id: volunteerId },
     data: {
       nationalChapterId: chapterId,
-      localGroupId: null,
+      localGroupId,
       ...(chapter && { country: chapter.country }),
     },
   })
@@ -229,6 +239,9 @@ export async function moveToChapter(
     actorId,
     chapterId,
     targetVolunteerId: volunteerId,
-    details: { fromChapterId: volunteer.nationalChapterId },
+    details: {
+      fromChapterId: volunteer.nationalChapterId,
+      ...(localGroupId !== null && { localGroupId }),
+    },
   })
 }

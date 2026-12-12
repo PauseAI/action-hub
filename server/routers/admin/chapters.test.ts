@@ -151,6 +151,46 @@ describe('admin.chapters for a global admin', () => {
       c.admin.chapters.reassign({ volunteerId: lead.id, chapterId: 999_999 }),
     ).rejects.toMatchObject(notFound)
   })
+
+  it("puts a moved member into one of the new chapter's local groups, and refuses any other", async () => {
+    const c = clientAs(await createAdmin())
+    const [from, to] = [await createChapter(), await createChapter()]
+    const member = await createMember(from)
+    const group = (chapter: { id: number; country: string }, name: string) =>
+      prisma.localGroup.create({
+        data: { name, country: chapter.country, nationalChapterId: chapter.id },
+      })
+    const theirs = await group(from, 'Old group')
+    const target = await group(to, 'New group')
+    const badRequest = { code: 'BAD_REQUEST' }
+
+    for (const [chapterId, localGroupId] of [
+      [to.id, theirs.id],
+      [null, target.id],
+      [to.id, 999_999],
+    ] as const) {
+      await expect(
+        c.admin.chapters.reassign({ volunteerId: member.id, chapterId, localGroupId }),
+      ).rejects.toMatchObject(badRequest)
+    }
+    expect(
+      (await prisma.volunteer.findUniqueOrThrow({ where: { id: member.id } })).nationalChapterId,
+    ).toBe(from.id)
+
+    await c.admin.chapters.reassign({
+      volunteerId: member.id,
+      chapterId: to.id,
+      localGroupId: target.id,
+    })
+    expect(await prisma.volunteer.findUniqueOrThrow({ where: { id: member.id } })).toMatchObject({
+      nationalChapterId: to.id,
+      localGroupId: target.id,
+    })
+    const event = await prisma.chapterAuditEvent.findFirstOrThrow({
+      where: { targetVolunteerId: member.id, action: 'VOLUNTEER_REASSIGNED' },
+    })
+    expect(event.details).toEqual({ fromChapterId: from.id, localGroupId: target.id })
+  })
 })
 
 describe('admin.chapters for chapter staff', () => {

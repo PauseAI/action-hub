@@ -694,6 +694,9 @@ describe('volunteer profile', () => {
   it('lets a global admin move a member to another chapter or the pool', async () => {
     const from = await createChapter()
     const to = await createChapter()
+    const group = await prisma.localGroup.create({
+      data: { name: 'Riverside', country: to.country, nationalChapterId: to.id },
+    })
     const member = await createMember(from, { name: 'Moving Member' })
     await openProfile(member, await createAdmin())
 
@@ -706,12 +709,20 @@ describe('volunteer profile', () => {
     expect(within(select).queryByRole('option', { name: from.name })).toBeNull()
     await userEvent.selectOptions(select, 'pool')
     expect(dialog).toHaveTextContent('They join the holding pool.')
+    // The pool has no local groups to offer.
+    expect(within(dialog).queryByLabelText('Local group (optional)')).toBeNull()
     await userEvent.selectOptions(select, String(to.id))
     expect(dialog).toHaveTextContent(`They join ${to.name}.`)
+    // A chapter offers its own local groups.
+    const groupSelect = await within(dialog).findByLabelText('Local group (optional)')
+    expect(groupSelect).toHaveValue('')
+    await userEvent.selectOptions(groupSelect, String(group.id))
+    expect(dialog).toHaveTextContent(`They join ${to.name}, in Riverside.`)
     await confirmIn(dialog, 'Move')
     await screen.findByText('Moved')
     expect(await prisma.volunteer.findUnique({ where: { id: member.id } })).toMatchObject({
       nationalChapterId: to.id,
+      localGroupId: group.id,
     })
     // Opened again, it starts from nothing rather than the chapter they are now in.
     await userEvent.click(screen.getByRole('button', { name: 'Move to another chapter' }))

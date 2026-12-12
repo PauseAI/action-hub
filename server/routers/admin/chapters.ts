@@ -218,16 +218,32 @@ export const adminChaptersRouter = {
     return { message: 'Deputy removed' }
   }),
 
-  /** Moves someone to another chapter, or to the holding pool with `chapterId: null`. */
+  /**
+   * Moves someone to another chapter, or to the holding pool with `chapterId: null`, and into
+   * one of that chapter's local groups when `localGroupId` is given.
+   */
   reassign: adminProcedure
-    .input(z.object({ volunteerId: z.number().int(), chapterId: z.number().int().nullable() }))
+    .input(
+      z.object({
+        volunteerId: z.number().int(),
+        chapterId: z.number().int().nullable(),
+        localGroupId: z.number().int().nullable().optional(),
+      }),
+    )
     .handler(async ({ input, context }) => {
       const waiting = await prisma.chapterTransferRequest.findMany({
         where: { volunteerId: input.volunteerId, status: ChapterTransferStatus.pending },
         select: { id: true },
       })
       await prisma.$transaction((tx) =>
-        moveToChapter(tx, input.volunteerId, input.chapterId, context.volunteer.id),
+        moveToChapter(
+          tx,
+          input.volunteerId,
+          input.chapterId,
+          context.volunteer.id,
+          ChapterAuditAction.VOLUNTEER_REASSIGNED,
+          input.localGroupId ?? null,
+        ),
       )
       // The move cancels any request waiting, so nobody is left asked to answer it.
       for (const { id } of waiting) await clearNotifications('chapter_transfer_request', id)

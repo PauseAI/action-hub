@@ -32,6 +32,17 @@ export async function moveToChapter(
   if (result.status !== 200) throw new Error(`Move failed: ${JSON.stringify(result.body)}`)
 }
 
+/** Opens a local group in `country`'s chapter, returning its id. */
+export async function createLocalGroup(
+  baseUrl: string,
+  country: string,
+  name: string,
+): Promise<number> {
+  const result = await adminApi(baseUrl).admin.localGroups.create({ body: { name, country } })
+  if (result.status !== 200) throw new Error(`Group failed: ${JSON.stringify(result.body)}`)
+  return result.body.id
+}
+
 /** Puts a member of a chapter on its staff. */
 export async function makeChapterStaff(
   baseUrl: string,
