@@ -272,7 +272,7 @@ describe('ProjectEditor — new volunteer proposal', () => {
     )
     // Submit before the task's save lands would read the draft before the task is in it.
     // Remove only renders for a saved outline item.
-    await screen.findByRole('button', { name: 'Remove' }, { timeout: 20_000 })
+    await screen.findByRole('button', { name: 'Remove First step' }, { timeout: 20_000 })
     const submit = await screen.findByRole('button', { name: 'Submit' })
     await waitFor(() => expect(submit).toBeEnabled())
     await userEvent.click(submit)
@@ -335,7 +335,7 @@ describe('ProjectEditor — new volunteer proposal', () => {
       await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
     )
     // Publish counts the saved tasks, so it waits for the saved task's row.
-    await screen.findByRole('button', { name: 'Delete task' }, { timeout: 20_000 })
+    await screen.findByRole('button', { name: 'Delete task T1' }, { timeout: 20_000 })
     expect(screen.queryByRole('alert')).toBeNull()
     const draft = await prisma.workItem.findFirstOrThrow({
       where: { creatorId: admin.id, type: 'PROJECT' },
@@ -388,7 +388,7 @@ describe('ProjectEditor — a first task typed while the autosave lands', () => 
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
     )
-    expect(await screen.findByRole('button', { name: 'Delete task' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Delete task T1' })).toBeInTheDocument()
     expect(
       await prisma.workItem.findFirst({ where: { title: 'T1', creatorId: admin.id } }),
     ).toMatchObject({ description: 'detail' })
@@ -568,20 +568,24 @@ describe('ProjectEditor — editing an existing project', () => {
     fireEvent.change(taskTitle, { target: { value: 'New title' } })
     blur(taskTitle)
     await waitFor(async () => expect((await row(task.id)).title).toBe('New title'))
+    // A blank title is never saved: the row goes on naming the task as saved, and folding it
+    // away puts the saved title back in the field.
     fireEvent.change(taskTitle, { target: { value: '   ' } })
     blur(taskTitle)
-    // A blank title is never saved, so the row goes on naming the task as saved.
-    expect(
-      await screen.findByRole('button', { name: 'Done editing New title' }),
-    ).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Done editing New title' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit New title' }))
+    expect(screen.getByDisplayValue('New title')).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('New title'), { target: { value: '   ' } })
     const taskDesc = screen.getByLabelText('Details (optional)', {
       selector: `#task-desc-${task.id}`,
     })
     fireEvent.change(taskDesc, { target: { value: 'more' } })
-    fireEvent.change(taskTitle, { target: { value: 'New title' } })
+    fireEvent.change(screen.getByLabelText('Task title', { selector: `#task-title-${task.id}` }), {
+      target: { value: 'New title' },
+    })
     blur(taskDesc)
     await waitFor(async () => expect((await row(task.id)).description).toBe('more'))
-    const deleteTaskButton = screen.getByRole('button', { name: 'Delete task' })
+    const deleteTaskButton = screen.getByRole('button', { name: 'Delete task New title' })
     await userEvent.click(deleteTaskButton)
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
@@ -666,7 +670,9 @@ describe('ProjectEditor — editing an existing project', () => {
     fireEvent.change(taskTitle, { target: { value: 'T2' } })
     blur(taskTitle)
     expect(await screen.findByText('Project or task not found')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    // The row names the task as saved, not the edit that failed.
+    expect(screen.getByRole('button', { name: 'Done editing T' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove T' }))
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }),
     )
@@ -819,6 +825,6 @@ describe('ProjectEditor — a planned project sent back for changes', () => {
     await mount({ projectId: project.id }, me)
     await screen.findByDisplayValue('Planned before')
     expect(screen.getByLabelText('Start date')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Delete task' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete task Real task' })).toBeInTheDocument()
   })
 })

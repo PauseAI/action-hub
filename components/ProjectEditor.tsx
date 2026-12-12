@@ -19,7 +19,7 @@ import Input from '@/components/ui/Input'
 import { P } from '@/components/Text'
 import Textarea from '@/components/ui/Textarea'
 import NewTaskForm, { type NewTask } from '@/components/NewTaskForm'
-import DraftTaskRow from '@/components/DraftTaskRow'
+import DraftTaskRow, { type TaskDraft } from '@/components/DraftTaskRow'
 import { useToast } from '@/lib/toast'
 import { toDateInputValue, fromDateInputValue } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
@@ -108,9 +108,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     projectId: number
     taskId: number
   } | null>(null)
-  const [taskDrafts, setTaskDrafts] = useState<
-    Record<number, { title: string; description: string }>
-  >({})
+  const [taskDrafts, setTaskDrafts] = useState<Record<number, TaskDraft>>({})
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')

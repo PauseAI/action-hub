@@ -23,7 +23,7 @@ export default function DraftTaskRow({
   deleting,
 }: {
   id: number
-  /** The title as saved, shown while the field is blank. */
+  /** The title as saved, which names the row: an edit that never saved doesn't show there. */
   savedTitle: string
   draft: TaskDraft
   outline: boolean
@@ -34,11 +34,20 @@ export default function DraftTaskRow({
 }) {
   const [open, setOpen] = useState(false)
   const deleteLabel = outline ? 'Remove' : 'Delete task'
-  const title = draft.title.trim() || savedTitle
+  const title = savedTitle
+  const toggle = () => {
+    // A blank title is never saved, so folding the row away puts the saved one back.
+    if (open && !draft.title.trim()) onChange({ ...draft, title: savedTitle })
+    setOpen((o) => !o)
+  }
   return (
     <div className="bg-brand-bg rounded-lg mb-2 border border-brand-border">
       <div className="flex items-center gap-1 py-1 pl-3 pr-1">
-        <span className="min-w-0 flex-1 truncate cursor-pointer" onClick={() => setOpen(true)}>
+        <span
+          className="min-w-0 flex-1 truncate cursor-pointer"
+          title={title}
+          onClick={() => setOpen(true)}
+        >
           {title}
         </span>
         <Button
@@ -48,7 +57,7 @@ export default function DraftTaskRow({
           aria-expanded={open}
           aria-controls={open ? `task-fields-${id}` : undefined}
           aria-label={`${open ? 'Done editing' : 'Edit'} ${title}`}
-          onClick={() => setOpen((o) => !o)}
+          onClick={toggle}
         >
           {open ? 'Done' : 'Edit'}
         </Button>
@@ -57,8 +66,9 @@ export default function DraftTaskRow({
           variant="ghost"
           size="sm"
           icon
-          aria-label={deleteLabel}
+          aria-label={`${deleteLabel} ${title}`}
           title={deleteLabel}
+          className="hover:text-error"
           onClick={onDelete}
           disabled={deleting}
         >
