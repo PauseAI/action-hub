@@ -7,7 +7,7 @@ import {
   signedInPage,
 } from '../fixtures'
 import { fake } from '../fake'
-import { ensureChapter, makeChapterStaff } from '../actions/chapters'
+import { createLocalGroup, ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 import { adminCreateProjectViaApi } from '../actions/projects'
 
@@ -242,6 +242,31 @@ test.describe('National chapters', () => {
     await move.getByRole('button', { name: 'Move' }).click()
     await expect(getAlert(adminPage)).toContainText('Moved', { timeout: 10_000 })
     await expect(adminPage.getByText('No national chapter yet')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test("A global admin moves a member into another chapter's local group", async ({
+    adminPage,
+    baseUrl,
+    snap,
+  }) => {
+    await ensureChapter(baseUrl, COUNTRY)
+    const group = fake.localGroupName()
+    await createLocalGroup(baseUrl, COUNTRY, group)
+    const member = await createApprovedVolunteer(baseUrl)
+
+    await adminPage.goto(`${baseUrl}/volunteers/${member.id}`)
+    const panel = adminPage.getByRole('region', { name: 'Manage' })
+    await panel.getByRole('button', { name: 'Move to another chapter' }).click({ timeout: 10_000 })
+    const move = adminPage.getByRole('dialog', {
+      name: `Move ${member.name} to another chapter?`,
+    })
+    await move.getByLabel('Move to').selectOption({ label: COUNTRY })
+    await move.getByLabel('Local group (optional)').selectOption({ label: group })
+    await expect(move).toContainText(`in ${group}.`)
+    await snap(adminPage, 'move chapter dialog with a local group')
+    await move.getByRole('button', { name: 'Move' }).click()
+    await expect(getAlert(adminPage)).toContainText('Moved', { timeout: 10_000 })
+    await expect(adminPage.getByText(group)).toBeVisible({ timeout: 10_000 })
   })
 
   test("A chapter lead signs a member out on every device from the member's profile", async ({
