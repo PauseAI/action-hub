@@ -143,12 +143,14 @@ describe('ProjectEditor — new volunteer proposal', () => {
       expect(await prisma.workItem.count({ where: { parentId: draft.id } })).toBe(1),
     )
     // The just-created draft's first load may have raced the task insert; the editor must still show it.
-    await waitFor(() => expect(screen.getByDisplayValue('First task')).toBeInTheDocument())
+    const edit = await screen.findByRole('button', { name: 'Edit First task' })
     expect(await prisma.workItem.findFirstOrThrow({ where: { parentId: draft.id } })).toMatchObject(
       { title: 'First task', isOutline: true, helpersWanted: null, featuredAsQuickTask: false },
     )
     expect(screen.getByLabelText('Outline item', { selector: '#new-task-title' })).toHaveValue('')
-    // Each item can carry a note.
+    // Each item is one line until opened, and can carry a note.
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull()
+    await userEvent.click(edit)
     expect(screen.getByLabelText('Note (optional)')).toBeInTheDocument()
   })
 
@@ -552,6 +554,14 @@ describe('ProjectEditor — editing an existing project', () => {
     await userEvent.click(screen.getByLabelText('This project needs an owner / lead'))
     await waitFor(async () => expect((await row(project.id)).assigneeId).toBeNull())
 
+    // A task is one line, its title opening it as well as Edit; Done folds it away again.
+    expect(screen.queryByDisplayValue('Old title')).toBeNull()
+    await userEvent.click(screen.getByText('Old title'))
+    expect(screen.getByDisplayValue('Old title')).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing Old title' }))
+    expect(screen.queryByDisplayValue('Old title')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Old title' }))
+
     // Task edits save on blur only when changed; delete asks for confirmation.
     const taskTitle = screen.getByDisplayValue('Old title')
     blur(taskTitle)
@@ -560,6 +570,10 @@ describe('ProjectEditor — editing an existing project', () => {
     await waitFor(async () => expect((await row(task.id)).title).toBe('New title'))
     fireEvent.change(taskTitle, { target: { value: '   ' } })
     blur(taskTitle)
+    // A blank title is never saved, so the row goes on naming the task as saved.
+    expect(
+      await screen.findByRole('button', { name: 'Done editing New title' }),
+    ).toBeInTheDocument()
     const taskDesc = screen.getByLabelText('Details (optional)', {
       selector: `#task-desc-${task.id}`,
     })
@@ -647,6 +661,7 @@ describe('ProjectEditor — editing an existing project', () => {
     await screen.findByDisplayValue('Fragile')
     // Pull the rug: the project disappears underneath the editor.
     await prisma.workItem.delete({ where: { id: draft.id } })
+    await userEvent.click(screen.getByRole('button', { name: 'Edit T' }))
     const taskTitle = screen.getByDisplayValue('T')
     fireEvent.change(taskTitle, { target: { value: 'T2' } })
     blur(taskTitle)

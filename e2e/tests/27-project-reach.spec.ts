@@ -17,7 +17,7 @@ test.describe('Project form: where a project happens', () => {
     await adminPage.getByRole('button', { name: 'Add task' }).click()
     await adminPage.waitForURL(/\/projects\/\d+\/edit/, { timeout: 15_000 })
     const id = Number(new URL(adminPage.url()).pathname.split('/')[2])
-    await expect(adminPage.locator('input[id^="task-title-"][value="Initial task"]')).toBeVisible({
+    await expect(adminPage.getByRole('button', { name: 'Edit Initial task' })).toBeVisible({
       timeout: 10_000,
     })
     await adminPage.getByRole('button', { name: 'Publish', exact: true }).click()

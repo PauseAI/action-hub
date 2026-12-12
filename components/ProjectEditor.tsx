@@ -19,6 +19,7 @@ import Input from '@/components/ui/Input'
 import { P } from '@/components/Text'
 import Textarea from '@/components/ui/Textarea'
 import NewTaskForm, { type NewTask } from '@/components/NewTaskForm'
+import DraftTaskRow from '@/components/DraftTaskRow'
 import { useToast } from '@/lib/toast'
 import { toDateInputValue, fromDateInputValue } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
@@ -1099,58 +1100,17 @@ export default function ProjectEditor(props: ProjectEditorProps) {
                   description: task.description ?? '',
                 }
                 return (
-                  <div
+                  <DraftTaskRow
                     key={task.id}
-                    className="bg-brand-bg rounded-lg p-4 mb-3 border border-brand-border"
-                  >
-                    <div className="mb-3">
-                      <FormLabel htmlFor={`task-title-${task.id}`} className="text-sm" required>
-                        {isSkeleton ? 'Outline item' : 'Task title'}
-                      </FormLabel>
-                      <Input
-                        id={`task-title-${task.id}`}
-                        type="text"
-                        value={draft.title}
-                        onChange={(e) =>
-                          setTaskDrafts((prev) => ({
-                            ...prev,
-                            [task.id]: { ...draft, title: e.target.value },
-                          }))
-                        }
-                        onBlur={() => handleTaskFieldBlur(projectId, task)}
-                        placeholder="e.g. Draft copy for homepage"
-                      />
-                    </div>
-                    <div className="mb-2">
-                      <FormLabel htmlFor={`task-desc-${task.id}`} className="text-sm">
-                        {isSkeleton ? 'Note (optional)' : 'Details (optional)'}
-                      </FormLabel>
-                      <Textarea
-                        id={`task-desc-${task.id}`}
-                        value={draft.description}
-                        onChange={(e) =>
-                          setTaskDrafts((prev) => ({
-                            ...prev,
-                            [task.id]: { ...draft, description: e.target.value },
-                          }))
-                        }
-                        onBlur={() => handleTaskFieldBlur(projectId, task)}
-                        placeholder="More detail about what needs doing…"
-                        className="min-h-14"
-                      />
-                    </div>
-                    <div className="flex justify-end mt-2">
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        onClick={() => setDeleteTaskTarget({ projectId, taskId: task.id })}
-                        disabled={deleteTaskMutation.isPending}
-                      >
-                        {isSkeleton ? 'Remove' : 'Delete task'}
-                      </Button>
-                    </div>
-                  </div>
+                    id={task.id}
+                    savedTitle={task.title}
+                    draft={draft}
+                    outline={isSkeleton}
+                    onChange={(next) => setTaskDrafts((prev) => ({ ...prev, [task.id]: next }))}
+                    onBlur={() => handleTaskFieldBlur(projectId, task)}
+                    onDelete={() => setDeleteTaskTarget({ projectId, taskId: task.id })}
+                    deleting={deleteTaskMutation.isPending}
+                  />
                 )
               })}
             <NewTaskForm
