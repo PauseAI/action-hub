@@ -15,7 +15,7 @@ const SHEET_ITEM =
 /**
  * What a person does with their account: their profile and settings, the theme, the
  * volunteer's view for staff, and signing out. A list in the sidebar's menu; a grid of buttons in
- * the phone's More sheet, which also reports a bug (the sidebar shows that outside its menu).
+ * the phone's More sheet.
  */
 export default function AccountActions({
   account,

@@ -12,7 +12,9 @@ const SEVERITY_LABELS: Record<string, string> = {
 /** Opens the bug form from the sidebar, or on a phone from More. */
 export async function openBugReportForm(page: Page): Promise<void> {
   const more = page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'More' })
-  const report = page.getByRole('complementary').getByRole('button', { name: 'Report a bug' })
+  const report = page
+    .getByRole('complementary')
+    .getByRole('button', { name: 'Report a bug or idea' })
   await expect(more.or(report)).toBeVisible({ timeout: 10_000 })
   if (await more.isVisible()) {
     await more.click()
