@@ -163,7 +163,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   })
   const chapterGroups = chapterInView === null ? [] : (localGroupsData?.groups ?? [])
 
-  const isDraft = projectId === undefined ? true : projectData?.status === 'draft'
+  // Until a draft this screen created has loaded, it is still the draft being written: its task
+  // form must stay mounted, or what is typed into it is lost when the autosave lands.
+  const isDraft = projectData ? projectData.status === 'draft' : initialVariant !== undefined
   // Owner-only fields (deadline, show timeline): the server holds the same line.
   const canEditOwnerFields =
     canEdit && (projectId === undefined || projectData?.permissions.includes('project.manage'))
@@ -173,10 +175,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   // Org-proposed AND template-originated drafts both skip review and publish straight live —
   // see the self-publish gate in server/routers/projects.ts:publishDraft. A template-originated
   // draft can't exist before a project id does, so `initialVariant` never needs to cover it.
-  const isOrgDraft =
-    projectId === undefined
-      ? initialVariant === 'admin'
-      : projectData?.isOrgProposed === true || (projectData?.templateOriginId ?? null) !== null
+  const isOrgDraft = projectData
+    ? projectData.isOrgProposed || projectData.templateOriginId !== null
+    : initialVariant === 'admin'
   // A volunteer's proposal is a skeleton: the idea, why, and a rough outline. Effort, dates and
   // skills wait for Planning, once it is approved. Org and template drafts skip Planning.
   // Until a lazily created draft has loaded, the variant that opened the screen decides. A

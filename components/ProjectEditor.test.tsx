@@ -324,7 +324,11 @@ describe('ProjectEditor — new volunteer proposal', () => {
     await userEvent.type(screen.getByLabelText('What to submit (optional)'), 'A link')
     // Not yet live, so its tasks can't go on the quick tasks page.
     expect(screen.queryByRole('checkbox', { name: /quick task/i })).toBeNull()
-    // The button reads "Adding…" while the title's autosave creates the draft.
+    // The title's autosave turns the button into a disabled "Adding…" while it creates the draft,
+    // which can happen between finding the button and clicking it, so the draft comes first.
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/\d+\/edit$/), {
+      timeout: 20_000,
+    })
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
     )
@@ -358,6 +362,34 @@ describe('ProjectEditor — new volunteer proposal', () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/projects/${draft.id}`), {
       timeout: 3000,
     })
+  })
+})
+
+describe('ProjectEditor — a first task typed while the autosave lands', () => {
+  it('keeps what was typed while the new draft loads', async () => {
+    const admin = await createAdmin()
+    await mount({ variant: 'admin' }, admin)
+    await waitFor(() => expect(localStorage.getItem('authToken')).toBeTruthy())
+    // The draft's first read is held, so the gap between its create and its load stays open.
+    const release = holdNextFetch('projects/getById')
+    await userEvent.type(screen.getByLabelText('Project title'), 'Org thing')
+    await userEvent.type(screen.getByLabelText('Task title'), 'T1')
+    await userEvent.click(screen.getByRole('button', { name: 'More details' }))
+    await userEvent.type(screen.getByLabelText('Details (optional)'), 'detail')
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/\d+\/edit$/), {
+      timeout: 20_000,
+    })
+    expect(screen.getByLabelText('Task title')).toHaveValue('T1')
+    expect(screen.getByLabelText('Details (optional)')).toHaveValue('detail')
+    release()
+    await waitFor(() => expect(requestsTo('projects/getById')).toHaveLength(1))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
+    )
+    expect(await screen.findByRole('button', { name: 'Delete task' })).toBeInTheDocument()
+    expect(
+      await prisma.workItem.findFirst({ where: { title: 'T1', creatorId: admin.id } }),
+    ).toMatchObject({ description: 'detail' })
   })
 })
 
