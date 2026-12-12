@@ -10,6 +10,7 @@ import { fake } from '../fake'
 import { createLocalGroup, ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 import { adminCreateProjectViaApi } from '../actions/projects'
+import { goToInbox } from '../actions/dashboard'
 
 // Germany's chapter is this spec's alone.
 const COUNTRY = 'Germany'
@@ -244,8 +245,9 @@ test.describe('National chapters', () => {
     await expect(adminPage.getByText('No national chapter yet')).toBeVisible({ timeout: 10_000 })
   })
 
-  test("A global admin moves a member into another chapter's local group", async ({
+  test("A global admin moves a member into another chapter's local group, and they are told", async ({
     adminPage,
+    browser,
     baseUrl,
     snap,
   }) => {
@@ -267,6 +269,20 @@ test.describe('National chapters', () => {
     await move.getByRole('button', { name: 'Move' }).click()
     await expect(getAlert(adminPage)).toContainText('Moved', { timeout: 10_000 })
     await expect(adminPage.getByText(group)).toBeVisible({ timeout: 10_000 })
+
+    const memberPage = await signedInPage(browser, member.token)
+    try {
+      await goToInbox(baseUrl, memberPage)
+      await expect(memberPage.getByText(`Moved: you're now in ${COUNTRY}`)).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(
+        memberPage.getByText(`An admin moved you to ${COUNTRY}, in the local group ${group}.`),
+      ).toBeVisible()
+      await snap(memberPage, 'moved notice in the inbox')
+    } finally {
+      await memberPage.context().close()
+    }
   })
 
   test("A chapter lead signs a member out on every device from the member's profile", async ({

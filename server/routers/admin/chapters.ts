@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '@/lib/prisma'
-import { clearNotifications } from '@/lib/notify'
+import { clearNotifications, notifyUser } from '@/lib/notify'
 import { env } from '@/lib/env'
 import { listCountries } from '@/lib/countries-server'
 import { canAdminChapter, canAppointDeputies, type ChapterAccess } from '@/lib/chapter-access'
@@ -14,7 +14,7 @@ import {
   removeDeputy,
   removeLead,
 } from '@/lib/chapter-roles'
-import { sendAdminInviteEmail } from '@/lib/email'
+import { html, sendAdminInviteEmail } from '@/lib/email'
 import { InviteChapterStaffSchema } from '@/lib/schemas'
 import {
   ChapterAuditAction,
@@ -56,6 +56,28 @@ function assertCanAppointDeputies(access: ChapterAccess, chapterId: number) {
   if (!canAppointDeputies(access, chapterId)) {
     throw new ORPCError('FORBIDDEN', { message: 'Only the chapter lead appoints deputies' })
   }
+}
+
+/** Where a global admin moved someone, as `reassign` tells them. */
+type Reassignment = { chapter: string | null; group: string | null; leftChapter: boolean }
+
+/** Tells someone a global admin moved them: where to, and into which local group. */
+async function notifyReassigned(
+  volunteerId: number,
+  { chapter, group, leftChapter }: Reassignment,
+) {
+  const title = `Moved: you're now in ${chapter ?? 'the holding pool'}`
+  const roles = leftChapter
+    ? ' Any role you held in your old chapter has ended; your projects and teams are as they were.'
+    : ''
+  const body = chapter
+    ? `An admin moved you to ${chapter}${group ? `, in the local group ${group}` : ''}.${roles}`
+    : 'An admin moved you out of your chapter. You can ask to join a chapter from your settings.'
+  await notifyUser(volunteerId, 'chapter_reassigned', title, body, '/settings', {
+    message: html`${body}`,
+    ctaLabel: 'Open your settings',
+    ctaUrl: '/settings',
+  })
 }
 
 export const adminChaptersRouter = {
@@ -235,18 +257,38 @@ export const adminChaptersRouter = {
         where: { volunteerId: input.volunteerId, status: ChapterTransferStatus.pending },
         select: { id: true },
       })
-      await prisma.$transaction((tx) =>
-        moveToChapter(
+      const { volunteerId, chapterId } = input
+      const localGroupId = input.localGroupId ?? null
+      const moved = await prisma.$transaction(async (tx): Promise<Reassignment | null> => {
+        const before = await tx.volunteer.findUnique({
+          where: { id: volunteerId },
+          select: { nationalChapterId: true },
+        })
+        const changed = await moveToChapter(
           tx,
-          input.volunteerId,
-          input.chapterId,
+          volunteerId,
+          chapterId,
           context.volunteer.id,
           ChapterAuditAction.VOLUNTEER_REASSIGNED,
-          input.localGroupId ?? null,
-        ),
-      )
+          localGroupId,
+        )
+        if (!changed) return null
+        const name = { select: { name: true } }
+        return {
+          chapter: chapterId
+            ? (await tx.nationalChapter.findUniqueOrThrow({ where: { id: chapterId }, ...name }))
+                .name
+            : null,
+          group: localGroupId
+            ? (await tx.localGroup.findUniqueOrThrow({ where: { id: localGroupId }, ...name })).name
+            : null,
+          leftChapter: Boolean(before?.nationalChapterId),
+        }
+      })
+      if (!moved) return { message: 'Already there' }
       // The move cancels any request waiting, so nobody is left asked to answer it.
       for (const { id } of waiting) await clearNotifications('chapter_transfer_request', id)
+      await notifyReassigned(volunteerId, moved)
       return { message: 'Moved' }
     }),
 

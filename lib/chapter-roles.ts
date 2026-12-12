@@ -193,7 +193,8 @@ async function dropRoles(tx: Tx, volunteerId: number, actorId: number | null) {
  * Moves a volunteer into `chapterId` (null: the holding pool). Their country follows the
  * chapter's, their local group belonged to the old chapter so it goes (replaced by `localGroupId`,
  * one of the new chapter's groups, when given), and so do any staff role and pending transfer
- * request. The projects and teams they are on are left alone.
+ * request. The projects and teams they are on are left alone. False when they are already there,
+ * which changes nothing.
  */
 export async function moveToChapter(
   tx: Tx,
@@ -202,7 +203,7 @@ export async function moveToChapter(
   actorId: number | null,
   action: ChapterAuditAction = ChapterAuditAction.VOLUNTEER_REASSIGNED,
   localGroupId: number | null = null,
-) {
+): Promise<boolean> {
   const volunteer = await tx.volunteer.findFirst({
     where: { id: volunteerId, deletedAt: null },
     select: { id: true, nationalChapterId: true },
@@ -219,7 +220,7 @@ export async function moveToChapter(
       throw new ORPCError('BAD_REQUEST', { message: 'They are already in that chapter' })
     }
   }
-  if (volunteer.nationalChapterId === chapterId) return
+  if (volunteer.nationalChapterId === chapterId) return false
   const chapter = chapterId
     ? await tx.nationalChapter.findUnique({ where: { id: chapterId } })
     : null
@@ -247,4 +248,5 @@ export async function moveToChapter(
       ...(localGroupId !== null && { localGroupId }),
     },
   })
+  return true
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import {
   createAdmin,
@@ -20,6 +20,13 @@ const actions = async (chapterId: number) =>
       orderBy: { id: 'asc' },
     })
   ).map((e) => e.action)
+const moveNotices = async (volunteerId: number) =>
+  (
+    await prisma.notification.findMany({
+      where: { volunteerId, type: 'chapter_reassigned' },
+      orderBy: { id: 'asc' },
+    })
+  ).map((n) => n.title)
 
 describe('admin.chapters for a global admin', () => {
   it('opens a chapter for a listed country, placing the pool members who live there', async () => {
@@ -132,10 +139,18 @@ describe('admin.chapters for a global admin', () => {
     ).toBe('cancelled')
     expect(await actions(from.id)).toEqual(['LEAD_REMOVED'])
     expect(await actions(to.id)).toEqual(['VOLUNTEER_REASSIGNED'])
+    expect(await moveNotices(lead.id)).toEqual([`Moved: you're now in ${to.name}`])
+    await vi.waitFor(() => expect(emails.to(lead.email!)).toHaveLength(1))
+    expect(emails.lastTo(lead.email!).subject).toBe(`Moved: you're now in ${to.name}`)
+    expect(emails.lastTo(lead.email!).html).toContain(`An admin moved you to ${to.name}.`)
 
-    // Moving to where they already are changes nothing; the pool keeps the country they gave.
-    await c.admin.chapters.reassign({ volunteerId: lead.id, chapterId: to.id })
+    // Moving to where they already are changes nothing and tells nobody; the pool keeps the
+    // country they gave.
+    expect(await c.admin.chapters.reassign({ volunteerId: lead.id, chapterId: to.id })).toEqual({
+      message: 'Already there',
+    })
     expect(await actions(to.id)).toEqual(['VOLUNTEER_REASSIGNED'])
+    expect(await moveNotices(lead.id)).toHaveLength(1)
     const deputy = await createChapterDeputy(to)
     await c.admin.chapters.reassign({ volunteerId: deputy.id, chapterId: null })
     expect(await prisma.volunteer.findUniqueOrThrow({ where: { id: deputy.id } })).toMatchObject({
@@ -143,6 +158,10 @@ describe('admin.chapters for a global admin', () => {
       country: to.country,
     })
     expect(await prisma.chapterDeputy.findUnique({ where: { volunteerId: deputy.id } })).toBeNull()
+    expect(await moveNotices(deputy.id)).toEqual(["Moved: you're now in the holding pool"])
+    await vi.waitFor(() =>
+      expect(emails.lastTo(deputy.email!).html).toContain('ask to join a chapter'),
+    )
 
     await expect(
       c.admin.chapters.reassign({ volunteerId: 999_999, chapterId: to.id }),
@@ -190,6 +209,11 @@ describe('admin.chapters for a global admin', () => {
       where: { targetVolunteerId: member.id, action: 'VOLUNTEER_REASSIGNED' },
     })
     expect(event.details).toEqual({ fromChapterId: from.id, localGroupId: target.id })
+    await vi.waitFor(() =>
+      expect(emails.lastTo(member.email!).html).toContain(
+        `An admin moved you to ${to.name}, in the local group New group.`,
+      ),
+    )
 
     // Already in that chapter, a group is refused rather than dropped on a move that does nothing.
     const other = await group(to, 'Other group')
@@ -209,6 +233,23 @@ describe('admin.chapters for a global admin', () => {
         localGroupId: target.id,
       }),
     ).rejects.toMatchObject(badRequest)
+
+    // Placed from the pool, they had no chapter, so no role to lose.
+    await c.admin.chapters.reassign({ volunteerId: pooled.id, chapterId: to.id })
+    await vi.waitFor(() => expect(emails.to(pooled.email!)).toHaveLength(1))
+    expect(emails.lastTo(pooled.email!).html).not.toContain('Any role')
+
+    // Someone who chose In app for these hears in the Inbox only.
+    const quiet = await createMember(from)
+    await prisma.notificationPreference.create({
+      data: { volunteerId: quiet.id, type: 'chapter_reassigned', delivery: 'in_app' },
+    })
+    await c.admin.chapters.reassign({ volunteerId: quiet.id, chapterId: to.id })
+    expect(await moveNotices(quiet.id)).toEqual([`Moved: you're now in ${to.name}`])
+    // A move sent after theirs has been emailed, so theirs would have been too.
+    await c.admin.chapters.reassign({ volunteerId: pooled.id, chapterId: from.id })
+    await vi.waitFor(() => expect(emails.to(pooled.email!)).toHaveLength(2))
+    expect(emails.to(quiet.email!)).toEqual([])
   })
 })
 

@@ -55,8 +55,8 @@ export default function AdminChaptersPage() {
 
   const reassignMutation = useMutation({
     ...orpc.admin.chapters.reassign.mutationOptions(),
-    onSuccess: () => {
-      showToast('Moved', 'success')
+    onSuccess: (result) => {
+      showToast(result.message, 'success')
       refresh()
     },
     onError,
