@@ -238,6 +238,18 @@ describe('admin.chapters for a global admin', () => {
     await c.admin.chapters.reassign({ volunteerId: pooled.id, chapterId: to.id })
     await vi.waitFor(() => expect(emails.to(pooled.email!)).toHaveLength(1))
     expect(emails.lastTo(pooled.email!).html).not.toContain('Any role')
+
+    // Someone who chose In app for these hears in the Inbox only.
+    const quiet = await createMember(from)
+    await prisma.notificationPreference.create({
+      data: { volunteerId: quiet.id, type: 'chapter_reassigned', delivery: 'in_app' },
+    })
+    await c.admin.chapters.reassign({ volunteerId: quiet.id, chapterId: to.id })
+    expect(await moveNotices(quiet.id)).toEqual([`Moved: you're now in ${to.name}`])
+    // A move sent after theirs has been emailed, so theirs would have been too.
+    await c.admin.chapters.reassign({ volunteerId: pooled.id, chapterId: from.id })
+    await vi.waitFor(() => expect(emails.to(pooled.email!)).toHaveLength(2))
+    expect(emails.to(quiet.email!)).toEqual([])
   })
 })
 

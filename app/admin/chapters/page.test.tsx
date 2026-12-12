@@ -59,6 +59,22 @@ describe('national chapters list', () => {
     )
   })
 
+  it('says so when someone in a stale pool list is already in the chapter', async () => {
+    const admin = await createAdmin()
+    const chapter = await createChapter()
+    const placed = await createVolunteer({ name: 'Pia Placed' })
+    await renderApp(<AdminChaptersPage />, { as: admin })
+    await screen.findByRole('button', { name: `Move ${placed.name} to` })
+    await prisma.volunteer.update({
+      where: { id: placed.id },
+      data: { nationalChapterId: chapter.id },
+    })
+
+    await pick(`Move ${placed.name} to`, chapter.name)
+    await screen.findByText('Already there')
+    expect(screen.queryByText('Moved')).toBeNull()
+  })
+
   it('searches and filters the holding pool', async () => {
     const admin = await createAdmin()
     const noCountry = await createVolunteer({ name: 'Noel Nocountry', country: null })
