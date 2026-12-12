@@ -233,6 +233,11 @@ describe('admin.chapters for a global admin', () => {
         localGroupId: target.id,
       }),
     ).rejects.toMatchObject(badRequest)
+
+    // Placed from the pool, they had no chapter, so no role to lose.
+    await c.admin.chapters.reassign({ volunteerId: pooled.id, chapterId: to.id })
+    await vi.waitFor(() => expect(emails.to(pooled.email!)).toHaveLength(1))
+    expect(emails.lastTo(pooled.email!).html).not.toContain('Any role')
   })
 })
 

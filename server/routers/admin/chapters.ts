@@ -58,21 +58,20 @@ function assertCanAppointDeputies(access: ChapterAccess, chapterId: number) {
   }
 }
 
+/** Where a global admin moved someone, as `reassign` tells them. */
+type Reassignment = { chapter: string | null; group: string | null; leftChapter: boolean }
+
 /** Tells someone a global admin moved them: where to, and into which local group. */
 async function notifyReassigned(
   volunteerId: number,
-  chapterId: number | null,
-  localGroupId: number | null,
+  { chapter, group, leftChapter }: Reassignment,
 ) {
-  const chapter = chapterId
-    ? await prisma.nationalChapter.findUniqueOrThrow({ where: { id: chapterId } })
-    : null
-  const group = localGroupId
-    ? await prisma.localGroup.findUniqueOrThrow({ where: { id: localGroupId } })
-    : null
-  const title = `Moved: you're now in ${chapter ? chapter.name : 'the holding pool'}`
+  const title = `Moved: you're now in ${chapter ?? 'the holding pool'}`
+  const roles = leftChapter
+    ? ' Any role you held in your old chapter has ended; your projects and teams are as they were.'
+    : ''
   const body = chapter
-    ? `An admin moved you to ${chapter.name}${group ? `, in the local group ${group.name}` : ''}. Any role you held in your old chapter has ended; your projects and teams are as they were.`
+    ? `An admin moved you to ${chapter}${group ? `, in the local group ${group}` : ''}.${roles}`
     : 'An admin moved you out of your chapter. You can ask to join a chapter from your settings.'
   await notifyUser(volunteerId, 'chapter_reassigned', title, body, '/settings', {
     message: html`${body}`,
@@ -258,20 +257,38 @@ export const adminChaptersRouter = {
         where: { volunteerId: input.volunteerId, status: ChapterTransferStatus.pending },
         select: { id: true },
       })
-      const moved = await prisma.$transaction((tx) =>
-        moveToChapter(
+      const { volunteerId, chapterId } = input
+      const localGroupId = input.localGroupId ?? null
+      const moved = await prisma.$transaction(async (tx): Promise<Reassignment | null> => {
+        const before = await tx.volunteer.findUnique({
+          where: { id: volunteerId },
+          select: { nationalChapterId: true },
+        })
+        const changed = await moveToChapter(
           tx,
-          input.volunteerId,
-          input.chapterId,
+          volunteerId,
+          chapterId,
           context.volunteer.id,
           ChapterAuditAction.VOLUNTEER_REASSIGNED,
-          input.localGroupId ?? null,
-        ),
-      )
+          localGroupId,
+        )
+        if (!changed) return null
+        const name = { select: { name: true } }
+        return {
+          chapter: chapterId
+            ? (await tx.nationalChapter.findUniqueOrThrow({ where: { id: chapterId }, ...name }))
+                .name
+            : null,
+          group: localGroupId
+            ? (await tx.localGroup.findUniqueOrThrow({ where: { id: localGroupId }, ...name })).name
+            : null,
+          leftChapter: before?.nationalChapterId != null,
+        }
+      })
       if (!moved) return { message: 'Already there' }
       // The move cancels any request waiting, so nobody is left asked to answer it.
       for (const { id } of waiting) await clearNotifications('chapter_transfer_request', id)
-      await notifyReassigned(input.volunteerId, input.chapterId, input.localGroupId ?? null)
+      await notifyReassigned(volunteerId, moved)
       return { message: 'Moved' }
     }),
 

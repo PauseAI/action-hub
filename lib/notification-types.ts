@@ -253,7 +253,10 @@ const TYPES: Record<string, TypeInfo> = {
     default: 'email',
   },
   chapter_transfer_decided: { label: 'Your chapter transfer is decided', default: 'in_app' },
-  chapter_reassigned: { label: 'An admin moves you to another chapter', default: 'email' },
+  chapter_reassigned: {
+    label: 'An admin moves you to another chapter, or the holding pool',
+    default: 'email',
+  },
   account_deleted_impact: {
     label: 'Someone on your project deletes their account',
     default: 'email',
