@@ -59,10 +59,9 @@ You need:
 - A computer with Node 24 and a checkout of this repository's `main`, with `npm ci`, `psql`, and
   `pg_restore` 18 or newer: `pg_restore --version` says which. On a Mac, `npm run install:pg-tools`
   installs both; on Linux, install `postgresql-client-18` from https://www.postgresql.org/download/.
-  On Ubuntu with an older PostgreSQL also installed, run
-  `export PATH="/usr/lib/postgresql/18/bin:$PATH"` in the shell you restore from. Don't set
-  `PGCLUSTER=18/main` instead: Ubuntu's `pg_wrapper` then uses the local cluster's port, and the
-  connection to Render times out.
+  If `pg_restore --version` still shows an older version on Ubuntu, run
+  `export PATH="/usr/lib/postgresql/18/bin:$PATH"`. Setting `PGCLUSTER` instead also makes it use
+  your local cluster's port, and the connection to Render hangs.
 
 The values to enter, from Psono:
 
