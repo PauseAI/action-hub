@@ -352,13 +352,14 @@ describe('chapter moves staff ask for', () => {
     expect(await notices(destination.id, 'chapter_transfer_request')).toEqual([])
     expect(await clientAs(destination).chapterTransfers.list()).toEqual([])
 
-    // A global admin's direct move clears them too.
+    // A global admin's direct move clears them too, but one that leaves them where they are
+    // leaves the request waiting.
     const again = await createMember(a)
     await clientAs(lead).chapterTransfers.requestFor({ volunteerId: again.id, toChapterId: b.id })
-    await clientAs(await createAdmin()).admin.chapters.reassign({
-      volunteerId: again.id,
-      chapterId: b.id,
-    })
+    const admin = clientAs(await createAdmin())
+    await admin.admin.chapters.reassign({ volunteerId: again.id, chapterId: a.id })
+    expect(await notices(destination.id, 'chapter_transfer_request')).toHaveLength(1)
+    await admin.admin.chapters.reassign({ volunteerId: again.id, chapterId: b.id })
     expect(await notices(destination.id, 'chapter_transfer_request')).toEqual([])
   })
 
