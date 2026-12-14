@@ -70,8 +70,8 @@ test.describe('Proposal triage', () => {
       nationalChapterId: number | null
     }
     const team = await createTeamIn(baseUrl, me.nationalChapterId)
-    const assigned = await team.adminApi.teams.assignMember({
-      body: { teamId: team.id, volunteerId: me.id, role: 'leader' },
+    const assigned = await team.adminApi.admin.teams.setLeader({
+      body: { teamId: team.id, volunteerId: me.id },
     })
     expect(assigned.status).toBe(200)
 
