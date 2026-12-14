@@ -132,6 +132,25 @@ describe('auth.login', () => {
 })
 
 describe('auth.signup', () => {
+  it('takes an application with no bio or skills, by either route', async () => {
+    const { bio: _b, ...noBio } = signupInput('nobio@example.com')
+    await anon().auth.signup(noBio)
+    const { email: _e, password: _p, name: _n, ...form } = noBio
+    google.accept('no-bio', { email: 'nobio.google@example.com', name: 'No Bio' })
+    await anon().auth.completeGoogleSignup({ ...form, credential: 'no-bio' })
+    for (const email of ['nobio@example.com', 'nobio.google@example.com']) {
+      const row = await prisma.volunteer.findFirstOrThrow({
+        where: { email },
+        include: { skills: true },
+      })
+      expect(row).toMatchObject({ bio: null, approvalStatus: 'pending' })
+      expect(row.skills).toEqual([])
+    }
+    await expect(
+      anon().auth.signup({ ...signupInput('short@example.com'), bio: 'short' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  })
+
   it('creates a pending applicant, sends a confirmation, and alerts admins', async () => {
     const admin = await createAdmin()
     const skill = await createSkill()

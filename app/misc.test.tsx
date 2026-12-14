@@ -64,6 +64,10 @@ describe('static pages', () => {
     expect(screen.getByText('Page not found')).toBeInTheDocument()
     await renderApp(<Landing />)
     expect(screen.getAllByRole('link', { name: 'Apply to join' }).length).toBeGreaterThan(0)
+    // Action Hub is PauseAI's, not PauseAI UK's: nothing on it sends visitors to pauseai.uk.
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href')).not.toMatch(/pauseai\.uk/)
+    }
   })
 
   it('sitemap and robots derive from APP_URL', () => {

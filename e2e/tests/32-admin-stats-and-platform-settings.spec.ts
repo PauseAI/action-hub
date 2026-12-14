@@ -78,7 +78,8 @@ test.describe('Admin Platform Settings', () => {
       await page.getByLabel('Email', { exact: true }).fill('country.checker@example.com')
       await page.getByLabel('Password', { exact: true }).fill('a-long-password')
       await page.getByLabel('Confirm password').fill('a-long-password')
-      await page.getByRole('button', { name: 'Next: About you' }).click()
+      await page.getByRole('button', { name: 'Next: Contact details' }).click()
+      await page.getByRole('button', { name: 'Next: Location' }).click()
       await page.getByLabel('Select country', { exact: true }).click()
       await page.getByRole('searchbox', { name: 'Select country' }).fill('Aus')
     }
