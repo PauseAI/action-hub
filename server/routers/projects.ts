@@ -2080,8 +2080,10 @@ export const projectsRouter = {
           })
         }
         await assertTeamInChapter(context.access, body.teamId, project.nationalChapterId)
-        if (body.teamId !== null && !triages && UNAPPROVED_STATUSES.includes(project.status)) {
-          await assertLeadsTeam(volunteer.id, body.teamId)
+        if (!triages && UNAPPROVED_STATUSES.includes(project.status)) {
+          for (const team of [project.teamId, body.teamId]) {
+            if (team !== null) await assertLeadsTeam(volunteer.id, team)
+          }
         }
         data.teamId = body.teamId
       }

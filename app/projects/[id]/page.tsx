@@ -1555,8 +1555,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     reviewMutation.mutate({
       id: parseInt(idParam, 10),
       status: reviewStatus as 'approved' | 'needs_discussion',
-      urgency: reviewPriority as (typeof PRIORITIES)[number],
-      teamId: reviewTeam ? Number(reviewTeam) : null,
+      // Only what the reviewer chose: what the project already has may predate these rules.
+      ...(reviewUrgency !== null ? { urgency: reviewUrgency as (typeof PRIORITIES)[number] } : {}),
+      ...(reviewTeamId !== null ? { teamId: reviewTeamId ? Number(reviewTeamId) : null } : {}),
       ...(reviewStatus === 'needs_discussion' ? { comment: reviewMessage } : {}),
     })
   }

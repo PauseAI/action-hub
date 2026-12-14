@@ -146,7 +146,7 @@ export const adminProjectsRouter = {
       // Its priority and team, which the reviewer sets along with the verdict.
       const triage: { urgency?: string; teamId?: number | null } = {}
       if (input.urgency !== undefined) triage.urgency = input.urgency
-      if (input.teamId !== undefined) {
+      if (input.teamId !== undefined && input.teamId !== project.teamId) {
         await assertTeamInChapter(context.access, input.teamId, project.nationalChapterId)
         triage.teamId = input.teamId
       }

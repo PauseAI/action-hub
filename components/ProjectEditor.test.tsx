@@ -420,6 +420,49 @@ describe('ProjectEditor — priority, type and team on a proposal', () => {
     expect((await writeDraft(me.id)).teamId).toBe(led.id)
   })
 
+  it('offers no team a leader leads in another chapter, nor moves one a reviewer chose', async () => {
+    const [chapter, other] = [await createChapter(), await createChapter()]
+    const me = await createMember(chapter)
+    const abroad = await createTeam({ nationalChapterId: other.id })
+    const chosen = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({
+      data: { teamId: abroad.id, volunteerId: me.id, role: 'leader' },
+    })
+    await mount({ variant: 'volunteer', teamId: abroad.id }, me)
+    await screen.findByLabelText('Project title')
+    expect((await writeDraft(me.id)).teamId).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+
+    cleanup()
+    const project = await createProject({
+      creatorId: me.id,
+      assigneeId: me.id,
+      status: 'needs_discussion',
+      nationalChapterId: chapter.id,
+      teamId: chosen.id,
+      title: 'Placed',
+    })
+    await mount({ projectId: project.id }, me)
+    await screen.findByDisplayValue('Placed')
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+  })
+
+  it('puts a global admin’s project in the chapter of the team it was opened from', async () => {
+    const admin = await createAdmin()
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await mount({ variant: 'admin', teamId: team.id }, admin)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select chapter' })).toHaveTextContent(
+        chapter.name,
+      ),
+    )
+    expect(await writeDraft(admin.id)).toMatchObject({
+      teamId: team.id,
+      nationalChapterId: chapter.id,
+    })
+  })
+
   it('starts in the team it was opened from, and lets staff set the priority', async () => {
     const chapter = await createChapter()
     const me = await createChapterLead(chapter)

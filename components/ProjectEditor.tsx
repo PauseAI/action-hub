@@ -24,6 +24,7 @@ import { useToast } from '@/lib/toast'
 import { toDateInputValue, fromDateInputValue } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
 import { PRIORITY_OPTIONS } from '@/lib/project-priority'
+import { UNAPPROVED_STATUSES } from '@/lib/project-status'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import type { AppRouter } from '@/server/router'
 
@@ -144,7 +145,6 @@ export default function ProjectEditor(props: ProjectEditorProps) {
 
   const { data: teamsData } = useQuery(orpc.teams.list.queryOptions())
   const teams = teamsData?.teams ?? []
-  const ledTeams = teams.filter((t) => t.viewerRole === 'leader')
 
   const { data: projectData, isPending: loadingProject } = useQuery({
     ...orpc.projects.getById.queryOptions({ input: { id: projectId ?? 0 } }),
@@ -193,23 +193,50 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   const canTriage = projectData
     ? projectData.permissions.includes('project.triage')
     : isStaffUser(user)
+  // The server's line: until approved, anyone else moves a proposal only among the teams they
+  // lead in its chapter, and leaves alone a team its reviewers chose.
+  const isProposal = projectData ? UNAPPROVED_STATUSES.includes(projectData.status) : true
+  const ledTeams = teams.filter(
+    (t) => t.viewerRole === 'leader' && t.nationalChapterId === chapterInView,
+  )
   const teamOptions =
-    canTriage || !isSkeleton
+    canTriage || !isProposal
       ? teams
-      : teams.filter((t) => t.viewerRole === 'leader' || String(t.id) === teamId)
+      : teamId === '' || ledTeams.some((t) => String(t.id) === teamId)
+        ? ledTeams
+        : []
 
-  // A new project starts in the team it was opened from, or the one team its creator leads.
+  // A new project starts in the team it was opened from, or a leader's proposal in the one team
+  // they lead. A global admin's goes in that team's chapter.
   const teamDefaulted = useRef(false)
   const startingTeamId = props.projectId === undefined ? props.teamId : undefined
   useEffect(() => {
     if (teamDefaulted.current || projectId !== undefined || !teamsData || !user) return
     teamDefaulted.current = true
+    const startable = isGlobal
+      ? teams
+      : canTriage
+        ? teams.filter((t) => t.nationalChapterId === chapterInView)
+        : ledTeams
     const start =
-      (canTriage ? teams : ledTeams).find((t) => t.id === startingTeamId) ??
-      (ledTeams.length === 1 ? ledTeams[0] : null)
+      startable.find((t) => t.id === startingTeamId) ??
+      (!canTriage && ledTeams.length === 1 ? ledTeams[0] : null)
+    if (!start) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (start) setTeamId(String(start.id))
-  }, [teamsData, user, teams, ledTeams, canTriage, startingTeamId, projectId])
+    setTeamId(String(start.id))
+    if (isGlobal)
+      setChapterValue(start.nationalChapterId === null ? POOL : String(start.nationalChapterId))
+  }, [
+    teamsData,
+    user,
+    teams,
+    ledTeams,
+    canTriage,
+    isGlobal,
+    chapterInView,
+    startingTeamId,
+    projectId,
+  ])
 
   useEffect(() => {
     if (!projectData || initialized) return

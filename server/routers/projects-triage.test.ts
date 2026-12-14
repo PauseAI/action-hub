@@ -120,9 +120,31 @@ describe('a proposal’s priority and team', () => {
       urgency: 'high',
       teamId: led.id,
     })
+    // Nor can its proposer take it out of the team a reviewer chose.
+    await expect(clientAs(volunteer).projects.update({ id, teamId: null })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
     await clientAs(volunteer).projects.resubmit({ id })
     await clientAs(lead).admin.projects.review({ id, status: 'approved', teamId: team.id })
     expect(await row(id)).toMatchObject({ status: 'ready', urgency: 'high', teamId: team.id })
+
+    // A review that leaves them alone keeps what the project has, whatever that is.
+    const odd = await clientAs(volunteer).projects.create({ ...proposal, wantToOwn: true })
+    await clientAs(volunteer).projects.publishDraft({ id: odd.id })
+    await prisma.workItem.update({
+      where: { id: odd.id },
+      data: { urgency: 'urgent', teamId: elsewhere.id },
+    })
+    await clientAs(lead).admin.projects.review({
+      id: odd.id,
+      status: 'approved',
+      teamId: elsewhere.id,
+    })
+    expect(await row(odd.id)).toMatchObject({
+      status: 'ready',
+      urgency: 'urgent',
+      teamId: elsewhere.id,
+    })
 
     // Once approved, its owner runs it and may move it to any of the chapter's teams, but the
     // priority stays its reviewers'.
