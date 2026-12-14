@@ -5,7 +5,15 @@ import { env } from '@/lib/env'
 export const dynamic = 'force-dynamic'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const routes = ['', '/login', '/signup', '/forgot-password', '/privacy', '/local-groups']
+  const routes = [
+    '',
+    '/login',
+    '/signup',
+    '/forgot-password',
+    '/privacy',
+    '/terms',
+    '/local-groups',
+  ]
 
   return routes.map((route) => ({
     url: `${env.APP_URL}${route}`,

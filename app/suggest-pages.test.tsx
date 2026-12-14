@@ -17,6 +17,7 @@ import SuggestPage from './suggest/page'
 import SuggestTeamPage from './suggest-team/page'
 import SuggestLocalGroupPage from './suggest-local-group/page'
 import PrivacyPage from './privacy/page'
+import TermsPage from './terms/page'
 
 describe('/suggest', () => {
   it('sends first-time proposers to the form, and lists drafts otherwise', async () => {
@@ -175,8 +176,46 @@ describe('/privacy', () => {
       'href',
       'mailto:privacy@pauseai.info',
     )
+    expect(screen.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
     expect(
       screen.getByText(/a reminder after 14 days, a final warning after 21, and after 28 days/),
     ).toBeInTheDocument()
+  })
+})
+
+describe('/terms', () => {
+  it('names the operator, links the codes of conduct and the privacy policy, and gives contacts', async () => {
+    await renderApp(<TermsPage />)
+    expect(screen.getByRole('heading', { name: 'Terms of service', level: 1 })).toBeInTheDocument()
+    expect(screen.getByText(/Last updated \d{1,2} \w+ \d{4}/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Stichting PauseAI/).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Code of Conduct' })[0]).toHaveAttribute(
+      'href',
+      'https://pauseai.info/code-of-conduct',
+    )
+    expect(screen.getByRole('link', { name: 'Protesters Code of Conduct' })).toHaveAttribute(
+      'href',
+      'https://pauseai.info/protesters-code-of-conduct',
+    )
+    expect(screen.getByRole('link', { name: 'Volunteer Agreement' })).toHaveAttribute(
+      'href',
+      'https://pauseai.info/volunteer-agreement',
+    )
+    for (const link of screen.getAllByRole('link', { name: 'privacy policy' })) {
+      expect(link).toHaveAttribute('href', '/privacy')
+    }
+    expect(screen.getAllByRole('link', { name: 'safeguarding@pauseai.info' })[0]).toHaveAttribute(
+      'href',
+      'mailto:safeguarding@pauseai.info',
+    )
+    expect(screen.getAllByRole('link', { name: 'tech-support@pauseai.info' })[0]).toHaveAttribute(
+      'href',
+      'mailto:tech-support@pauseai.info',
+    )
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings?tab=account',
+    )
+    expect(screen.getByText(/governed by Dutch law/)).toBeInTheDocument()
   })
 })

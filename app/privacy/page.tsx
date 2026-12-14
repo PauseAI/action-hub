@@ -238,6 +238,8 @@ export default function PrivacyPage() {
               <TextLink href="https://pauseai.info/legal" target="_blank" rel="noopener noreferrer">
                 Legal information
               </TextLink>
+              <br />
+              <TextLink href="/terms">Terms of service</TextLink>
             </P>
             <P className="text-text-light mt-3">
               If you are not satisfied with how we handle your data, you have the right to lodge a

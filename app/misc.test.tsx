@@ -72,6 +72,7 @@ describe('static pages', () => {
 
   it('sitemap and robots derive from APP_URL', () => {
     expect(sitemap().map((e) => e.url)).toContain('http://localhost:3000/privacy')
+    expect(sitemap().map((e) => e.url)).toContain('http://localhost:3000/terms')
     expect(robots().sitemap).toBe('http://localhost:3000/sitemap.xml')
   })
 

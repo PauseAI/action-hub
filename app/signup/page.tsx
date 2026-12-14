@@ -594,7 +594,11 @@ export default function SignupPage() {
       <P className="text-sm text-text-light mt-3">
         People on the projects you join can always reach you. Once you&apos;ve applied you can add
         your skills and a few lines about yourself, and choose which emails you get, in your
-        settings. You can delete your account at any time.{' '}
+        settings. You can delete your account at any time. By applying you agree to our{' '}
+        <Link className="text-primary-text underline" href="/terms" target="_blank">
+          terms of service
+        </Link>
+        .{' '}
         <Link className="text-primary-text underline" href="/privacy" target="_blank">
           Read our privacy policy
         </Link>
