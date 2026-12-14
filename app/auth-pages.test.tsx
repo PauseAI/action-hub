@@ -7,6 +7,8 @@ import {
   createSuperAdmin,
   TEST_PASSWORD,
   createStaffInvite,
+  createTeam,
+  createProject,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import { emails } from '@/test/fakes/email'
@@ -178,6 +180,61 @@ describe('verify email', () => {
       '/dashboard',
     )
     expect(screen.queryByRole('link', { name: 'Browse projects' })).toBeNull()
+  })
+
+  it('sends someone a team invite let in to the project it named', async () => {
+    const inviter = await createVolunteer()
+    const team = await createTeam({ name: 'Invited Team' })
+    const project = await createProject({ teamId: team.id, status: 'in_progress' })
+    const me = await createVolunteer({
+      email: 'invitee@example.org',
+      emailConfirmed: false,
+      approvalStatus: 'pending',
+    })
+    await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        projectId: project.id,
+        email: 'invitee@example.org',
+        invitedById: inviter.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await prisma.emailVerificationToken.create({
+      data: {
+        volunteerId: me.id,
+        token: 'verify-invitee',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await renderApp(<VerifyEmailPage />, { as: me, url: '/verify-email?token=verify-invitee' })
+    expect(await screen.findByRole('link', { name: 'Go to the project' })).toHaveAttribute(
+      'href',
+      `/projects/${project.id}`,
+    )
+    expect(screen.getByText(/You were invited, so you.re in/)).toBeInTheDocument()
+  })
+
+  it('sends someone a team invite let in to the team, when it named no project', async () => {
+    const inviter = await createVolunteer()
+    const team = await createTeam()
+    const me = await createVolunteer({ email: 'teamonly@example.org', emailConfirmed: false })
+    await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'teamonly@example.org',
+        invitedById: inviter.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await prisma.emailVerificationToken.create({
+      data: { volunteerId: me.id, token: 'verify-team', expiresAt: new Date(Date.now() + 60_000) },
+    })
+    await renderApp(<VerifyEmailPage />, { as: me, url: '/verify-email?token=verify-team' })
+    expect(await screen.findByRole('link', { name: 'Go to the team' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}`,
+    )
   })
 
   it('resends to the address of a signed-in volunteer without asking for it', async () => {

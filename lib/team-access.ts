@@ -35,3 +35,8 @@ export function canAppointTeamDeputies(access: ChapterAccess, team: Team, role: 
 }
 
 export const canSetTeamLeader = (access: ChapterAccess) => access.globalAdmin
+
+/** How long a team invite waits for someone to confirm the address it was sent to. */
+export const TEAM_INVITE_DAYS = 30
+/** The most addresses one invite takes. */
+export const TEAM_INVITE_MAX = 50

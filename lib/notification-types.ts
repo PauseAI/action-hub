@@ -52,7 +52,7 @@ const ROLE_TYPES: Record<Exclude<Role, 'everyone'>, string[]> = {
     'plan_slip',
     'account_deleted_impact',
   ],
-  team_lead: ['team_join_request'],
+  team_lead: ['team_join_request', 'team_invite_accepted'],
   quick_task_poster: ['request_taken', 'quick_task_submitted'],
   coordinator: ['call_answered'],
   staff: [
@@ -67,6 +67,7 @@ const ROLE_TYPES: Record<Exclude<Role, 'everyone'>, string[]> = {
     'new_bug_report',
     'bug_report_comment',
     'chapter_joined',
+    'team_invites_sent',
   ],
   technical: ['csp_violation_summary'],
 }
@@ -96,7 +97,13 @@ const DAILY_SUMMARY: Fixed = { shows: 'Daily summary', why: 'Set under Daily sum
 const TYPES: Record<string, TypeInfo> = {
   // Needs action
   new_interest: { label: 'Someone offers to help on a project you run', default: 'email' },
-  team_join_request: { label: 'Someone asks to join a team you lead', default: 'email' },
+  team_join_request: { label: 'Someone asks to join a team you run', default: 'email' },
+  team_invite_accepted: { label: 'Someone you invited joins your team', default: 'in_app' },
+  team_invite_added: { label: "You're added to a team you were invited to", default: 'email' },
+  team_invites_sent: {
+    label: "A team's leader or deputy invites people by email",
+    default: 'in_app',
+  },
   project_needs_discussion: { label: 'Your project proposal needs discussion', default: 'email' },
   project_resubmitted: {
     label: 'A project you asked to be changed is resubmitted',

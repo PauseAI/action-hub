@@ -28,6 +28,7 @@ const NEVER_MUTED = [
   'local_group_suggestion_reviewed',
   'account_deleted_impact',
   'chapter_reassigned',
+  'team_invite_added',
 ]
 
 describe('migrating muted categories', () => {

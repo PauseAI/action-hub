@@ -83,6 +83,8 @@ export const MERGE_REFERENCES = {
   'sessions.volunteer_id': 'delete',
   'skill_endorsements.endorsed_by_id': 'move',
   'skill_endorsements.volunteer_id': 'move',
+  'team_invites.accepted_by_id': 'move',
+  'team_invites.invited_by_id': 'move',
   'team_join_requests.reviewed_by_id': 'move',
   'team_join_requests.volunteer_id': 'move',
   'team_memberships.volunteer_id': 'move',

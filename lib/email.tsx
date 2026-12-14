@@ -18,6 +18,7 @@ import { StaffMergeConfirmEmail } from './emails/StaffMergeConfirmEmail'
 import { SUPPORT_EMAIL } from './support-email'
 import { SuspensionEmail } from './emails/SuspensionEmail'
 import { ChapterMemberInviteEmail } from './emails/ChapterMemberInviteEmail'
+import { TeamInviteEmail } from './emails/TeamInviteEmail'
 import { ProjectNotificationEmail } from './emails/ProjectNotificationEmail'
 import { AdminAlertEmail } from './emails/AdminAlertEmail'
 import { LocalGroupSuggestionEmail } from './emails/LocalGroupSuggestionEmail'
@@ -491,6 +492,48 @@ export async function sendChapterMemberInviteEmail({
       invitedBy,
       chapter.name,
     ),
+  )
+}
+
+export const teamInviteSubject = (invitedBy: string, teamName: string) =>
+  `${invitedBy} invited you to join ${teamName} on Action Hub`
+
+/** The sign-up page, with the invited address filled in. */
+export const teamSignupUrl = (email: string) =>
+  `${env.APP_URL}/signup?${new URLSearchParams({ email })}`
+
+export function buildTeamInviteHtml(
+  signupUrl: string,
+  invitedBy: string,
+  teamName: string,
+  projectTitle: string | null,
+): Promise<string> {
+  return render(
+    <TeamInviteEmail
+      signupUrl={signupUrl}
+      invitedBy={invitedBy}
+      teamName={teamName}
+      projectTitle={projectTitle}
+      appUrl={env.APP_URL}
+    />,
+  )
+}
+
+export async function sendTeamInviteEmail({
+  to,
+  invitedBy,
+  teamName,
+  projectTitle,
+}: {
+  to: string
+  invitedBy: string
+  teamName: string
+  projectTitle: string | null
+}): Promise<boolean> {
+  return sendEmail(
+    to,
+    teamInviteSubject(invitedBy, teamName),
+    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle),
   )
 }
 

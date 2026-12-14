@@ -1,4 +1,4 @@
-import { test, expect, readAdminToken, createApprovedVolunteer } from '../fixtures'
+import { test, expect, readAdminToken, createApprovedVolunteer, signedInPage } from '../fixtures'
 import { fake } from '../fake'
 import { createApiClient } from '../client'
 import {
@@ -267,6 +267,70 @@ test.describe('Teams', () => {
     const updated = await getTeamByName(baseUrl, teamName)
     expect(updated.members.find((m) => m.id === member.id)?.role).toBe('deputy')
     expect(updated.members.find((m) => m.id === leaderId)?.role).toBe('leader')
+  })
+
+  test('A team leader invites someone by email, who joins the team and project on confirming', async ({
+    volunteer,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const teamName = fake.teamName()
+    const team = await createTeamViaApi(baseUrl, teamName)
+    const leaderId = await getMyId(baseUrl, await volunteerToken(baseUrl, volunteer.page))
+    await adminApi(baseUrl).admin.teams.setLeader({
+      body: { teamId: team.id, volunteerId: leaderId },
+    })
+    const projectTitle = fake.projectTitle()
+    const projectId = await adminCreateProjectViaApi(baseUrl, projectTitle, fake.note(), {
+      teamId: team.id,
+    })
+    const invitee = fake.person()
+
+    const { page } = volunteer
+    await navigateToAdminTeamDetail(baseUrl, page, team.id)
+    const invites = page.getByRole('region', { name: 'Invite by email' })
+    await invites.getByLabel('Email addresses').fill(`${invitee.name} <${invitee.email}>`)
+    await invites.getByRole('button', { name: 'Project to add them to' }).click()
+    await page.getByRole('option', { name: projectTitle }).click()
+    await snap(page, 'invite form filled')
+    await invites.getByRole('button', { name: 'Invite', exact: true }).click()
+    await expect(page.getByText('Invited 1 address')).toBeVisible({ timeout: 10_000 })
+    await expect(invites.getByText(invitee.email)).toBeVisible()
+
+    // They sign up with the invited address, then follow the confirmation link.
+    const signup = await createApiClient(baseUrl).auth.signup({
+      body: {
+        name: invitee.name,
+        email: invitee.email,
+        password: 'testpassword1',
+        bio: 'e2e test bio, at least twenty characters long',
+        country: 'UK',
+        availabilityHoursPerWeek: 5,
+        applicationMessage: 'e2e test application message',
+      },
+    })
+    expect(signup.status).toBe(200)
+    const { token, emailVerificationToken } = signup.body as {
+      token: string
+      emailVerificationToken: string
+    }
+    const inviteePage = await signedInPage(browser, token)
+    try {
+      await inviteePage.goto(`${baseUrl}/verify-email?token=${emailVerificationToken}`)
+      const go = inviteePage.getByRole('link', { name: 'Go to the project' })
+      await expect(go).toBeVisible({ timeout: 10_000 })
+      await snap(inviteePage, 'invitee confirmed and let in')
+      await go.click()
+      await inviteePage.waitForURL(`${baseUrl}/projects/${projectId}`)
+      await expect(inviteePage.getByRole('heading', { level: 1, name: projectTitle })).toBeVisible({
+        timeout: 10_000,
+      })
+    } finally {
+      await inviteePage.context().close()
+    }
+    const updated = await getTeamByName(baseUrl, teamName)
+    expect(updated.members.map((m) => m.name)).toContain(invitee.name)
   })
 
   test('Admin removes a member from a team', async ({ adminPage, baseUrl }) => {

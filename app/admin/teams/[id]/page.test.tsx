@@ -8,7 +8,9 @@ import {
   createTeam,
   createChapter,
   createChapterDeputy,
+  createProject,
 } from '@/test/factories'
+import { emails } from '@/test/fakes/email'
 import { renderApp } from '@/test/render'
 import { queryClient } from '@/lib/query-client'
 import { navigation } from '@/test/next-navigation'
@@ -257,6 +259,68 @@ describe('admin team detail — leader and deputies', () => {
     await screen.findByRole('heading', { name: 'Flaky Team' })
     localStorage.setItem('authToken', 'stale')
     await userEvent.click(screen.getByRole('button', { name: 'Make deputy' }))
+    await screen.findByText('Unauthorized')
+  })
+})
+
+describe('admin team detail — invites', () => {
+  it('lets a deputy invite people by email to the team and a project, and withdraw an invite', async () => {
+    const deputy = await createVolunteer({ name: 'Ina Deputy' })
+    const team = await createTeam({ name: 'Inviting Team' })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: deputy.id, role: 'deputy' },
+    })
+    const project = await createProject({ title: 'Big push', teamId: team.id, status: 'ready' })
+    await mount(team.id, deputy)
+    await screen.findByRole('heading', { name: 'Invite by email' })
+    await userEvent.type(
+      screen.getByLabelText('Email addresses'),
+      'Ann <ann@example.org>, bo@example.org',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Project to add them to' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Big push' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await screen.findByText('Invited 2 addresses')
+    expect(screen.getByLabelText('Email addresses')).toHaveValue('')
+    const waiting = await screen.findByRole('heading', { name: 'Waiting to join' })
+    const list = within(waiting.nextElementSibling as HTMLElement)
+    await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(2))
+    expect(list.getAllByText(/Big push · by Ina Deputy/)).toHaveLength(2)
+    expect(emails.lastTo('ann@example.org').html).toContain('Big push')
+    expect(
+      (await prisma.teamInvite.findMany({ where: { teamId: team.id } })).map((i) => i.projectId),
+    ).toEqual([project.id, project.id])
+
+    const ann = list.getByText('ann@example.org').closest('li') as HTMLElement
+    await userEvent.click(within(ann).getByRole('button', { name: 'Withdraw' }))
+    await screen.findByText('Invite to ann@example.org withdrawn')
+    await waitFor(() => expect(screen.queryByText('ann@example.org')).toBeNull())
+
+    await userEvent.type(screen.getByLabelText('Email addresses'), 'not-an-address@')
+    await userEvent.click(screen.getByRole('button', { name: 'Invite' }))
+    await screen.findByText('Not email addresses: not-an-address@')
+  })
+
+  it('reports a failed withdraw', async () => {
+    const leader = await createVolunteer()
+    const team = await createTeam({ name: 'Withdraw Team' })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: leader.id, role: 'leader' },
+    })
+    await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'w@example.org',
+        invitedById: leader.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await mount(team.id, leader)
+    await screen.findByText('w@example.org')
+    // No team projects: no project to choose.
+    expect(screen.queryByRole('button', { name: 'Project to add them to' })).toBeNull()
+    localStorage.setItem('authToken', 'stale')
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
     await screen.findByText('Unauthorized')
   })
 })

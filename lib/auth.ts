@@ -6,6 +6,7 @@ import { SUSPENDED_MESSAGE } from './suspension'
 import { acceptChapterInvite } from './chapter-roles'
 import { env } from './env'
 import { ApprovalStatus, InviteStatus } from '@/generated/prisma/enums'
+import { acceptTeamInvites, hasPendingTeamInvite } from './team-invites'
 
 // PBKDF2-SHA256 password hashing — matches the Python implementation exactly:
 // salt = secrets.token_bytes(32); key = hashlib.pbkdf2_hmac('sha256', pw, salt, 100000)
@@ -276,6 +277,11 @@ export async function isEntitledToAdmin(volunteer: EmailIdentity): Promise<boole
   return isSuperAdmin(volunteer) || (await findPendingInvite(volunteer)) !== null
 }
 
+/** Whether promoteIfEntitled would grant anything: admin, a chapter role, or a team invite. */
+export async function isEntitledByAddress(volunteer: EmailIdentity): Promise<boolean> {
+  return (await isEntitledToAdmin(volunteer)) || (await hasPendingTeamInvite(volunteer))
+}
+
 // Whoever first registered an address need not be the person who later proves it, so
 // before that proof grants anything, the password and sessions set up beforehand go.
 export async function revokeCredentials(volunteerId: number): Promise<void> {
@@ -283,9 +289,18 @@ export async function revokeCredentials(volunteerId: number): Promise<void> {
   await revokeAccess(volunteerId)
 }
 
-/** Runs both promotion checks; true if either granted global admin or a chapter role. */
-export async function promoteIfEntitled(volunteer: PromotionCandidate): Promise<boolean> {
+/**
+ * Grants what the volunteer's confirmed address carries: global admin, a chapter role, team
+ * invites (lib/team-invites.ts). `admin` says whether it granted either of the first two,
+ * `promoted` whether it granted anything (a team invite approves an undecided application),
+ * and `landing` is where a team invite points them.
+ */
+export async function promoteIfEntitled(
+  volunteer: PromotionCandidate,
+): Promise<{ admin: boolean; promoted: boolean; landing: string | null }> {
   const bootstrapped = await checkAdminBootstrap(volunteer)
   const invited = await acceptPendingInvite(volunteer)
-  return bootstrapped || invited
+  const team = await acceptTeamInvites(volunteer)
+  const admin = bootstrapped || invited
+  return { admin, promoted: admin || team.approved, landing: team.landing }
 }

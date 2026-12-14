@@ -101,6 +101,9 @@ export async function anonymise(db: Client): Promise<void> {
     ])
   }
 
+  // Invited addresses become fake ones.
+  await db.query(`UPDATE team_invites SET email = 'team-invite' || id || '@example.com'`)
+
   const present = await presentColumns(db)
   if (present.has('experimental_journalists.email')) await anonymiseJournalists(db)
   if (present.has('experimental_outreach_participants.email')) {

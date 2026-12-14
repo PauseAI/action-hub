@@ -96,6 +96,13 @@ export const adminVolunteersRouter = {
             include: { skill: true },
           },
           duplicateOf: { select: { id: true, name: true, email: true } },
+          approvedViaInvite: {
+            select: {
+              createdAt: true,
+              team: { select: { id: true, name: true } },
+              invitedBy: { select: { id: true, name: true } },
+            },
+          },
           duplicates: {
             where: { deletedAt: null },
             select: { id: true, name: true, email: true },
@@ -170,6 +177,8 @@ export const adminVolunteersRouter = {
         }),
         duplicateOf: vol.duplicateOf,
         duplicates: vol.duplicates,
+        // The team invite that approved them (lib/team-invites.ts), in place of a reviewer.
+        approvedViaInvite: vol.approvedViaInvite,
         adminNotes: adminNotes.map((n) => ({
           id: n.id,
           volunteerId: n.volunteerId,

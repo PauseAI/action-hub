@@ -12,13 +12,21 @@ import {
   type TeamRole,
 } from '@/lib/team-access'
 import { removeTeamMember, setTeamDeputy } from '@/lib/team-roles'
+import { invitableProject, inviteToTeam, parseInviteEmails } from '@/lib/team-invites'
+import { checkRateLimit } from '@/lib/rate-limit'
+import { TEAM_INVITE_MAX } from '@/lib/team-access'
 import { clearNotifications, notifyUser } from '@/lib/notify'
 import { html } from '@/lib/email'
 import { TeamBodySchema } from '@/lib/schemas'
 import { authedProcedure, approvedProcedure } from '../procedures'
 import { contactRelations, type ContactRelations } from '@/lib/contact'
 import { ADVERTISABLE_STATUSES } from '@/lib/project-status'
-import { TeamMembershipRole, TeamJoinRequestStatus, WorkItemType } from '@/generated/prisma/enums'
+import {
+  TeamInviteStatus,
+  TeamMembershipRole,
+  TeamJoinRequestStatus,
+  WorkItemType,
+} from '@/generated/prisma/enums'
 
 const runnerIds = (teams: { members: { volunteerId: number; role: TeamMembershipRole }[] }[]) =>
   teams.flatMap((t) => t.members.filter((m) => runsTeam(m.role)).map((m) => m.volunteerId))
@@ -213,6 +221,11 @@ export const teamsRouter = {
         where: { id: input.id },
         include: {
           members: { include: { volunteer: { select: { id: true, name: true, email: true } } } },
+          workItems: {
+            where: { type: WorkItemType.PROJECT, status: { in: ADVERTISABLE_STATUSES } },
+            select: { id: true, title: true },
+            orderBy: { title: 'asc' },
+          },
         },
       })
       if (!team) throw new ORPCError('NOT_FOUND', { message: 'Team not found' })
@@ -234,6 +247,8 @@ export const teamsRouter = {
           email: m.volunteer.email,
           role: m.role,
         })),
+        // The projects an invite may name (lib/team-invites.ts).
+        projects: team.workItems,
       }
     }),
 
@@ -451,5 +466,101 @@ export const teamsRouter = {
         removeTeamMember(tx, input.teamId, input.volunteerId, actor),
       )
       return { message: 'Member removed' }
+    }),
+
+  /**
+   * Invites pasted addresses to the team, and to one of its projects if named
+   * (lib/team-invites.ts). Says only how many were invited, whatever became of each.
+   */
+  invite: approvedProcedure
+    .input(
+      z.object({
+        teamId: z.number().int(),
+        projectId: z.number().int().nullable().optional(),
+        emails: z.string().max(20_000),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const team = await prisma.team.findUnique({ where: { id: input.teamId } })
+      if (!team) throw new ORPCError('NOT_FOUND', { message: 'Team not found' })
+      await assertCanManageTeam(team, context.volunteer, context.access)
+      const { emails, invalid } = parseInviteEmails(input.emails)
+      if (invalid.length > 0) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: `Not email addresses: ${invalid.join(', ')}`,
+        })
+      }
+      if (emails.length === 0) {
+        throw new ORPCError('BAD_REQUEST', { message: 'Paste at least one email address' })
+      }
+      if (emails.length > TEAM_INVITE_MAX) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: `Invite at most ${TEAM_INVITE_MAX} addresses at a time`,
+        })
+      }
+      const project = input.projectId ? await invitableProject(team.id, input.projectId) : null
+      if (input.projectId && !project) {
+        throw new ORPCError('BAD_REQUEST', { message: "Choose one of the team's open projects" })
+      }
+      const { allowed } = checkRateLimit(context.request, `team-invite:${context.volunteer.id}`, {
+        limit: 10,
+        windowMs: 60 * 60 * 1000,
+      })
+      if (!allowed) {
+        throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many invites; try again later' })
+      }
+      const { unsent } = await inviteToTeam({
+        team,
+        project,
+        emails,
+        inviter: context.volunteer,
+      })
+      const invited = `Invited ${emails.length} ${emails.length === 1 ? 'address' : 'addresses'}`
+      return {
+        message:
+          unsent > 0 ? `${invited}; ${unsent} could not be emailed, try them again later` : invited,
+      }
+    }),
+
+  /** The team's invites still waiting for someone to confirm their address. */
+  listInvites: approvedProcedure
+    .input(z.object({ teamId: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
+      const invites = await prisma.teamInvite.findMany({
+        where: {
+          teamId: input.teamId,
+          status: TeamInviteStatus.pending,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          project: { select: { id: true, title: true } },
+          invitedBy: { select: { id: true, name: true } },
+        },
+      })
+      return {
+        invites: invites.map((i) => ({
+          id: i.id,
+          email: i.email,
+          expiresAt: i.expiresAt,
+          project: i.project,
+          invitedBy: i.invitedBy,
+        })),
+      }
+    }),
+
+  withdrawInvite: approvedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const invite = await prisma.teamInvite.findUnique({ where: { id: input.id } })
+      if (!invite) throw new ORPCError('NOT_FOUND', { message: 'Invite not found' })
+      await assertCanManageTeam(await findTeam(invite.teamId), context.volunteer, context.access)
+      const { count } = await prisma.teamInvite.updateMany({
+        where: { id: invite.id, status: TeamInviteStatus.pending },
+        data: { status: TeamInviteStatus.withdrawn },
+      })
+      if (!count) throw new ORPCError('BAD_REQUEST', { message: 'That invite was already used' })
+      return { message: `Invite to ${invite.email} withdrawn` }
     }),
 }
