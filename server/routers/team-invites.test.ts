@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { hashEmail, promoteIfEntitled } from '@/lib/auth'
-import { parseInviteEmails } from '@/lib/team-invites'
+import { acceptTeamInvites, inviteToTeam, parseInviteEmails } from '@/lib/team-invites'
 import {
   createAdmin,
   createChapter,
@@ -490,5 +490,49 @@ describe('teams.invite', () => {
       }),
     ).toEqual({ message: 'Invited 2 addresses; 1 could not be emailed, try them again later' })
     expect(emails.to('works@example.com')).toHaveLength(1)
+  })
+})
+
+describe('team invite edges', () => {
+  it('refuses a batch over the limit however it is called', async () => {
+    const { team, leader } = await setup()
+    const emails = Array.from({ length: 51 }, (_, i) => `q${i}@example.com`)
+    await expect(inviteToTeam({ team, project: null, emails, inviter: leader })).rejects.toThrow(
+      'Too many addresses',
+    )
+  })
+
+  it('accepts an invite once when the address is confirmed twice at once', async () => {
+    const { team, leader } = await setup()
+    const twice = await createVolunteer({ email: 'twice@example.com', emailConfirmed: false })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'twice@example.com' })
+    const confirmed = { ...twice, emailConfirmed: true }
+    await Promise.all([acceptTeamInvites(confirmed), acceptTeamInvites(confirmed)])
+    expect(await prisma.teamMembership.count({ where: { volunteerId: twice.id } })).toBe(1)
+    expect(
+      await prisma.notification.count({
+        where: { volunteerId: leader.id, type: 'team_invite_accepted' },
+      }),
+    ).toBe(1)
+  })
+
+  it('still approves when the approval email cannot be sent', async () => {
+    const { team, leader } = await setup()
+    const applicant = await createVolunteer({
+      email: 'unlucky@example.com',
+      approvalStatus: 'pending',
+    })
+    emails.failAll()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'unlucky@example.com' })
+    expect(
+      (await prisma.volunteer.findUniqueOrThrow({ where: { id: applicant.id } })).approvalStatus,
+    ).toBe('approved')
+    await vi.waitFor(async () =>
+      expect(
+        await prisma.notification.count({
+          where: { volunteerId: applicant.id, type: 'application_approved' },
+        }),
+      ).toBe(1),
+    )
   })
 })
