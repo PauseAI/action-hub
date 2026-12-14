@@ -70,10 +70,10 @@ test.describe('Proposal triage', () => {
       nationalChapterId: number | null
     }
     const team = await createTeamIn(baseUrl, me.nationalChapterId)
-    const assigned = await team.adminApi.teams.assignMember({
-      body: { teamId: team.id, volunteerId: me.id, role: 'leader' },
+    const led = await team.adminApi.admin.teams.setLeader({
+      body: { teamId: team.id, volunteerId: me.id },
     })
-    expect(assigned.status).toBe(200)
+    expect(led.status).toBe(200)
 
     await volunteer.page.goto(`${baseUrl}/teams/${team.id}`)
     await volunteer.page.getByRole('link', { name: 'New project for this team' }).click()
