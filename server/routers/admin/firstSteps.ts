@@ -105,7 +105,7 @@ export const adminFirstStepsRouter = {
     .input(FirstStepFieldsSchema.extend({ id: z.number().int(), enabled: z.boolean() }))
     .handler(async ({ input, context }) => {
       await editableTask(context.access, input.id)
-      await prisma.firstStep.update({
+      await prisma.firstStep.updateMany({
         where: { id: input.id },
         data: { ...fields(input), enabled: input.enabled },
       })
@@ -127,9 +127,10 @@ export const adminFirstStepsRouter = {
       const to = input.direction === 'up' ? from - 1 : from + 1
       if (to >= 0 && to < ids.length) {
         ;[ids[from], ids[to]] = [ids[to], ids[from]]
-        // Renumbered from 0, which also mends ties left by concurrent adds.
+        // Renumbered from 0, which also mends ties left by concurrent adds. updateMany, as a
+        // sibling removed meanwhile is no reason to fail.
         await prisma.$transaction(
-          ids.map((id, position) => prisma.firstStep.update({ where: { id }, data: { position } })),
+          ids.map((id, position) => prisma.firstStep.updateMany({ where: { id }, data: { position } })),
         )
       }
       return { message: 'First step moved' }
@@ -137,7 +138,7 @@ export const adminFirstStepsRouter = {
 
   remove: staffProcedure.input(idInput).handler(async ({ input, context }) => {
     await editableTask(context.access, input.id)
-    await prisma.firstStep.delete({ where: { id: input.id } })
+    await prisma.firstStep.deleteMany({ where: { id: input.id } })
     return { message: 'First step removed' }
   }),
 }

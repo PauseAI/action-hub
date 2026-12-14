@@ -128,7 +128,7 @@ model NationalChapter {
   transfersIn           ChapterTransferRequest[] @relation("TransferTo")
   transfersOut          ChapterTransferRequest[] @relation("TransferFrom")
   auditEvents           ChapterAuditEvent[]
-  firstSteps          FirstStep[]
+  firstSteps            FirstStep[]
 
   @@map("national_chapters")
 }
@@ -1453,10 +1453,10 @@ model AnonymisedEmail {
 /// store, e.g. "UK". A disabled country is offered in no picker, but values already stored still
 /// show its name.
 model Country {
-  code         String           @id
-  name         String
-  enabled      Boolean          @default(true)
-  chapter      NationalChapter?
+  code       String           @id
+  name       String
+  enabled    Boolean          @default(true)
+  chapter    NationalChapter?
   firstSteps FirstStep[]
 
   @@map("countries")
