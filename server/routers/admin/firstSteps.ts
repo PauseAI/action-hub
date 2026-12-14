@@ -130,7 +130,9 @@ export const adminFirstStepsRouter = {
         // Renumbered from 0, which also mends ties left by concurrent adds. updateMany, as a
         // sibling removed meanwhile is no reason to fail.
         await prisma.$transaction(
-          ids.map((id, position) => prisma.firstStep.updateMany({ where: { id }, data: { position } })),
+          ids.map((id, position) =>
+            prisma.firstStep.updateMany({ where: { id }, data: { position } }),
+          ),
         )
       }
       return { message: 'First step moved' }
