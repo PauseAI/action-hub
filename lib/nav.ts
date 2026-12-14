@@ -250,6 +250,7 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
         children: [
           { href: '/templates', label: 'Templates' },
           { href: '/projects/gantt', label: 'Timeline' },
+          { href: '/admin/project-locations', label: 'Online or in person' },
         ],
       },
       people,

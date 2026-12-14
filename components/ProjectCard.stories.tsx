@@ -11,7 +11,7 @@ const PROJECT: Project = {
   description:
     'Translate every page of pauseai.info into French, keeping the tone and the technical terms consistent.',
   owner: { name: 'Priya Natarajan' },
-  reach: 'COUNTRY_WIDE',
+  reach: 'REMOTE',
   localGroup: null,
   chapterName: 'France',
   team: { id: 1, name: 'Translation team' },

@@ -124,12 +124,14 @@ import {
   ApprovalStatus,
   InterestOrigin,
   InterestStatus,
+  ProjectReach,
   ProjectStatus,
   TaskStatus,
   WorkItemType,
   TaskTiming,
   ChapterAuditAction,
 } from '@/generated/prisma/enums'
+import { IN_PERSON_REACHES, ONLINE_ONLY_REACHES } from '@/lib/project-reach'
 
 /** Is the project within this volunteer's scope (team and chapter)? See lib/work-item.ts. */
 async function canReachProject(
@@ -1008,6 +1010,12 @@ function assertDraft(project: { status: string }) {
   }
 }
 
+/** Keeps a project list to online projects (and those not yet saying), or to in-person ones. */
+function whereSql(where: 'online' | 'in_person'): Prisma.Sql {
+  const reaches = where === 'online' ? ONLINE_ONLY_REACHES : IN_PERSON_REACHES
+  return Prisma.raw(`reach IN (${reaches.map((r) => `'${r}'`).join(', ')})`)
+}
+
 export const projectsRouter = {
   list: confirmedProcedure
     .input(
@@ -1018,6 +1026,7 @@ export const projectsRouter = {
         urgency: z.string().optional(),
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroupId: z.number().int().optional(),
+        where: z.enum(['online', 'in_person']).optional(),
         teamId: z.number().int().optional(),
         isOrgProposed: z.boolean().optional(),
         isSeekingHelp: z.boolean().optional(),
@@ -1084,6 +1093,7 @@ export const projectsRouter = {
       const narrowing = chapterNarrowingSql(context.access, input.chapter)
       if (narrowing) conditions.push(narrowing)
       if (input.localGroupId) conditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
+      if (input.where) conditions.push(whereSql(input.where))
       if (input.teamId) conditions.push(Prisma.sql`team_id = ${input.teamId}`)
 
       if (input.isOrgProposed !== undefined) {
@@ -1182,6 +1192,7 @@ export const projectsRouter = {
         urgency: z.string().optional(),
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroupId: z.number().int().optional(),
+        where: z.enum(['online', 'in_person']).optional(),
         teamId: z.number().int().optional(),
         isOrgProposed: z.boolean().optional(),
         previewLimit: z.number().int().min(1).max(100).optional().default(50),
@@ -1226,6 +1237,7 @@ export const projectsRouter = {
       if (input.localGroupId) {
         sharedConditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
       }
+      if (input.where) sharedConditions.push(whereSql(input.where))
       if (input.teamId) sharedConditions.push(Prisma.sql`team_id = ${input.teamId}`)
       if (input.isOrgProposed !== undefined) {
         sharedConditions.push(Prisma.sql`is_org_proposed = ${input.isOrgProposed}`)
@@ -1459,6 +1471,12 @@ export const projectsRouter = {
         'Not authorized to publish this draft',
       )
       assertDraft(project)
+      // A draft from a template that never said, or from before the choice, says before it goes.
+      if (project.reach === ProjectReach.COUNTRY_WIDE) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: 'Say whether it happens online or in person before submitting it',
+        })
+      }
 
       const isOrgOrTemplate = project.isOrgProposed || project.templateOriginId !== null
       if (isOrgOrTemplate) {
@@ -2095,6 +2113,7 @@ export const projectsRouter = {
       if (
         body.reach !== undefined ||
         body.localGroupId !== undefined ||
+        body.city !== undefined ||
         body.chapterId !== undefined
       ) {
         const { chapterChanged, ...location } = await projectLocation(context.access, body, project)

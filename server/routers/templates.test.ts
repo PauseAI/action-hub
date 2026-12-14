@@ -140,7 +140,7 @@ describe('templates.createFromScratch / update / archive', () => {
     })
     const structure = (await c.templates.get({ id })).structure!
     if (structure.sourceType !== 'PROJECT') throw new Error('unreachable')
-    expect(structure).toMatchObject({ urgency: 'medium', reach: 'COUNTRY_WIDE', skills: [] })
+    expect(structure).toMatchObject({ urgency: 'medium', reach: 'REMOTE', skills: [] })
     expect(structure.tasks[0].skills).toEqual([{ skillId: 1, isRequired: true }])
     expect(structure.tasks[0]).toMatchObject({ submissionPrompt: null, submissionAsksLink: false })
     expect(structure.tasks[1]).toMatchObject({
@@ -203,7 +203,7 @@ describe('templates.instantiate / canInstantiate', () => {
       description: 'A rally',
       // In the copier's chapter, its location left to them.
       nationalChapterId: admin.nationalChapterId,
-      reach: 'COUNTRY_WIDE',
+      reach: 'NATIONWIDE',
       localGroupId: null,
       teamId: null,
       collaborationLink: null,

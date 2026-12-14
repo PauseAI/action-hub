@@ -57,6 +57,30 @@ describe('notifyMatchingVolunteers', () => {
     expect(emails.last.html).toContain(`/projects/${p.id}`)
   })
 
+  it('tells a volunteer who wants online work only about online projects', async () => {
+    const both = await skills(2)
+    const chapter = await createChapter()
+    const project = (reach: 'REMOTE' | 'CITY') =>
+      createProject({
+        nationalChapterId: chapter.id,
+        reach,
+        city: reach === 'CITY' ? 'Leeds' : null,
+        skills: { create: both.map((s) => ({ skillId: s.id, isRequired: true })) },
+      })
+    const mk = (onlineOnly: boolean) =>
+      createVolunteer({
+        emailDigest: 'match',
+        nationalChapterId: chapter.id,
+        onlineOnly,
+        skills: { create: both.map((s) => ({ skillId: s.id })) },
+      })
+    const [online, anywhere] = [await mk(true), await mk(false)]
+    await notifyMatchingVolunteers((await project('CITY')).id)
+    expect(emails.sent.map((e) => e.to)).toEqual([anywhere.email])
+    await notifyMatchingVolunteers((await project('REMOTE')).id)
+    expect(emails.to(online.email!)).toHaveLength(1)
+  })
+
   it('is a no-op with no candidate volunteers, and logs a failed send', async () => {
     const [a] = await skills(1)
     const p = await createProject({ skills: { create: [{ skillId: a.id, isRequired: true }] } })

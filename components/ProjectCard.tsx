@@ -34,6 +34,7 @@ export interface Project {
   projectType?: string | null
   reach: string
   localGroup?: string | null
+  city?: string | null
   chapterName?: string | null
   team?: { id: number; name: string } | null
   /** Derived server-side: is the viewer a member of this project's team? */
@@ -110,8 +111,7 @@ export function ProjectCard({
         <span title="Owner">👤 {p.owner ? p.owner.name : 'Seeking owner'}</span>
         {(() => {
           const parts = projectLocationParts(
-            p.reach,
-            p.localGroup,
+            p,
             showChapter ? (p.chapterName ?? 'Holding pool') : null,
           )
           return parts.length > 0 && <span title="Location">📍 {parts.join(' · ')}</span>

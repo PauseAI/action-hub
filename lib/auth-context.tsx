@@ -31,6 +31,8 @@ interface User {
   country: string | null
   localGroup: string | null
   localGroupId: number | null
+  /** Shown online projects only, until they ask to see everything. */
+  onlineOnly?: boolean
   locationConfirmedAt: Date | null
   skills: Array<{
     id: number

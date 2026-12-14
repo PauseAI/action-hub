@@ -47,8 +47,8 @@ describe('ProjectCard', () => {
       </>,
       { as: await createAdmin() },
     )
-    expect(await screen.findByText('📍 Kenya · Remote')).toBeInTheDocument()
-    expect(screen.getByText('📍 Holding pool')).toBeInTheDocument()
+    expect(await screen.findByText('📍 Kenya · Online')).toBeInTheDocument()
+    expect(screen.getByText('📍 Holding pool · Location not set')).toBeInTheDocument()
   })
 
   it('renders the owned, populated card with badges, meta line and skill overflow', () => {
@@ -84,7 +84,7 @@ describe('ProjectCard', () => {
     // A list that does not say whether the viewer leads it shows the lateness filled.
     expect(screen.getByText('2 days late')).toHaveAttribute('data-emphasis', 'filled')
     expect(screen.getByText('👤 Owen')).toBeInTheDocument()
-    expect(screen.getByText('📍 Leeds')).toBeInTheDocument()
+    expect(screen.getByText('📍 In person · Leeds')).toBeInTheDocument()
     expect(screen.getByTitle('Team')).toHaveTextContent('🧑‍🤝‍🧑 Ops')
     expect(screen.getByRole('link', { name: 'Ops' })).toHaveAttribute('href', '/teams/1')
     expect(screen.getByText('📋 Sprint')).toBeInTheDocument()

@@ -258,6 +258,11 @@ export default function HomePage() {
       count: adminCounts?.possibleDuplicates,
     },
     {
+      href: '/admin/project-locations',
+      label: 'Projects and templates not saying online or in person',
+      count: adminCounts?.unplacedProjects,
+    },
+    {
       href: '/admin',
       label: 'Unread admin notifications',
       count: adminCounts?.unreadNotifications,
@@ -596,12 +601,12 @@ export default function HomePage() {
                   }
                 />
                 <FindRowView
-                  label="Near you"
+                  label={user.onlineOnly ? 'Online in your country' : 'Near you'}
                   row={data.find.nearYou}
                   seeAll="/projects"
                   empty={
                     user.country ? (
-                      'No projects in your country right now.'
+                      `No ${user.onlineOnly ? 'online ' : ''}projects in your country right now.`
                     ) : (
                       <>
                         <Link className="text-primary-text underline" href="/settings">
@@ -612,6 +617,19 @@ export default function HomePage() {
                     )
                   }
                 />
+                {user.onlineOnly && (
+                  <P className="text-sm text-text-light">
+                    You see online projects only.{' '}
+                    <Link className="text-primary-text underline" href="/projects?where=all">
+                      See everything
+                    </Link>{' '}
+                    or{' '}
+                    <Link className="text-primary-text underline" href="/settings">
+                      change this in Settings
+                    </Link>
+                    .
+                  </P>
+                )}
               </div>
             )}
           </section>

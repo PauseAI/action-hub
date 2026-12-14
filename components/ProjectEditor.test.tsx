@@ -613,18 +613,55 @@ describe('ProjectEditor — editing an existing project', () => {
     await userEvent.click(screen.getByRole('option', { name: /High/ }))
     await waitFor(async () => expect((await row(project.id)).urgency).toBe('high'))
 
-    // A local project is saved once its group is chosen; the chapter's groups are offered.
-    const where = { name: 'Select where the project happens' }
+    // In person is anywhere in the country until it names a place; a local group or a town is
+    // saved once named, and the chapter's groups are offered.
+    const where = { name: 'Select whether the project happens online or in person' }
+    const place = { name: 'Select where in person' }
+    expect((await row(project.id)).reach).toBe('REMOTE')
     await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'Online' }))
+    await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await waitFor(async () => expect((await row(project.id)).reach).toBe('NATIONWIDE'))
+    await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await userEvent.click(screen.getByRole('button', place))
     await userEvent.click(await screen.findByRole('option', { name: 'In a local group' }))
-    expect((await row(project.id)).reach).toBe('COUNTRY_WIDE')
+    expect((await row(project.id)).reach).toBe('NATIONWIDE')
     await userEvent.click(screen.getByRole('button', { name: 'Select local group' }))
     await userEvent.click(await screen.findByRole('option', { name: group.name }))
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({ reach: 'LOCAL', localGroupId: group.id }),
     )
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a town or city' }))
+    const town = screen.getByLabelText('Town or city')
+    blur(town) // nothing named yet → no write
+    fireEvent.change(town, { target: { value: ' Leeds ' } })
+    blur(town)
+    await waitFor(async () =>
+      expect(await row(project.id)).toMatchObject({
+        reach: 'CITY',
+        city: 'Leeds',
+        localGroupId: null,
+      }),
+    )
+    blur(town) // unchanged → no write
+    // A town is required: emptying it puts back the saved one.
+    fireEvent.change(town, { target: { value: '' } })
+    blur(town)
+    expect(town).toHaveValue('Leeds')
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a local group' }))
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a town or city' }))
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'Anywhere in the country' }))
+    await waitFor(async () =>
+      expect(await row(project.id)).toMatchObject({ reach: 'NATIONWIDE', city: null }),
+    )
     await userEvent.click(screen.getByRole('button', where))
-    await userEvent.click(await screen.findByRole('option', { name: 'Remote' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Online' }))
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({ reach: 'REMOTE', localGroupId: null }),
     )
@@ -746,8 +783,12 @@ describe('ProjectEditor — editing an existing project', () => {
       `/projects/${project.id}`,
     )
     // Dropdowns are not disabled, so a change reaches the server and is refused there.
-    await userEvent.click(screen.getByRole('button', { name: 'Select where the project happens' }))
-    await userEvent.click(screen.getByRole('option', { name: 'Remote' }))
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Select whether the project happens online or in person',
+      }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'In person' }))
     expect(await screen.findByText('Not authorized to edit this project')).toBeInTheDocument()
     await userEvent.click(
       await screen.findByLabelText((await prisma.skill.findFirstOrThrow()).name),
@@ -902,7 +943,7 @@ describe('ProjectEditor — a global admin', () => {
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({
         nationalChapterId: to.id,
-        reach: 'COUNTRY_WIDE',
+        reach: 'NATIONWIDE',
         localGroupId: null,
       }),
     )
@@ -910,8 +951,33 @@ describe('ProjectEditor — a global admin', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Holding pool' }))
     await waitFor(async () => expect((await row(project.id)).nationalChapterId).toBeNull())
     // The pool has no local groups to be local in.
-    await userEvent.click(screen.getByRole('button', { name: 'Select where the project happens' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select where in person' }))
     expect(screen.queryByRole('option', { name: 'In a local group' })).toBeNull()
+  })
+})
+
+describe('ProjectEditor — a project saying only "across the country"', () => {
+  it('asks whether it is online or in person, and no longer offers the old choice', async () => {
+    const me = await createVolunteer()
+    const project = await createProject({
+      creatorId: me.id,
+      status: 'draft',
+      title: 'Unset',
+      reach: 'COUNTRY_WIDE',
+    })
+    await mount({ projectId: project.id }, me)
+    await screen.findByDisplayValue('Unset')
+    expect(
+      screen.getByText(/doesn.t say whether it happens online or in person/),
+    ).toBeInTheDocument()
+    const where = { name: 'Select whether the project happens online or in person' }
+    expect(screen.getByRole('button', where)).toHaveTextContent('Online or in person?')
+    expect(screen.queryByRole('button', { name: 'Select where in person' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', where))
+    expect(screen.queryByRole('option', { name: /across the country/i })).toBeNull()
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await waitFor(async () => expect((await row(project.id)).reach).toBe('NATIONWIDE'))
+    expect(screen.queryByText(/doesn.t say whether/)).toBeNull()
   })
 })
 

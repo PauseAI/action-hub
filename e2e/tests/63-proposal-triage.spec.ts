@@ -26,7 +26,9 @@ test.describe('Proposal triage', () => {
     await volunteer.page.goto(`${baseUrl}/suggest/new`)
     await expect(volunteer.page.getByLabel('Project title')).toBeVisible({ timeout: 10_000 })
     await expect(
-      volunteer.page.getByRole('button', { name: 'Select where the project happens' }),
+      volunteer.page.getByRole('button', {
+        name: 'Select whether the project happens online or in person',
+      }),
     ).toBeVisible()
     for (const name of ['Select priority', 'Select project type', 'Select team']) {
       await expect(volunteer.page.getByRole('button', { name })).toHaveCount(0)

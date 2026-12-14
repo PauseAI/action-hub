@@ -492,7 +492,8 @@ describe('dashboard.get', () => {
       nationalChapterId: away.id,
       skills: wanted.skills,
     })
-    await createProject({ status: 'ready', title: 'Near 2', ...mine })
+    await createProject({ status: 'ready', title: 'Unset', reach: 'COUNTRY_WIDE', ...mine })
+    await createProject({ status: 'ready', title: 'Near 2', reach: 'NATIONWIDE', ...mine })
     await createProject({ status: 'ready', title: 'Near 3', reach: 'REMOTE', ...mine })
     const near = await createProject({
       status: 'ready',
@@ -518,14 +519,18 @@ describe('dashboard.get', () => {
     // My own local group's first, though it is the newest.
     expect(find?.nearYou.items[0]).toMatchObject({
       id: near.id,
-      reason: `Leeds, ${chapter.name}`,
+      reason: 'In person, Leeds',
     })
-    expect(find?.nearYou.items.find((i) => i.title === 'Near 2')).toMatchObject({
-      reason: `Across ${chapter.name}`,
-    })
-    expect(find?.nearYou.items.find((i) => i.title === 'Near 3')).toMatchObject({
-      reason: `Remote, ${chapter.name}`,
-    })
+    const nearReason = (rows: typeof find, title: string) =>
+      rows?.nearYou.items.find((i) => i.title === title)?.reason
+    expect(nearReason(find, 'Near 2')).toBe(`In person, anywhere in ${chapter.name}`)
+    expect(nearReason(find, 'Near 3')).toBe(`Online, ${chapter.name}`)
+
+    // Online only: Home suggests online projects, and those not saying where (mostly online).
+    const online = (await clientAs({ ...me, onlineOnly: true }).dashboard.get()).find
+    expect(online?.nearYou.items.map((i) => i.title)).toEqual(['Near 3', 'Unset', 'Match'])
+    expect(nearReason(online, 'Unset')).toBe(`Location not set, ${chapter.name}`)
+    expect(online?.matches.items.map((i) => i.title)).toContain('Match')
     expect(find?.requests.items.find((i) => i.id === qt.id)).toMatchObject({
       reason: 'Asked by Ada Asker',
       href: `/projects/${qt.parentId}/tasks/${qt.id}`,

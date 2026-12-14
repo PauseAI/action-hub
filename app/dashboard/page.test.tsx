@@ -168,6 +168,18 @@ describe('home', () => {
     expect(screen.queryByRole('link', { name: 'Open starter' })).toBeNull()
   })
 
+  it('suggests online projects only to someone who asked for them, saying how to see all', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter, { onlineOnly: true })
+    await renderApp(<HomePage />, { as: me, url: '/dashboard' })
+    await screen.findByText('No online projects in your country right now.')
+    expect(screen.getByText('Online in your country')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See everything' })).toHaveAttribute(
+      'href',
+      '/projects?where=all',
+    )
+  })
+
   it('orders attention, each kind of work, then a folded Find; acts on items', async () => {
     const skill = await createSkill()
     const chapter = await createChapter()

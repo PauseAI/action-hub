@@ -185,7 +185,7 @@ describe('navFor', () => {
     expect(links.find((l) => l.label === 'Applications')?.count).toBe(4)
     expect(links.find((l) => l.label === 'Proposals to triage')?.count).toBe(2)
     expect(links.find((l) => l.label === 'Chapter projects')?.children?.map((l) => l.href)).toEqual(
-      ['/templates', '/projects/gantt'],
+      ['/templates', '/projects/gantt', '/admin/project-locations'],
     )
     expect(nav.account.roles).toBe(roles)
     expect(nav.account.canViewAs).toBe(true)
