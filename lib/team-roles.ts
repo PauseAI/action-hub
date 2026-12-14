@@ -4,7 +4,7 @@ import { ChapterAuditAction, TeamMembershipRole } from '@/generated/prisma/enums
 import type { ChapterAccess } from './chapter-access'
 import { audit } from './chapter-roles'
 import { assertActive, assertActiveById } from './suspension'
-import { withdrawInvitesBy } from './team-invites'
+import { withdrawInvitesIfNotManaging } from './team-invites'
 import {
   canAppointTeamDeputies,
   canManageTeam,
@@ -116,7 +116,7 @@ async function installLeader(
       data: { role: TeamMembershipRole.member },
     })
     await teamAudit(tx, ChapterAuditAction.TEAM_LEADER_REMOVED, team, current.volunteerId, actorId)
-    await withdrawInvitesBy(tx, current.volunteerId, team.id)
+    await withdrawInvitesIfNotManaging(tx, current.volunteerId, team.id)
   }
   if (volunteerId === null) return
   await tx.teamMembership.upsert({
@@ -150,7 +150,7 @@ export async function setTeamDeputy(
   if (membership.role === target) return
   if (deputy) await assertActiveById(volunteerId, tx)
   await tx.teamMembership.update({ where: { id: membership.id }, data: { role: target } })
-  if (!deputy) await withdrawInvitesBy(tx, volunteerId, team.id)
+  if (!deputy) await withdrawInvitesIfNotManaging(tx, volunteerId, team.id)
   await teamAudit(
     tx,
     deputy ? ChapterAuditAction.TEAM_DEPUTY_APPOINTED : ChapterAuditAction.TEAM_DEPUTY_REMOVED,
@@ -179,7 +179,7 @@ export async function removeTeamMember(
     throw new ORPCError('FORBIDDEN', { message: 'Only the team leader can remove a deputy' })
   }
   await tx.teamMembership.deleteMany({ where: { teamId, volunteerId } })
-  await withdrawInvitesBy(tx, volunteerId, teamId)
+  await withdrawInvitesIfNotManaging(tx, volunteerId, teamId)
   if (target === TeamMembershipRole.leader || target === TeamMembershipRole.deputy) {
     await teamAudit(
       tx,

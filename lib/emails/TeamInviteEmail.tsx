@@ -47,9 +47,9 @@ export function TeamInviteEmail({
       <Text>
         {loginUrl ? (
           <>
-            This address already has an Action Hub account. Sign in with it (reset your password if
-            you need to), confirm the address if asked, and accept the invite on the team&apos;s
-            page.
+            This address already has an Action Hub account. Sign in with it first (reset your
+            password if you need to). If it asks you to confirm your address, open the confirmation
+            link in the same browser you signed in with; then accept the invite from your Inbox.
           </>
         ) : (
           <>

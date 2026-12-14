@@ -92,12 +92,10 @@ export async function inviteToTeam(args: {
   project: { id: number; title: string } | null
   emails: string[]
   inviter: { id: number; name: string }
-}): Promise<{ unsent: number; heldBack: number }> {
+}): Promise<void> {
   const { team, project, emails, inviter } = args
   if (emails.length > TEAM_INVITE_MAX) throw new Error('Too many addresses')
   const expiresAt = new Date(Date.now() + TEAM_INVITE_DAYS * DAY_MS)
-  let unsent = 0
-  let heldBack = 0
   for (const email of emails) {
     const account = await prisma.volunteer.findFirst({
       where: { email: { equals: email, mode: 'insensitive' } },
@@ -110,32 +108,13 @@ export async function inviteToTeam(args: {
         duplicateOfId: true,
       },
     })
-    const { invite, created } = await upsertInvite(
-      team.id,
-      project?.id ?? null,
-      email,
-      inviter.id,
-      expiresAt,
-    )
+    const invite = await upsertInvite(team.id, project?.id ?? null, email, inviter.id, expiresAt)
     if (account ? !mayJoin(account) : await turnedDown(email)) continue
     if (account?.emailConfirmed) {
-      // Asked once per invite; inviting again renews it without asking again.
-      if (!created) continue
-      await notifyUser(
-        account.id,
-        'team_invite',
-        `${inviter.name} invited you to join ${team.name}`,
-        project ? `And to work on ${project.title}.` : null,
-        `/teams/${team.id}`,
-        undefined,
-        invite.id,
-      )
+      await askToJoin(invite, account.id)
       continue
     }
-    if (await emailedToday(email)) {
-      heldBack++
-      continue
-    }
+    if (await emailedToday(email)) continue
     const sent = await sendTeamInviteEmail({
       to: email,
       invitedBy: inviter.name,
@@ -146,12 +125,45 @@ export async function inviteToTeam(args: {
       logger.error(e, '[TEAM_INVITE] email failed')
       return false
     })
+    // Left unsent, the next invite to the address tries again.
     if (sent) {
       await prisma.teamInvite.update({ where: { id: invite.id }, data: { emailedAt: new Date() } })
-    } else unsent++
+    }
   }
   await tellOverseers(team, emails)
-  return { unsent, heldBack }
+}
+
+/**
+ * Asks someone already on Action Hub to accept an invite, by a notification on the team's page;
+ * once per invite, however often it is renewed.
+ */
+async function askToJoin(
+  invite: { id: number; teamId: number; projectId: number | null; invitedById: number },
+  volunteerId: number,
+) {
+  const asked = await prisma.notification.count({
+    where: { volunteerId, type: 'team_invite', entityId: invite.id },
+  })
+  if (asked > 0) return
+  const [inviter, team, project] = await Promise.all([
+    prisma.volunteer.findUniqueOrThrow({
+      where: { id: invite.invitedById },
+      select: { name: true },
+    }),
+    prisma.team.findUniqueOrThrow({ where: { id: invite.teamId }, select: { name: true } }),
+    invite.projectId
+      ? prisma.workItem.findUnique({ where: { id: invite.projectId }, select: { title: true } })
+      : null,
+  ])
+  await notifyUser(
+    volunteerId,
+    'team_invite',
+    `${inviter.name} invited you to join ${team.name}`,
+    project ? `And to work on ${project.title}.` : null,
+    `/teams/${invite.teamId}`,
+    undefined,
+    invite.id,
+  )
 }
 
 /** Whether any team's invite was emailed to this address in the last day. */
@@ -175,15 +187,23 @@ async function tellOverseers(
     ...(await chapterCarers(team.nationalChapterId)),
   ])
   for (const id of overseers) {
+    // One not yet read, emailed or put in a digest, so adding to it loses no delivery.
     const unread = await prisma.notification.findFirst({
-      where: { volunteerId: id, type: 'team_invites_sent', entityId: team.id, readAt: null },
+      where: {
+        volunteerId: id,
+        type: 'team_invites_sent',
+        entityId: team.id,
+        readAt: null,
+        emailedAt: null,
+        inDigest: false,
+      },
     })
     const all = [...new Set([...(unread?.body?.split(', ') ?? []), ...emails])]
     const title = `${all.length} ${all.length === 1 ? 'person' : 'people'} invited to ${team.name}`
     if (unread) {
       await prisma.notification.update({
         where: { id: unread.id },
-        data: { title, body: all.join(', ') },
+        data: { title, body: all.join(', '), createdAt: new Date() },
       })
     } else {
       await notifyUser(
@@ -233,13 +253,14 @@ async function upsertInvite(
   // Under the team's lock, so two invites at once make one row.
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM teams WHERE id = ${teamId} FOR UPDATE`
+    // An expired invite is not renewed: a new one dates from now, as acceptance compares.
     const pending = await tx.teamInvite.findFirst({
-      where: { teamId, email, status: TeamInviteStatus.pending },
+      where: { teamId, email, status: TeamInviteStatus.pending, expiresAt: { gt: new Date() } },
     })
     const data = { projectId, invitedById, expiresAt }
     return pending
-      ? { invite: await tx.teamInvite.update({ where: { id: pending.id }, data }), created: false }
-      : { invite: await tx.teamInvite.create({ data: { ...data, teamId, email } }), created: true }
+      ? tx.teamInvite.update({ where: { id: pending.id }, data })
+      : tx.teamInvite.create({ data: { ...data, teamId, email } })
   })
 }
 
@@ -258,12 +279,14 @@ export async function inviteAwaitsAddress(
   volunteer: Pick<PromotionCandidate, 'id' | 'email' | 'emailConfirmed'>,
 ): Promise<boolean> {
   if (!volunteer.emailConfirmed || !volunteer.email) return false
-  if ((await prisma.teamInvite.count({ where: pendingWhere(volunteer.email) })) === 0) return false
   const account = await prisma.volunteer.findUniqueOrThrow({
     where: { id: volunteer.id },
     select: { deletedAt: true, suspendedAt: true, approvalStatus: true, duplicateOfId: true },
   })
-  return mayJoin(account)
+  if (!mayJoin(account)) return false
+  const invites = await prisma.teamInvite.findMany({ where: pendingWhere(volunteer.email) })
+  for (const invite of invites) if (await inviterMayInvite(prisma, invite)) return true
+  return false
 }
 
 /**
@@ -296,6 +319,14 @@ export async function acceptTeamInvites(
     landing = result.landing
   }
   if (approved) await clearNotifications('new_volunteer_signup', volunteer.id)
+  // Invites sent to the account before its address was proved now ask to be answered.
+  const later = await prisma.teamInvite.findMany({
+    where: {
+      ...pendingWhere(volunteer.email),
+      createdAt: { gt: account.createdAt ?? new Date(0) },
+    },
+  })
+  for (const invite of later) await askToJoin(invite, volunteer.id)
   return { approved, landing }
 }
 
@@ -367,6 +398,15 @@ export async function withdrawInvitesBy(tx: Tx, invitedById: number, teamId?: nu
   for (const { id } of pending) await withdrawInvite(tx, id)
 }
 
+/**
+ * Withdraws the pending invites `volunteerId` sent to the team once they no longer manage it, as
+ * after stepping down or leaving; through their chapter role or as a global admin they may still.
+ */
+export async function withdrawInvitesIfNotManaging(tx: Tx, volunteerId: number, teamId: number) {
+  if (await inviterMayInvite(tx, { teamId, invitedById: volunteerId })) return
+  await withdrawInvitesBy(tx, volunteerId, teamId)
+}
+
 /** Withdraws a pending invite, and the notice that asked its invitee to answer it. */
 export async function withdrawInvite(tx: Tx, id: number) {
   const { count } = await tx.teamInvite.updateMany({
@@ -378,7 +418,10 @@ export async function withdrawInvite(tx: Tx, id: number) {
 }
 
 /** Whether the inviter may still invite to the team: a live account that manages it. */
-async function inviterMayInvite(tx: Tx, invite: { teamId: number; invitedById: number }) {
+async function inviterMayInvite(
+  tx: Tx | typeof prisma,
+  invite: { teamId: number; invitedById: number },
+) {
   const inviter = await tx.volunteer.findUnique({
     where: { id: invite.invitedById },
     select: {

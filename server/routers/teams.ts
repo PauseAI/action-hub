@@ -20,7 +20,7 @@ import {
   inviteToTeam,
   parseInviteEmails,
   withdrawInvite,
-  withdrawInvitesBy,
+  withdrawInvitesIfNotManaging,
 } from '@/lib/team-invites'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { TEAM_INVITE_MAX } from '@/lib/team-access'
@@ -382,7 +382,7 @@ export const teamsRouter = {
           where: { teamId: input.id, volunteerId: context.volunteer.id },
         })
         // Leaving, they no longer invite anyone to it.
-        await withdrawInvitesBy(tx, context.volunteer.id, input.id)
+        await withdrawInvitesIfNotManaging(tx, context.volunteer.id, input.id)
       })
       return { message: 'Left team' }
     }),
@@ -547,19 +547,11 @@ export const teamsRouter = {
       if (!allowed) {
         throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many invites; try again later' })
       }
-      const { unsent, heldBack } = await inviteToTeam({
-        team,
-        project,
-        emails,
-        inviter: context.volunteer,
-      })
-      const invited = `Invited ${emails.length} ${emails.length === 1 ? 'address' : 'addresses'}`
-      const notes = [
-        unsent > 0 && `${unsent} could not be emailed, try them again later`,
-        heldBack > 0 &&
-          `${heldBack} had an invite email in the last day, so get no second one; they join when they sign up`,
-      ].filter(Boolean)
-      return { message: [invited, ...notes].join('; ') }
+      await inviteToTeam({ team, project, emails, inviter: context.volunteer })
+      // The same reply whatever became of each address, which it does not reveal.
+      return {
+        message: `Invited ${emails.length} ${emails.length === 1 ? 'address' : 'addresses'}`,
+      }
     }),
 
   /** The team's invites still waiting for someone to confirm their address. */

@@ -52,7 +52,7 @@ const ROLE_TYPES: Record<Exclude<Role, 'everyone'>, string[]> = {
     'plan_slip',
     'account_deleted_impact',
   ],
-  team_lead: ['team_join_request', 'team_invite_accepted'],
+  team_lead: ['team_join_request'],
   quick_task_poster: ['request_taken', 'quick_task_submitted'],
   coordinator: ['call_answered'],
   staff: [

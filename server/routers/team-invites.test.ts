@@ -610,17 +610,17 @@ describe('teams.invite', () => {
     expect(await membership(team.id, id)).toBeTruthy()
   })
 
-  it('says how many invites could not be emailed', async () => {
+  it('tries an address again on the next invite when its email could not be sent', async () => {
     const { team, leader } = await setup()
     emails.failNext()
+    // The reply is the same whatever became of each address.
     expect(
       await clientAs(leader).teams.invite({
         teamId: team.id,
         emails: 'fails@example.com works@example.com',
       }),
-    ).toEqual({ message: 'Invited 2 addresses; 1 could not be emailed, try them again later' })
+    ).toEqual({ message: 'Invited 2 addresses' })
     expect(emails.to('works@example.com')).toHaveLength(1)
-    // The failed one was never emailed, so the next invite tries it again.
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'fails@example.com' })
     expect(emails.to('fails@example.com')).toHaveLength(1)
   })
@@ -831,19 +831,23 @@ describe('settling team invites', () => {
     expect(await asks()).toBe(0)
   })
 
-  it('says when an address was emailed in the last day and gets no second email', async () => {
-    const { team, leader, deputy } = await setup()
-    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'busy@example.com' })
+  it('renews no expired invite: a new one dates from now', async () => {
+    const { team, leader } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'lapsed@example.com' })
     await prisma.teamInvite.updateMany({
-      where: { email: 'busy@example.com' },
-      data: { status: 'withdrawn' },
+      where: { email: 'lapsed@example.com' },
+      data: { expiresAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 2000) },
     })
-    expect(
-      await clientAs(deputy).teams.invite({ teamId: team.id, emails: 'busy@example.com' }),
-    ).toEqual({
-      message:
-        'Invited 1 address; 1 had an invite email in the last day, so get no second one; they join when they sign up',
+    // They sign up on their own after it lapsed, then are invited again.
+    const { id } = await anon().auth.signup(signupInput('lapsed@example.com'))
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'lapsed@example.com' })
+    expect(await prisma.teamInvite.count({ where: { email: 'lapsed@example.com' } })).toBe(2)
+    const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
+    await promoteIfEntitled({ ...person, emailConfirmed: true })
+    expect(await prisma.volunteer.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      approvalStatus: 'pending',
     })
+    expect(await membership(team.id, id)).toBeNull()
   })
 
   it('answers their application to join when they accept an invite', async () => {
@@ -903,5 +907,101 @@ describe('team invites and unconfirmed or settled accounts', () => {
     const { viewerInvite } = await clientAs(helping).teams.getById({ id: team.id })
     await clientAs(helping).teams.acceptInvite({ id: viewerInvite!.id })
     expect(await interest(project.id, helping.id)).toEqual(row)
+  })
+})
+
+describe('team invites to accounts that prove their address later', () => {
+  it('asks an account invited before it was confirmed, once it is', async () => {
+    const { team, leader } = await setup()
+    const later = await createVolunteer({ email: 'later@example.com', emailConfirmed: false })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'later@example.com' })
+    const asks = () =>
+      prisma.notification.findMany({
+        where: { volunteerId: later.id, type: 'team_invite' },
+        select: { link: true },
+      })
+    expect(await asks()).toEqual([])
+    const confirmed = await prisma.volunteer.update({
+      where: { id: later.id },
+      data: { emailConfirmed: true },
+    })
+    await promoteIfEntitled(confirmed)
+    await promoteIfEntitled(confirmed)
+    expect(await asks()).toEqual([{ link: `/teams/${team.id}` }])
+    expect(await membership(team.id, later.id)).toBeNull()
+  })
+
+  it('clears no password for an invite whose inviter can no longer invite', async () => {
+    const { team, leader, deputy } = await setup()
+    const waiting = await createVolunteer({ email: 'waits@example.com', emailConfirmed: false })
+    await clientAs(deputy).teams.invite({ teamId: team.id, emails: 'waits@example.com' })
+    const confirmed = { ...waiting, emailConfirmed: true }
+    expect(await inviteAwaitsAddress(confirmed)).toBe(true)
+    // Off the team by a path that leaves the invite pending.
+    await prisma.teamMembership.deleteMany({ where: { teamId: team.id, volunteerId: deputy.id } })
+    expect(await inviteAwaitsAddress(confirmed)).toBe(false)
+    void leader
+  })
+
+  it('keeps the invites of someone who still manages the team after stepping down', async () => {
+    const { team, leader, chapter } = await setup()
+    const staff = await createChapterDeputy(chapter)
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: staff.id, role: 'deputy' },
+    })
+    await clientAs(staff).teams.invite({ teamId: team.id, emails: 'kept@example.com' })
+    await clientAs(leader).teams.setMemberRole({
+      teamId: team.id,
+      volunteerId: staff.id,
+      role: 'member',
+    })
+    expect(
+      (await prisma.teamInvite.findFirstOrThrow({ where: { email: 'kept@example.com' } })).status,
+    ).toBe('pending')
+  })
+
+  it('sends overseers a new notice once the last one went out by email', async () => {
+    const { team, leader } = await setup()
+    const admin = await createAdmin()
+    const c = clientAs(leader)
+    await c.teams.invite({ teamId: team.id, emails: 'e1@example.com' })
+    await prisma.notification.updateMany({
+      where: { volunteerId: admin.id, type: 'team_invites_sent' },
+      data: { emailedAt: new Date() },
+    })
+    await c.teams.invite({ teamId: team.id, emails: 'e2@example.com' })
+    expect(
+      await prisma.notification.count({
+        where: { volunteerId: admin.id, type: 'team_invites_sent', entityId: team.id },
+      }),
+    ).toBe(2)
+  })
+})
+
+describe('team invites at the edges of an account', () => {
+  it('waits on no address whose account was decided against, or is unproved', async () => {
+    const { team, leader } = await setup()
+    const rejected = await createVolunteer({
+      email: 'no-wait@example.com',
+      approvalStatus: 'rejected',
+    })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'no-wait@example.com' })
+    expect(await inviteAwaitsAddress(rejected)).toBe(false)
+    expect(await acceptTeamInvites({ ...rejected, emailConfirmed: false })).toEqual({
+      approved: false,
+      landing: null,
+    })
+  })
+
+  it('takes an account with no creation date as older than any invite', async () => {
+    const { team, leader } = await setup()
+    const old = await createVolunteer({ email: 'undated@example.com', approvalStatus: 'pending' })
+    await prisma.volunteer.update({ where: { id: old.id }, data: { createdAt: null } })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'undated@example.com' })
+    expect(await acceptTeamInvites(old)).toEqual({ approved: false, landing: null })
+    expect(await membership(team.id, old.id)).toBeNull()
+    expect(
+      await prisma.notification.count({ where: { volunteerId: old.id, type: 'team_invite' } }),
+    ).toBe(1)
   })
 })
