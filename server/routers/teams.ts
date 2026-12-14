@@ -21,6 +21,7 @@ function serializeTeam(
   team: {
     id: number
     name: string
+    nationalChapterId: number | null
     description: string | null
     lumaUrl: string | null
     docUrl: string | null
@@ -45,6 +46,7 @@ function serializeTeam(
   return {
     id: team.id,
     name: team.name,
+    nationalChapterId: team.nationalChapterId,
     description: team.description,
     lumaUrl: isPrivy ? team.lumaUrl : null,
     docUrl: isPrivy ? team.docUrl : null,

@@ -168,6 +168,17 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
+      {(team.viewerCanAdmin || team.viewerRole === 'leader') && (
+        <div className="mb-4">
+          <Button
+            size="sm"
+            href={`${team.viewerCanAdmin ? '/admin/projects/new' : '/suggest/new'}?team=${team.id}`}
+          >
+            New project for this team
+          </Button>
+        </div>
+      )}
+
       {team.projects.length > 0 && (
         <section aria-labelledby="team-projects" className="mb-4">
           <H2 id="team-projects" className="text-lg">

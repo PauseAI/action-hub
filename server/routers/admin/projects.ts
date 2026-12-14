@@ -143,6 +143,14 @@ export const adminProjectsRouter = {
       assertNotStanding(project)
 
       const { status, reviewNotes = null, comment = null } = input
+      // Its priority and team, which the reviewer sets along with the verdict.
+      const triage: { urgency?: string; teamId?: number | null } = {}
+      if (input.urgency !== undefined) triage.urgency = input.urgency
+      if (input.teamId !== undefined) {
+        await assertTeamInChapter(context.access, input.teamId, project.nationalChapterId)
+        triage.teamId = input.teamId
+      }
+      const teamId = triage.teamId !== undefined ? triage.teamId : project.teamId
 
       if (status === 'approved') {
         // Approval always goes live as `ready`, whether or not a proposer already owns it —
@@ -153,6 +161,7 @@ export const adminProjectsRouter = {
         await updateWorkItem(
           project,
           {
+            ...triage,
             status: newStatus,
             reviewNotes,
             stakeholderId: admin.id,
@@ -199,8 +208,8 @@ export const adminProjectsRouter = {
 
         if (planned) {
           notifyMatchingVolunteers(input.id).catch((e) => logger.error(e, '[MATCH NOTIFY]'))
-          if (project.teamId) {
-            notifyTeamOfProject(project.teamId, project.id, project.title).catch((e) =>
+          if (teamId) {
+            notifyTeamOfProject(teamId, project.id, project.title).catch((e) =>
               logger.error(e, '[TEAM NOTIFY]'),
             )
           }
@@ -209,6 +218,7 @@ export const adminProjectsRouter = {
         await updateWorkItem(
           project,
           {
+            ...triage,
             status: ProjectStatus.needs_discussion,
             reviewNotes,
             stakeholderId: admin.id,

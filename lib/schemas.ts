@@ -3,6 +3,7 @@ import { EMAIL_DELIVERIES } from './notification-types'
 import { DIGEST_FREQUENCIES } from './notification-digest'
 import { isTimeZone } from './time-zone'
 import { isHttpUrl } from './url'
+import { PRIORITIES } from './project-priority'
 import {
   AdminInviteSchema,
   AdminNoteSchema,
@@ -368,6 +369,8 @@ export const ReviewProjectSchema = z.object({
   }),
   reviewNotes: z.string().optional().nullable(),
   comment: z.string().optional().nullable(),
+  urgency: z.enum(PRIORITIES).optional(),
+  teamId: z.number().int().nullable().optional(),
 })
 
 export const OutcomeProjectSchema = z.object({

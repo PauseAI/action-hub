@@ -105,7 +105,7 @@ describe('editor host pages', () => {
     expect(await screen.findByDisplayValue('Hosted')).toBeInTheDocument()
     await waitFor(() => expect(document.title).toBe('Action Hub | Edit Hosted'))
 
-    await renderApp(<SuggestNewProjectPage />, { as: me })
+    await renderApp(<SuggestNewProjectPage searchParams={Promise.resolve({})} />, { as: me })
     expect(await screen.findByRole('heading', { name: 'Propose a project' })).toBeInTheDocument()
 
     await renderApp(<ProjectImportPage params={Promise.resolve({ id: String(project.id) })} />, {
@@ -118,7 +118,7 @@ describe('editor host pages', () => {
     )
 
     const admin = await createAdmin()
-    await renderApp(<AdminCreateProjectPage />, { as: admin })
+    await renderApp(<AdminCreateProjectPage searchParams={Promise.resolve({})} />, { as: admin })
     expect(await screen.findByRole('heading', { name: 'Org projects' })).toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: 'Cancel' }).at(-1)!)
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/admin/projects'))
