@@ -11,7 +11,7 @@ import {
   runsTeam,
   type TeamRole,
 } from '@/lib/team-access'
-import { setTeamDeputy } from '@/lib/team-roles'
+import { removeTeamMember, setTeamDeputy } from '@/lib/team-roles'
 import { clearNotifications, notifyUser } from '@/lib/notify'
 import { html } from '@/lib/email'
 import { TeamBodySchema } from '@/lib/schemas'
@@ -433,44 +433,21 @@ export const teamsRouter = {
       }),
     )
     .handler(async ({ input, context }) => {
-      const team = await findTeam(input.teamId)
-      const role = await assertCanManageTeam(team, context.volunteer, context.access)
-      if (!canAppointTeamDeputies(context.access, team, role)) {
-        throw new ORPCError('FORBIDDEN', { message: 'Only the team leader can appoint deputies' })
-      }
+      const actor = { id: context.volunteer.id, access: context.access }
+      const deputy = input.role === TeamMembershipRole.deputy
       await prisma.$transaction((tx) =>
-        setTeamDeputy(
-          tx,
-          input.teamId,
-          input.volunteerId,
-          input.role === TeamMembershipRole.deputy,
-        ),
+        setTeamDeputy(tx, input.teamId, input.volunteerId, deputy, actor),
       )
       return { message: 'Role updated' }
     }),
 
-  /**
-   * Takes a member off the team. Taking off a deputy is for whoever appoints them, and taking
-   * off the leader for a global admin.
-   */
   removeMember: approvedProcedure
     .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int() }))
     .handler(async ({ input, context }) => {
-      const team = await findTeam(input.teamId)
-      const role = await assertCanManageTeam(team, context.volunteer, context.access)
-      const target = await roleIn(input.teamId, input.volunteerId)
-      if (target === TeamMembershipRole.leader && !canSetTeamLeader(context.access)) {
-        throw new ORPCError('FORBIDDEN', { message: 'Only a global admin can remove the leader' })
-      }
-      if (
-        target === TeamMembershipRole.deputy &&
-        !canAppointTeamDeputies(context.access, team, role)
-      ) {
-        throw new ORPCError('FORBIDDEN', { message: 'Only the team leader can remove a deputy' })
-      }
-      await prisma.teamMembership.deleteMany({
-        where: { teamId: input.teamId, volunteerId: input.volunteerId },
-      })
+      const actor = { id: context.volunteer.id, access: context.access }
+      await prisma.$transaction((tx) =>
+        removeTeamMember(tx, input.teamId, input.volunteerId, actor),
+      )
       return { message: 'Member removed' }
     }),
 }

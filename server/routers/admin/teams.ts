@@ -7,13 +7,9 @@ import { adminProcedure, staffProcedure } from '../../procedures'
 import { canAdminChapter, type ChapterAccess } from '@/lib/chapter-access'
 import { chapterFilter } from '@/lib/chapter-access-server'
 import { audit } from '@/lib/chapter-roles'
-import { setTeamLeader } from '@/lib/team-roles'
+import { setFirstTeamLeader, setTeamLeader } from '@/lib/team-roles'
 import { canSetTeamLeader } from '@/lib/team-access'
-import {
-  ChapterAuditAction,
-  TeamSuggestionStatus,
-  TeamMembershipRole,
-} from '@/generated/prisma/enums'
+import { ChapterAuditAction, TeamSuggestionStatus } from '@/generated/prisma/enums'
 
 const NOTIFICATION_TITLES: Record<string, (name: string) => string> = {
   accepted: (n) => `Approved: your team suggestion "${n}"`,
@@ -110,8 +106,9 @@ export const adminTeamsRouter = {
   /** Makes a volunteer the team's leader, or leaves it without one (null). */
   setLeader: adminProcedure
     .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int().nullable() }))
-    .handler(async ({ input }) => {
-      await prisma.$transaction((tx) => setTeamLeader(tx, input.teamId, input.volunteerId))
+    .handler(async ({ input, context }) => {
+      const actor = { id: context.volunteer.id, access: context.access }
+      await prisma.$transaction((tx) => setTeamLeader(tx, input.teamId, input.volunteerId, actor))
       return { message: input.volunteerId === null ? 'Leader removed' : 'Leader set' }
     }),
 
@@ -191,19 +188,16 @@ export const adminTeamsRouter = {
         if (leaderId !== suggestion.suggestedBy.id && !canSetTeamLeader(context.access)) {
           throw new ORPCError('FORBIDDEN', { message: 'Only a global admin can choose the leader' })
         }
-        const leader = await prisma.volunteer.findUnique({ where: { id: leaderId } })
-        if (!leader) throw new ORPCError('BAD_REQUEST', { message: 'Leader not found' })
-
         finalName = name
-        const [createdTeam] = await prisma.$transaction([
-          prisma.team.create({
+        const createdTeam = await prisma.$transaction(async (tx) => {
+          const team = await tx.team.create({
             data: {
               name,
               description: description ?? null,
               nationalChapterId: suggestion.nationalChapterId,
             },
-          }),
-          prisma.teamSuggestion.update({
+          })
+          await tx.teamSuggestion.update({
             where: { id: input.id },
             data: {
               ...reviewBase,
@@ -212,14 +206,9 @@ export const adminTeamsRouter = {
               description,
               adminNotes,
             },
-          }),
-        ])
-        await prisma.teamMembership.create({
-          data: {
-            teamId: createdTeam.id,
-            volunteerId: leaderId,
-            role: TeamMembershipRole.leader,
-          },
+          })
+          await setFirstTeamLeader(tx, team.id, leaderId, admin.id)
+          return team
         })
         targetTeamId = createdTeam.id
         notificationAction = TeamSuggestionStatus.accepted

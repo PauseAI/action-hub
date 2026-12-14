@@ -1,2 +1,8 @@
 -- AlterEnum
 ALTER TYPE "TeamMembershipRole" ADD VALUE 'deputy';
+
+-- AlterEnum
+ALTER TYPE "ChapterAuditAction" ADD VALUE 'TEAM_LEADER_APPOINTED';
+ALTER TYPE "ChapterAuditAction" ADD VALUE 'TEAM_LEADER_REMOVED';
+ALTER TYPE "ChapterAuditAction" ADD VALUE 'TEAM_DEPUTY_APPOINTED';
+ALTER TYPE "ChapterAuditAction" ADD VALUE 'TEAM_DEPUTY_REMOVED';

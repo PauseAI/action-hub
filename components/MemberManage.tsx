@@ -583,6 +583,10 @@ const DONE_TO_THEM: Record<ChapterAuditAction, (chapter: string) => string> = {
   MEMBER_UNSUSPENDED: () => 'lifted their suspension',
   ACCOUNT_MERGED: () => 'merged another account into theirs',
   TRANSFER_REQUESTED: (c) => `asked, for ${c}, to move them`,
+  TEAM_LEADER_APPOINTED: () => 'made them leader of a team',
+  TEAM_LEADER_REMOVED: () => 'removed them as leader of a team',
+  TEAM_DEPUTY_APPOINTED: () => 'made them deputy of a team',
+  TEAM_DEPUTY_REMOVED: () => 'removed them as deputy of a team',
 }
 
 const INTO_POOL = new Set<ChapterAuditAction>([

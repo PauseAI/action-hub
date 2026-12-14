@@ -366,6 +366,63 @@ describe('team leader and deputies', () => {
     })
   })
 
+  it('records each change to who runs a team in its chapter audit log', async () => {
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    const [first, second] = [await createMember(chapter), await createMember(chapter)]
+    const deputy = await withRole(team.id, 'member')
+    const adminUser = await createAdmin()
+    const admin = clientAs(adminUser)
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: first.id })
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: second.id })
+    await clientAs(second).teams.setMemberRole({
+      teamId: team.id,
+      volunteerId: deputy.id,
+      role: 'deputy',
+    })
+    await clientAs(second).teams.removeMember({ teamId: team.id, volunteerId: deputy.id })
+    await admin.teams.removeMember({ teamId: team.id, volunteerId: second.id })
+    const events = await prisma.chapterAuditEvent.findMany({
+      where: { details: { path: ['teamId'], equals: team.id } },
+      orderBy: { id: 'asc' },
+      select: { action: true, actorId: true, targetVolunteerId: true, nationalChapterId: true },
+    })
+    expect(events).toEqual(
+      [
+        { action: 'TEAM_LEADER_APPOINTED', actorId: adminUser.id, targetVolunteerId: first.id },
+        { action: 'TEAM_LEADER_REMOVED', actorId: adminUser.id, targetVolunteerId: first.id },
+        { action: 'TEAM_LEADER_APPOINTED', actorId: adminUser.id, targetVolunteerId: second.id },
+        { action: 'TEAM_DEPUTY_APPOINTED', actorId: second.id, targetVolunteerId: deputy.id },
+        { action: 'TEAM_DEPUTY_REMOVED', actorId: second.id, targetVolunteerId: deputy.id },
+        { action: 'TEAM_LEADER_REMOVED', actorId: adminUser.id, targetVolunteerId: second.id },
+      ].map((e) => ({ ...e, nationalChapterId: chapter.id })),
+    )
+    // Making a deputy a deputy again changes and records nothing.
+    const again = await withRole(team.id, 'deputy')
+    await admin.teams.setMemberRole({ teamId: team.id, volunteerId: again.id, role: 'deputy' })
+    expect(await prisma.chapterAuditEvent.count({ where: { targetVolunteerId: again.id } })).toBe(0)
+  })
+
+  it('refuses a suspended suggester as the first leader of their team', async () => {
+    const chapter = await createChapter()
+    const suggester = await createMember(chapter, { name: 'Benched' })
+    const { id } = await clientAs(suggester).teamSuggestions.create({
+      name: 'Benched team',
+      description: null,
+    })
+    await prisma.volunteer.update({
+      where: { id: suggester.id },
+      data: { suspendedAt: new Date() },
+    })
+    await expect(
+      clientAs(await createChapterDeputy(chapter)).admin.teams.reviewSuggestion({
+        id,
+        action: 'accept',
+      }),
+    ).rejects.toMatchObject({ message: 'Benched is suspended' })
+    expect(await prisma.team.count({ where: { name: 'Benched team' } })).toBe(0)
+  })
+
   it('leaves a team with one leader when several are set at once', async () => {
     const team = await createTeam()
     const people = await Promise.all(Array.from({ length: 6 }, () => createVolunteer()))

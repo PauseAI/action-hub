@@ -54,7 +54,8 @@ export default function TeamsPage() {
       <P className="text-text-light mb-6">
         Teams are groups that collaborate on a particular kind of project, such as a country or
         region, or a function like communications. Joining a team lets you see its projects and work
-        with its members. Apply to any number of teams; a team leader reviews each application.
+        with its members. Apply to any number of teams; its leader or a deputy reviews each
+        application.
       </P>
 
       {isLoading ? (
@@ -95,12 +96,16 @@ export default function TeamsPage() {
                   )}
                   <P className="text-xs text-text-light m-0 mt-1">
                     {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
-                    {team.runners.map((r, i) => (
-                      <Fragment key={r.id}>
-                        {i === 0 ? ` · ${r.role === 'leader' ? 'Led by' : 'Run by'} ` : ', '}
-                        <PersonName id={r.id} name={r.name} />
-                      </Fragment>
-                    ))}
+                    {(['leader', 'deputy'] as const).map((role) =>
+                      team.runners
+                        .filter((r) => r.role === role)
+                        .map((r, i) => (
+                          <Fragment key={r.id}>
+                            {i > 0 ? ', ' : role === 'leader' ? ' · Led by ' : ' · Deputies: '}
+                            <PersonName id={r.id} name={r.name} />
+                          </Fragment>
+                        )),
+                    )}
                   </P>
                   <div className="flex gap-3 mt-2 text-sm">
                     {team.lumaUrl && (

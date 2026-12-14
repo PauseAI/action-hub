@@ -46,6 +46,10 @@ const ACTION_LABELS: Record<ChapterAuditAction, string> = {
   MEMBER_SUSPENDED: 'suspended:',
   MEMBER_UNSUSPENDED: 'lifted the suspension of:',
   TRANSFER_REQUESTED: 'asked to move a member:',
+  TEAM_LEADER_APPOINTED: 'made a team leader:',
+  TEAM_LEADER_REMOVED: 'removed a team leader:',
+  TEAM_DEPUTY_APPOINTED: 'made a team deputy:',
+  TEAM_DEPUTY_REMOVED: 'removed a team deputy:',
 }
 
 const NONE = ''
