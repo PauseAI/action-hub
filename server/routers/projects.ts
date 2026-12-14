@@ -2068,7 +2068,7 @@ export const projectsRouter = {
       // still a draft — the "I want to lead this project" choice from the create form.
       const canReassign = can(viewer, 'project.manage', resource)
 
-      // Its reviewers set the priority, and put a proposal in a team unless its proposer leads one.
+      // Its reviewers set the priority, and put a proposal in a team unless its proposer runs one.
       const triages = can(viewer, 'project.triage', resource)
       if (body.urgency !== undefined && body.urgency !== project.urgency && !triages) {
         throw priorityIsReviewers()

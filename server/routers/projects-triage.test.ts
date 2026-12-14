@@ -82,7 +82,7 @@ describe('a proposal’s priority and team', () => {
     await mine.projects.update({ id: plain.id, urgency: 'medium', teamId: null, title: 'Kept' })
     expect(await row(plain.id)).toMatchObject({ title: 'Kept', urgency: 'medium', teamId: null })
 
-    // A leader moves their proposal between no team and the one they lead.
+    // A leader moves their proposal between no team and the one they run.
     await clientAs(leader).projects.update({ id: brought.id, teamId: null })
     await clientAs(leader).projects.update({ id: brought.id, teamId: led.id })
     expect((await row(brought.id)).teamId).toBe(led.id)
