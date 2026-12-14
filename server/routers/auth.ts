@@ -892,7 +892,7 @@ export const authRouter = {
       }
 
       // Don't create a volunteer row yet — the applicant still needs to fill in the
-      // required application fields (bio, country, availability, application message).
+      // required application fields (country, availability, application message).
       // The row is created by completeGoogleSignup once that form is submitted, so an
       // abandoned Google auth never leaves a blank ghost application in the admin queue.
       return {
@@ -956,7 +956,7 @@ export const authRouter = {
           email,
           emailConfirmed: true,
           applicationMessage: input.applicationMessage,
-          bio: input.bio,
+          bio: input.bio ?? null,
           discordHandle: input.discordHandle ?? null,
           signalNumber: input.signalNumber ?? null,
           whatsappNumber: input.whatsappNumber ?? null,

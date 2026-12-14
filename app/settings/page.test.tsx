@@ -93,6 +93,29 @@ describe('settings — profile tab', () => {
     expect(await screen.findByText('Zubrowka · Holding pool')).toBeInTheDocument()
   })
 
+  it('cuts a long application message to the bio limit', async () => {
+    const long = await createVolunteer({ bio: null, applicationMessage: 'x'.repeat(3000) })
+    await renderApp(<SettingsPage />, { as: long, url: '/settings' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use my application message' }))
+    expect(screen.getByLabelText('About you')).toHaveValue('x'.repeat(2000))
+  })
+
+  it('starts an empty bio from the application message', async () => {
+    const vol = await createVolunteer({
+      bio: null,
+      applicationMessage: 'I organise local events and want to help with campaigns.',
+    })
+    await renderApp(<SettingsPage />, { as: vol, url: '/settings' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use my application message' }))
+    expect(screen.getByLabelText('About you')).toHaveValue(
+      'I organise local events and want to help with campaigns.',
+    )
+    expect(screen.queryByRole('button', { name: 'Use my application message' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await dismissToast('Profile updated!')
+    expect((await me(vol.id)).bio).toBe('I organise local events and want to help with campaigns.')
+  })
+
   it('lets a needs-info applicant update and resubmit their application', async () => {
     const vol = await createVolunteer({
       approvalStatus: 'needs_info',

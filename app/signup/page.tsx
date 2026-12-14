@@ -6,14 +6,13 @@ import Link from 'next/link'
 import Script from 'next/script'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import Button from '@/components/Button'
-import { H1, H2, H3 } from '@/components/Heading'
+import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
-import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
+import FilterDropdown from '@/components/FilterDropdown'
 import Radio from '@/components/Radio'
-import SignupSkills from '@/components/SignupSkills'
 import { useAuth } from '@/lib/auth-context'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -24,11 +23,6 @@ import {
 } from '@/lib/filter-options'
 import { OTHER_COUNTRY } from '@/lib/countries'
 import { useCountries } from '@/lib/hooks/countries'
-
-interface SelectedSkill {
-  skillId: number
-  proficiencyLevel: string
-}
 
 // Holds the verified Google identity between the initial "Sign up with Google" click
 // and the application form submission. No volunteer row exists yet at this point — it's
@@ -51,8 +45,17 @@ function textField(formData: FormData, key: string): string {
 }
 
 const DRAFT_KEY = 'signup_draft'
-const STEPS = ['Account', 'About you', 'Skills and privacy'] as const
-type Step = 1 | 2 | 3
+
+type Step = 'account' | 'contact' | 'location' | 'application'
+const STEP_LABELS: Record<Step, string> = {
+  account: 'Account',
+  contact: 'Contact details',
+  location: 'Location',
+  application: 'Application',
+}
+// The steps in order; the last one carries the directory choice and submits.
+const STEPS: readonly Step[] = ['account', 'contact', 'location', 'application']
+const isStep = (v: unknown): v is Step => STEPS.includes(v as Step)
 
 type ContactMethod = 'email' | 'discord' | 'signal' | 'whatsapp'
 
@@ -105,8 +108,7 @@ export default function SignupPage() {
   const [submitting, setSubmitting] = useState(false)
   const [googleClientId, setGoogleClientId] = useState('')
   const [googleStub, setGoogleStub] = useState(false)
-  const [skills, setSkills] = useState<SelectedSkill[]>([])
-  const [step, setStep] = useState<Step>(1)
+  const [step, setStep] = useState<Step>('account')
   const [restored, setRestored] = useState(false)
   const [draftRecovered, setDraftRecovered] = useState(false)
 
@@ -118,7 +120,6 @@ export default function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordConfirm, setPasswordConfirm] = useState('')
-  const [bio, setBio] = useState('')
   const [discord, setDiscord] = useState('')
   const [signal, setSignal] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
@@ -128,22 +129,8 @@ export default function SignupPage() {
   const [location, setLocation] = useState('')
   const [countryValue, setCountryValue] = useState('')
   const [localGroupValue, setLocalGroupValue] = useState('')
-  const [otherSkills, setOtherSkills] = useState('')
   const [applicationMessage, setApplicationMessage] = useState('')
   const [consentVisible, setConsentVisible] = useState(true)
-  const [consentAnalytics, setConsentAnalytics] = useState(false)
-  const {
-    value: emailDigest,
-    onChange: setEmailDigest,
-    options: emailDigestOptions,
-  } = useFilterOptions(
-    [
-      { value: 'none', label: "Don't email me" },
-      { value: 'match', label: 'Email me when a project matches my skills' },
-      { value: 'fortnightly', label: 'Send me a fortnightly digest' },
-    ],
-    'match',
-  )
   const isGoogle = pendingGoogleAuth !== null
 
   useEffect(() => {
@@ -166,7 +153,7 @@ export default function SignupPage() {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setPendingGoogleAuth(google)
         setName(google.name)
-        setStep(2)
+        setStep('contact')
       } catch {
         sessionStorage.removeItem('google_pending_auth')
       }
@@ -179,7 +166,6 @@ export default function SignupPage() {
         if (!google) setName(str('name'))
         setEmail(str('email'))
         setApplicationMessage(str('applicationMessage'))
-        setBio(str('bio'))
         setDiscord(str('discord'))
         setSignal(str('signal'))
         setWhatsapp(str('whatsapp'))
@@ -189,12 +175,8 @@ export default function SignupPage() {
         setLocation(str('location'))
         setCountryValue(str('countryValue'))
         setLocalGroupValue(str('localGroupValue'))
-        setOtherSkills(str('otherSkills'))
-        if (Array.isArray(d.skills)) setSkills(d.skills as SelectedSkill[])
         if (typeof d.consentVisible === 'boolean') setConsentVisible(d.consentVisible)
-        if (typeof d.consentAnalytics === 'boolean') setConsentAnalytics(d.consentAnalytics)
-        if (typeof d.emailDigest === 'string') setEmailDigest(d.emailDigest)
-        if (google && (d.step === 2 || d.step === 3)) setStep(d.step)
+        if (google && isStep(d.step) && d.step !== 'account') setStep(d.step)
         setDraftRecovered(true)
       } catch {
         sessionStorage.removeItem(DRAFT_KEY)
@@ -207,8 +189,6 @@ export default function SignupPage() {
       setCountryValue(invited.get('country') ?? '')
     }
     setRestored(true)
-    // setEmailDigest is stable for this purpose: the draft is read once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Keep the answers so far, without the password, for the length of the browser session.
@@ -221,7 +201,6 @@ export default function SignupPage() {
         name,
         email,
         applicationMessage,
-        bio,
         discord,
         signal,
         whatsapp,
@@ -231,11 +210,7 @@ export default function SignupPage() {
         location,
         countryValue,
         localGroupValue,
-        otherSkills,
-        skills,
         consentVisible,
-        consentAnalytics,
-        emailDigest,
       }),
     )
   }, [
@@ -245,7 +220,6 @@ export default function SignupPage() {
     name,
     email,
     applicationMessage,
-    bio,
     discord,
     signal,
     whatsapp,
@@ -255,11 +229,7 @@ export default function SignupPage() {
     location,
     countryValue,
     localGroupValue,
-    otherSkills,
-    skills,
     consentVisible,
-    consentAnalytics,
-    emailDigest,
   ])
 
   // Persist/clear pending Google identity in sessionStorage
@@ -306,7 +276,7 @@ export default function SignupPage() {
         })
         setName(data.name)
         setError('')
-        setStep(2)
+        setStep('contact')
       } else if (data.token) {
         await setToken(data.token)
         router.push('/dashboard')
@@ -346,10 +316,37 @@ export default function SignupPage() {
     setLocalGroupValue('')
   }
 
+  const stepIndex = STEPS.indexOf(step)
+  const nextStep: Step | undefined = STEPS[stepIndex + 1]
+  // Google stands in for the account step, so there is nothing to go back to from the next.
+  const prevStep: Step | undefined =
+    stepIndex > 0 && !(isGoogle && STEPS[stepIndex - 1] === 'account')
+      ? STEPS[stepIndex - 1]
+      : undefined
+
   function goTo(next: Step) {
     setError('')
     setStep(next)
     window.scrollTo?.({ top: 0 })
+  }
+
+  // The answers that go in with the application; a step's handler passes what it has just
+  // read, since its setState calls have not landed yet.
+  const answers = {
+    discord,
+    signal,
+    whatsapp,
+    contactNotes,
+    location,
+    applicationMessage,
+    availability,
+  }
+  type Answers = typeof answers
+
+  /** Moves on from a step whose answers are valid, submitting from the last one. */
+  function advance(latest: Partial<Answers>) {
+    if (nextStep) goTo(nextStep)
+    else void submit({ ...answers, ...latest })
   }
 
   function handleAccountStep(e: FormEvent<HTMLFormElement>) {
@@ -368,61 +365,72 @@ export default function SignupPage() {
       return setError('Passwords do not match')
     }
     if (passwordValue.length < 8) return setError('Password must be at least 8 characters')
-    goTo(2)
+    advance({})
   }
 
-  function handleAboutStep(e: FormEvent<HTMLFormElement>) {
+  function handleContactStep(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
-    const application = textField(fd, 'applicationMessage')
-    const bioValue = textField(fd, 'bio')
-    const availabilityValue = textField(fd, 'availabilityHoursPerWeek')
-    setApplicationMessage(application)
-    setBio(bioValue)
-    setDiscord(textField(fd, 'discordHandle'))
-    setSignal(textField(fd, 'signalNumber'))
-    setWhatsapp(textField(fd, 'whatsappNumber'))
-    setContactNotes(textField(fd, 'contactNotes'))
-    setAvailability(availabilityValue)
-    setLocation(textField(fd, 'location'))
-    if (application.trim().length < 20) {
+    const latest = {
+      discord: textField(fd, 'discordHandle'),
+      signal: textField(fd, 'signalNumber'),
+      whatsapp: textField(fd, 'whatsappNumber'),
+      contactNotes: textField(fd, 'contactNotes'),
+    }
+    setDiscord(latest.discord)
+    setSignal(latest.signal)
+    setWhatsapp(latest.whatsapp)
+    setContactNotes(latest.contactNotes)
+    advance(latest)
+  }
+
+  function handleLocationStep(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    const latest = { location: textField(fd, 'location') }
+    setLocation(latest.location)
+    if (!countryValue) return setError('Country is required')
+    advance(latest)
+  }
+
+  function handleApplicationStep(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    const latest = {
+      applicationMessage: textField(fd, 'applicationMessage'),
+      availability: textField(fd, 'availabilityHoursPerWeek'),
+    }
+    setApplicationMessage(latest.applicationMessage)
+    setAvailability(latest.availability)
+    if (latest.applicationMessage.trim().length < 20) {
       return setError('Your application must be at least 20 characters')
     }
-    if (bioValue.trim().length < 20) return setError('About you must be at least 20 characters')
-    if (!availabilityValue) return setError('Availability is required')
-    if (!countryValue) return setError('Country is required')
-    goTo(3)
+    if (!latest.availability) return setError('Availability is required')
+    advance(latest)
   }
 
-  async function handleFinish(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  async function submit(a: Answers) {
     setError('')
-    const fd = new FormData(e.currentTarget)
-    const otherSkillsValue = textField(fd, 'otherSkills')
-    setOtherSkills(otherSkillsValue)
     const optional = (v: string) => v || undefined
-    // Owners can always reach the people on their project, so sign-up no longer asks; the
-    // contact rule itself is settled in R-11.
+    // Owners can always reach the people on their project (R-11), so sign-up doesn't ask.
+    // Skills, a bio, analytics and the email choice are set afterwards, from Home and Settings;
+    // until then they hear about projects that match their skills.
     const application = {
-      applicationMessage,
-      bio,
-      discordHandle: optional(discord),
-      signalNumber: optional(signal),
-      whatsappNumber: optional(whatsapp),
+      applicationMessage: a.applicationMessage,
+      discordHandle: optional(a.discord),
+      signalNumber: optional(a.signal),
+      whatsappNumber: optional(a.whatsapp),
       contactPreference: contactPref || undefined,
-      contactNotes: optional(contactNotes),
-      availabilityHoursPerWeek: Number(availability),
-      location: optional(location),
+      contactNotes: optional(a.contactNotes),
+      availabilityHoursPerWeek: Number(a.availability),
+      location: optional(a.location),
       country: countryValue,
       localGroup:
         localGroupValue && localGroupValue !== NO_LOCAL_GROUP ? localGroupValue : undefined,
-      otherSkills: optional(otherSkillsValue),
-      skillIds: skills.map((s) => s.skillId),
       consentMakeProfileVisibleInDirectory: consentVisible,
       consentContactableByProjectOwners: true,
       consentShareContactInfoWithProjectOwner: false,
-      cookieConsentAnalytics: consentAnalytics,
-      emailDigest,
+      emailDigest: 'match',
     }
 
     setSubmitting(true)
@@ -479,244 +487,59 @@ export default function SignupPage() {
     initGoogleButton()
   }, [initGoogleButton])
 
-  // The About you step, shared by both routes; `prefix` keeps the element ids of the email
-  // and Google forms apart. A plain function rather than a component, so its inputs keep
-  // focus across the page's re-renders.
-  function aboutFields(prefix: string, contactEmail: string) {
-    const contactField = (
-      method: 'discord' | 'signal' | 'whatsapp',
-      label: string,
-      name: string,
-      value: string,
-      setValue: (v: string) => void,
-      placeholder: string,
-      autoComplete: string,
-    ) => (
-      <div className="mb-5">
-        <FormLabel htmlFor={`${prefix}${method}`}>{label}</FormLabel>
-        <Input
-          type="text"
-          id={`${prefix}${method}`}
-          name={name}
-          autoComplete={autoComplete}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value)
-            if (e.target.value.trim() === '' && contactPref === method) setContactPref('')
-          }}
-        />
-        <PreferredRadio
-          method={method}
-          contactPref={contactPref}
-          onPrefChange={setContactPref}
-          disabled={value.trim() === ''}
-        />
-      </div>
-    )
-    return (
-      <>
-        <div className="mb-5">
-          <FormLabel htmlFor={`${prefix}applicationMessage`} required>
-            Your application
-          </FormLabel>
-          <FieldHint id={`${prefix}applicationMessage-hint`}>
-            Tell us your connection to PauseAI (if you&apos;re already in our chat app channels, how
-            we know you), why the mission matters to you, and how you&apos;d like to help. Only
-            admins read this; it isn&apos;t on your public profile.
-          </FieldHint>
-          <Textarea
-            id={`${prefix}applicationMessage`}
-            name="applicationMessage"
-            autoComplete="off"
-            required
-            minLength={20}
-            rows={6}
-            aria-describedby={`${prefix}applicationMessage-hint`}
-            placeholder="e.g. I joined the Discord in March and would like to help run local events…"
-            value={applicationMessage}
-            onChange={(e) => setApplicationMessage(e.target.value)}
-          />
-        </div>
+  const contactEmail = pendingGoogleAuth?.email ?? email
 
-        <div className="mb-5">
-          <FormLabel htmlFor={`${prefix}bio`} required>
-            About you
-          </FormLabel>
-          <FieldHint id={`${prefix}bio-hint`}>
-            Shown to other volunteers in the directory if you choose to make your profile visible.
-            Tell us about your background and what brings you to PauseAI.
-          </FieldHint>
-          <Textarea
-            id={`${prefix}bio`}
-            name="bio"
-            autoComplete="off"
-            required
-            minLength={20}
-            aria-describedby={`${prefix}bio-hint`}
-            placeholder="Your background and what brings you to PauseAI…"
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-          />
-        </div>
-
-        <H3 className="mt-6">Contact preferences</H3>
-        <P className="text-sm text-text-light mt-1 mb-4">
-          Add ways for the people you work with to reach you. All optional.
-        </P>
-
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-5">
-          {contactField(
-            'discord',
-            'Discord handle',
-            'discordHandle',
-            discord,
-            setDiscord,
-            'username#1234',
-            'off',
-          )}
-          {contactField('signal', 'Signal', 'signalNumber', signal, setSignal, '+44…', 'tel')}
-          {contactField(
-            'whatsapp',
-            'WhatsApp',
-            'whatsappNumber',
-            whatsapp,
-            setWhatsapp,
-            '+44…',
-            'tel',
-          )}
-          <div className="mb-5">
-            <FormLabel htmlFor={`${prefix}email_display`}>Contact email</FormLabel>
-            <Input
-              type="text"
-              id={`${prefix}email_display`}
-              value={contactEmail}
-              placeholder="The email you sign up with"
-              disabled
-            />
-            <PreferredRadio
-              method="email"
-              contactPref={contactPref}
-              onPrefChange={setContactPref}
-              disabled={contactEmail.trim() === ''}
-            />
-          </div>
-        </div>
-
-        <div className="mb-5">
-          <FormLabel htmlFor={`${prefix}contactNotes`}>Contact notes</FormLabel>
-          <Input
-            type="text"
-            id={`${prefix}contactNotes`}
-            name="contactNotes"
-            autoComplete="off"
-            placeholder="e.g., Best to DM me on Discord first"
-            value={contactNotes}
-            onChange={(e) => setContactNotes(e.target.value)}
-          />
-        </div>
-
-        <H3 className="mt-6">Availability</H3>
-        <div className="mb-5">
-          <FormLabel htmlFor={`${prefix}availability`} required>
-            Hours per week you can give (1–40)
-          </FormLabel>
-          <Input
-            type="number"
-            id={`${prefix}availability`}
-            name="availabilityHoursPerWeek"
-            autoComplete="off"
-            required
-            min={1}
-            max={40}
-            placeholder="e.g., 5"
-            value={availability}
-            onChange={(e) => setAvailability(e.target.value)}
-          />
-          <P className="text-sm text-text-light mt-1">
-            A rough guess is fine, and you can change it later.
-          </P>
-        </div>
-        <div className="mb-5">
-          <FilterDropdown
-            id={`${prefix}locationCountry`}
-            label="Country"
-            ariaLabel="Select country"
-            value={countryValue}
-            options={countryOptions()}
-            onChange={handleCountryChange}
-            searchable
-            required
-          />
-        </div>
-        {countryValue && chapters && !chapters.some((c) => c.country === countryValue) && (
-          <P className="text-sm text-text-light -mt-3 mb-5" role="note">
-            There&apos;s no PauseAI chapter for{' '}
-            {countryValue === OTHER_COUNTRY ? 'your country' : countryLabel(countryValue)} here yet.
-            You can still join: our global organisers will look after you until one opens.
-          </P>
-        )}
-        {countryValue && hasLocalGroups && (
-          <div className="mb-5">
-            <FilterDropdown
-              id={`${prefix}locationGroup`}
-              label="Local group"
-              ariaLabel="Select local group"
-              value={localGroupValue}
-              options={localGroupOptions}
-              onChange={setLocalGroupValue}
-              searchable
-            />
-          </div>
-        )}
-        {showCityInput && (
-          <div className="mb-5">
-            <FormLabel htmlFor={`${prefix}location`}>City / area</FormLabel>
-            <Input
-              type="text"
-              id={`${prefix}location`}
-              name="location"
-              autoComplete="address-level2"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-          </div>
-        )}
-
-        <H3 className="mt-6">Email notifications</H3>
-        <div className="mb-5">
-          <FilterDropdown
-            id={`${prefix}emailDigest`}
-            label="Keep me in the loop about new projects"
-            ariaLabel="Keep me in the loop about new projects"
-            value={emailDigest}
-            options={emailDigestOptions}
-            onChange={setEmailDigest}
-          />
-        </div>
-      </>
-    )
-  }
+  // A plain function rather than a component, so its inputs keep focus across re-renders.
+  const contactField = (
+    method: 'discord' | 'signal' | 'whatsapp',
+    label: string,
+    fieldName: string,
+    value: string,
+    setValue: (v: string) => void,
+    placeholder: string,
+    autoComplete: string,
+  ) => (
+    <div className="mb-5">
+      <FormLabel htmlFor={method}>{label}</FormLabel>
+      <Input
+        type="text"
+        id={method}
+        name={fieldName}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value)
+          if (e.target.value.trim() === '' && contactPref === method) setContactPref('')
+        }}
+      />
+      <PreferredRadio
+        method={method}
+        contactPref={contactPref}
+        onPrefChange={setContactPref}
+        disabled={value.trim() === ''}
+      />
+    </div>
+  )
 
   const stepIndicator = (
     <ol aria-label="Sign-up steps" className="flex flex-wrap gap-2 list-none p-0 mb-4 text-sm">
-      {STEPS.map((label, i) => {
-        const n = (i + 1) as Step
-        const done = n < step || (n === 1 && isGoogle)
+      {STEPS.map((s, i) => {
+        const done = i < stepIndex || (s === 'account' && isGoogle)
         return (
           <li
-            key={label}
-            aria-current={n === step ? 'step' : undefined}
+            key={s}
+            aria-current={s === step ? 'step' : undefined}
             className={`px-3 py-1 rounded-full border ${
-              n === step
+              s === step
                 ? 'border-primary text-primary font-semibold'
                 : done
                   ? 'border-brand-border text-text-light'
                   : 'border-brand-border text-text-light opacity-70'
             }`}
           >
-            {done ? '✓ ' : `${n}. `}
-            {n === 1 && isGoogle ? 'Account (Google)' : label}
+            {done ? '✓ ' : `${i + 1}. `}
+            {s === 'account' && isGoogle ? 'Account (Google)' : STEP_LABELS[s]}
           </li>
         )
       })}
@@ -733,8 +556,53 @@ export default function SignupPage() {
     </div>
   )
 
+  // Back, and Next or Submit, at the foot of every step's form.
+  const stepButtons = (
+    <div className="flex gap-2 mt-3">
+      {prevStep && (
+        <Button type="button" variant="secondary" onClick={() => goTo(prevStep)}>
+          Back
+        </Button>
+      )}
+      {nextStep ? (
+        <Button type="submit" className="flex-1">
+          Next: {STEP_LABELS[nextStep]}
+        </Button>
+      ) : (
+        <Button type="submit" className="flex-1" disabled={submitting}>
+          {submitting ? 'Submitting…' : 'Submit application'}
+        </Button>
+      )}
+    </div>
+  )
+
+  // The directory choice is made before anyone can see the profile, so the submitting step asks.
+  const consentFields = !nextStep && (
+    <div className="mt-6">
+      <label className="flex items-center gap-2 font-normal m-0">
+        <input
+          type="checkbox"
+          checked={consentVisible}
+          onChange={(e) => setConsentVisible(e.target.checked)}
+        />
+        Show me in the volunteer directory
+      </label>
+      <P className="text-sm text-text-light mt-1 mb-0 ml-6">
+        Other volunteers can find you and ask to see your contact details. Turn this off and they
+        can&apos;t; your chapter&apos;s organisers and PauseAI&apos;s coordinators still can.
+      </P>
+      <P className="text-sm text-text-light mt-3">
+        People on the projects you join can always reach you. Once you&apos;ve applied you can add
+        your skills and a few lines about yourself, and choose which emails you get, in your
+        settings. You can delete your account at any time.{' '}
+        <Link className="text-primary-text underline" href="/privacy" target="_blank">
+          Read our privacy policy
+        </Link>
+      </P>
+    </div>
+  )
+
   const formCard = `${SECTION_CARD} mb-4 overflow-hidden wrap-break-word`
-  const prefix = isGoogle ? 'g_' : ''
 
   if (loading) return null
 
@@ -758,13 +626,13 @@ export default function SignupPage() {
 
           {stepIndicator}
           {errorAlert}
-          {draftRecovered && !isGoogle && step === 1 && (
+          {draftRecovered && !isGoogle && step === 'account' && (
             <P className="text-sm text-text-light">
               Your answers so far were kept. Enter your password again to carry on.
             </P>
           )}
 
-          {step === 1 && (googleClientId || googleStub) && (
+          {step === 'account' && (googleClientId || googleStub) && (
             <>
               <div className={`${formCard} text-center`}>
                 <P className="text-text-light mb-4">Quick sign up with your Google account:</P>
@@ -783,7 +651,7 @@ export default function SignupPage() {
             </>
           )}
 
-          {step === 1 && (
+          {step === 'account' && (
             <form method="post" className={formCard} onSubmit={handleAccountStep} noValidate>
               <H2 className="mt-0">Account</H2>
               <div className="mb-5">
@@ -859,9 +727,7 @@ export default function SignupPage() {
                 />
               </div>
 
-              <Button type="submit" className="w-full">
-                Next: About you
-              </Button>
+              {stepButtons}
               <P className="text-center text-text-light mt-4">
                 Already have an account?{' '}
                 <Link className="text-primary-text underline" href="/login">
@@ -871,9 +737,9 @@ export default function SignupPage() {
             </form>
           )}
 
-          {step === 2 && (
-            <form className={formCard} onSubmit={handleAboutStep} noValidate>
-              <H2 className="mt-0">About you</H2>
+          {step === 'contact' && (
+            <form className={formCard} onSubmit={handleContactStep} noValidate>
+              <H2 className="mt-0">Contact details</H2>
               {isGoogle && (
                 <div className="mb-5">
                   <FormLabel htmlFor="g_name">Your name</FormLabel>
@@ -884,89 +750,168 @@ export default function SignupPage() {
                   </P>
                 </div>
               )}
-              {aboutFields(prefix, pendingGoogleAuth?.email ?? email)}
-              <div className="flex gap-2 mt-3">
-                {!isGoogle && (
-                  <Button type="button" variant="secondary" onClick={() => goTo(1)}>
-                    Back
-                  </Button>
+              <P className="text-sm text-text-light mt-1 mb-4">
+                Add ways for the people you work with to reach you. All optional.
+              </P>
+
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-5">
+                {contactField(
+                  'discord',
+                  'Discord handle',
+                  'discordHandle',
+                  discord,
+                  setDiscord,
+                  'username#1234',
+                  'off',
                 )}
-                <Button type="submit" className="flex-1">
-                  Next: Skills and privacy
-                </Button>
+                {contactField('signal', 'Signal', 'signalNumber', signal, setSignal, '+44…', 'tel')}
+                {contactField(
+                  'whatsapp',
+                  'WhatsApp',
+                  'whatsappNumber',
+                  whatsapp,
+                  setWhatsapp,
+                  '+44…',
+                  'tel',
+                )}
+                <div className="mb-5">
+                  <FormLabel htmlFor="email_display">Contact email</FormLabel>
+                  <Input
+                    type="text"
+                    id="email_display"
+                    value={contactEmail}
+                    placeholder="The email you sign up with"
+                    disabled
+                  />
+                  <PreferredRadio
+                    method="email"
+                    contactPref={contactPref}
+                    onPrefChange={setContactPref}
+                    disabled={contactEmail.trim() === ''}
+                  />
+                </div>
               </div>
+
+              <div className="mb-5">
+                <FormLabel htmlFor="contactNotes">Contact notes</FormLabel>
+                <Input
+                  type="text"
+                  id="contactNotes"
+                  name="contactNotes"
+                  autoComplete="off"
+                  placeholder="e.g., Best to DM me on Discord first"
+                  value={contactNotes}
+                  onChange={(e) => setContactNotes(e.target.value)}
+                />
+              </div>
+              {stepButtons}
             </form>
           )}
 
-          {step === 3 && (
-            <form className={formCard} onSubmit={handleFinish} noValidate>
-              <H2 className="mt-0">Skills and privacy</H2>
-              <P className="text-sm text-text-light mt-1 mb-3">
-                Pick skills you can contribute. This helps match you with projects.
+          {step === 'location' && (
+            <form className={formCard} onSubmit={handleLocationStep} noValidate>
+              <H2 className="mt-0">Location</H2>
+              <P className="text-sm text-text-light mt-1 mb-4">
+                This puts you in touch with your country&apos;s chapter and the group nearest you.
               </P>
-              <SignupSkills value={skills} onChange={setSkills} />
+              <div className="mb-5">
+                <FilterDropdown
+                  id="locationCountry"
+                  label="Country"
+                  ariaLabel="Select country"
+                  value={countryValue}
+                  options={countryOptions()}
+                  onChange={handleCountryChange}
+                  searchable
+                  required
+                />
+              </div>
+              {countryValue && chapters && !chapters.some((c) => c.country === countryValue) && (
+                <P className="text-sm text-text-light -mt-3 mb-5" role="note">
+                  There&apos;s no PauseAI chapter for{' '}
+                  {countryValue === OTHER_COUNTRY ? 'your country' : countryLabel(countryValue)}{' '}
+                  here yet. You can still join: our global organisers will look after you until one
+                  opens.
+                </P>
+              )}
+              {countryValue && hasLocalGroups && (
+                <div className="mb-5">
+                  <FilterDropdown
+                    id="locationGroup"
+                    label="Local group"
+                    ariaLabel="Select local group"
+                    value={localGroupValue}
+                    options={localGroupOptions}
+                    onChange={setLocalGroupValue}
+                    searchable
+                  />
+                </div>
+              )}
+              {showCityInput && (
+                <div className="mb-5">
+                  <FormLabel htmlFor="location">City / area</FormLabel>
+                  <Input
+                    type="text"
+                    id="location"
+                    name="location"
+                    autoComplete="address-level2"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  />
+                </div>
+              )}
+              {stepButtons}
+            </form>
+          )}
 
-              <div className="mb-5 mt-4">
-                <FormLabel htmlFor={`${prefix}otherSkills`}>Other skills</FormLabel>
-                <Input
-                  type="text"
-                  id={`${prefix}otherSkills`}
-                  name="otherSkills"
+          {step === 'application' && (
+            <form className={formCard} onSubmit={handleApplicationStep} noValidate>
+              <H2 className="mt-0">Application</H2>
+              <div className="mb-5">
+                <FormLabel htmlFor="applicationMessage" required>
+                  Your application
+                </FormLabel>
+                <FieldHint id="applicationMessage-hint">
+                  Tell us your connection to PauseAI (if you&apos;re already in our chat app
+                  channels, how we know you), why the mission matters to you, and how you&apos;d
+                  like to help. Only admins read this; it isn&apos;t on your public profile.
+                </FieldHint>
+                <Textarea
+                  id="applicationMessage"
+                  name="applicationMessage"
                   autoComplete="off"
-                  placeholder="Any skills not listed above…"
-                  value={otherSkills}
-                  onChange={(e) => setOtherSkills(e.target.value)}
+                  required
+                  minLength={20}
+                  rows={6}
+                  aria-describedby="applicationMessage-hint"
+                  placeholder="e.g. I joined the Discord in March and would like to help run local events…"
+                  value={applicationMessage}
+                  onChange={(e) => setApplicationMessage(e.target.value)}
                 />
               </div>
 
-              <H3 className="mt-6">Privacy</H3>
-              <div className="flex flex-col gap-3">
-                <div>
-                  <label className="flex items-center gap-2 font-normal m-0">
-                    <input
-                      type="checkbox"
-                      checked={consentVisible}
-                      onChange={(e) => setConsentVisible(e.target.checked)}
-                    />
-                    Show me in the volunteer directory
-                  </label>
-                  <P className="text-sm text-text-light mt-1 mb-0 ml-6">
-                    Other volunteers can find you and ask to see your contact details. Turn this off
-                    and they can&apos;t; your chapter&apos;s organisers and PauseAI&apos;s
-                    coordinators still can.
-                  </P>
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 font-normal m-0">
-                    <input
-                      type="checkbox"
-                      id={`${prefix}consent_analytics`}
-                      checked={consentAnalytics}
-                      onChange={(e) => setConsentAnalytics(e.target.checked)}
-                    />
-                    Allow Google Analytics (recommended)
-                  </label>
-                  <P className="text-sm text-text-light mt-1 mb-0 ml-6">
-                    Anonymous usage figures that help us improve the platform.
-                  </P>
-                </div>
+              <div className="mb-5">
+                <FormLabel htmlFor="availability" required>
+                  Hours per week you can give (1–40)
+                </FormLabel>
+                <Input
+                  type="number"
+                  id="availability"
+                  name="availabilityHoursPerWeek"
+                  autoComplete="off"
+                  required
+                  min={1}
+                  max={40}
+                  placeholder="e.g., 5"
+                  value={availability}
+                  onChange={(e) => setAvailability(e.target.value)}
+                />
+                <P className="text-sm text-text-light mt-1">
+                  A rough guess is fine, and you can change it later.
+                </P>
               </div>
-              <P className="text-sm text-text-light mt-3">
-                People on the projects you join can always reach you. You can change these settings
-                or delete your account at any time.{' '}
-                <Link className="text-primary-text underline" href="/privacy" target="_blank">
-                  Read our privacy policy
-                </Link>
-              </P>
-
-              <div className="flex gap-2 mt-3">
-                <Button type="button" variant="secondary" onClick={() => goTo(2)}>
-                  Back
-                </Button>
-                <Button type="submit" className="flex-1" disabled={submitting}>
-                  {submitting ? 'Submitting…' : 'Submit application'}
-                </Button>
-              </div>
+              {consentFields}
+              {stepButtons}
             </form>
           )}
         </div>

@@ -122,6 +122,20 @@ describe('home', () => {
       'href',
       '/settings',
     )
+    expect(screen.queryByRole('link', { name: 'Add a few lines about yourself' })).toBeNull()
+  })
+
+  it('asks an applicant who signed up without a bio to write one', async () => {
+    const fresh = await createMember(await createChapter(), {
+      approvalStatus: 'pending',
+      bio: null,
+    })
+    await renderApp(<HomePage />, { as: fresh, url: '/dashboard' })
+    await screen.findByRole('heading', { name: /Thanks for applying/ })
+    expect(screen.getByRole('link', { name: 'Add a few lines about yourself' })).toHaveAttribute(
+      'href',
+      '/settings',
+    )
   })
 
   it('spares a member the applicant welcome', async () => {

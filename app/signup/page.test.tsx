@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
-import { createVolunteer, createLocalGroup, createProject, createSkill } from '@/test/factories'
+import { createVolunteer, createLocalGroup } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import { navigation } from '@/test/next-navigation'
 import { failNextFetch } from '@/test/rpc-fetch'
@@ -15,27 +15,41 @@ const type = (label: string, text: string) => userEvent.type(screen.getByLabelTe
 const submitStep = () =>
   fireEvent.submit(screen.getByRole('heading', { level: 2 }).closest('form')!)
 const onStep = (name: string) => screen.findByRole('heading', { level: 2, name })
+const next = async (step: string) => {
+  await userEvent.click(screen.getByRole('button', { name: `Next: ${step}` }))
+  await onStep(step)
+}
+const back = async (step: string) => {
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await onStep(step)
+}
+const submitApplication = () =>
+  userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
 
 async function accountStep(email = 'ann.applicant@example.com') {
   await type('Your name', 'Ann Applicant')
   await type('Email', email)
   await type('Password', 'a-long-password')
   await type('Confirm password', 'a-long-password')
-  await userEvent.click(screen.getByRole('button', { name: 'Next: About you' }))
-  await onStep('About you')
+  await next('Contact details')
 }
 
-async function aboutStep() {
-  await type('Your application', 'I want to help with campaigns and policy work.')
-  await type('About you', 'A biography that comfortably passes twenty characters.')
-  await type('Hours per week you can give (1–40)', '5')
+async function pickCountry(name = 'United Kingdom') {
   await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
-  await userEvent.click(await screen.findByRole('option', { name: 'United Kingdom' }))
+  await userEvent.click(await screen.findByRole('option', { name }))
 }
 
-async function toSkillsStep() {
-  await userEvent.click(screen.getByRole('button', { name: 'Next: Skills and privacy' }))
-  await onStep('Skills and privacy')
+async function applicationStep() {
+  await type('Your application', 'I want to help with campaigns and policy work.')
+  await type('Hours per week you can give (1–40)', '5')
+}
+
+/** From Contact details, through Location, to a filled-in Application. */
+async function restOfSteps() {
+  await next('Location')
+  await pickCountry()
+  await next('Application')
+  await applicationStep()
 }
 
 beforeEach(() => sessionStorage.clear())
@@ -45,10 +59,11 @@ describe('signup with email and password', () => {
     await renderApp(<SignupPage />)
     await onStep('Account')
     const steps = screen.getByRole('list', { name: 'Sign-up steps' })
-    expect(steps).toHaveTextContent('1. Account')
+    expect(steps).toHaveTextContent('1. Account2. Contact details3. Location4. Application')
     expect(screen.getByText('1. Account')).toHaveAttribute('aria-current', 'step')
     await accountStep()
     expect(screen.getByText('✓ Account')).toBeInTheDocument()
+    expect(screen.getByText('2. Contact details')).toHaveAttribute('aria-current', 'step')
     const contact = screen.getByLabelText('Contact email')
     expect(contact).toBeDisabled()
     expect(contact).toHaveValue('ann.applicant@example.com')
@@ -63,8 +78,8 @@ describe('signup with email and password', () => {
       await type('Your name', 'Ivy Invited')
       await type('Password', 'a-long-password')
       await type('Confirm password', 'a-long-password')
-      await userEvent.click(screen.getByRole('button', { name: 'Next: About you' }))
-      await onStep('About you')
+      await next('Contact details')
+      await next('Location')
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Select country' })).toHaveTextContent(
           'United Kingdom',
@@ -101,7 +116,16 @@ describe('signup with email and password', () => {
     await type('Password', 'a-long-password')
     await type('Confirm password', 'a-long-password')
     submitStep()
-    await onStep('About you')
+    await onStep('Contact details')
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Every contact detail is optional.
+    submitStep()
+    await onStep('Location')
+    submitStep()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Country is required')
+    await pickCountry()
+    await next('Application')
     expect(screen.queryByRole('alert')).toBeNull()
 
     submitStep()
@@ -110,81 +134,57 @@ describe('signup with email and password', () => {
     )
     await type('Your application', 'I want to help with campaigns and policy work.')
     submitStep()
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'About you must be at least 20 characters',
-    )
-    await type('About you', 'A biography that comfortably passes twenty characters.')
-    submitStep()
     expect(await screen.findByRole('alert')).toHaveTextContent('Availability is required')
-    await type('Hours per week you can give (1–40)', '5')
-    submitStep()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Country is required')
-    await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'United Kingdom' }))
-    await toSkillsStep()
 
     // Back keeps what was typed on each step.
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await onStep('About you')
-    expect(screen.getByLabelText('About you')).toHaveValue(
-      'A biography that comfortably passes twenty characters.',
+    await back('Location')
+    expect(screen.getByRole('button', { name: 'Select country' })).toHaveTextContent(
+      'United Kingdom',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await onStep('Account')
+    await back('Contact details')
+    await back('Account')
     expect(screen.getByLabelText('Your name')).toHaveValue('Ann Applicant')
+    submitStep()
+    await next('Location')
+    await next('Application')
+    expect(screen.getByLabelText('Your application')).toHaveValue(
+      'I want to help with campaigns and policy work.',
+    )
   })
 
-  it('submits a full application, is signed in and sent Home', async () => {
+  it('submits an application without a bio or skills, is signed in and sent Home', async () => {
     const town = await createLocalGroup({ name: 'Signup Town', country: 'UK' })
-    const needed = await createSkill({ name: 'Needed Skill' })
-    const other = await createSkill({ name: 'Rare Skill' })
-    const p = await createProject({ status: 'in_progress', isSeekingHelp: true })
-    await prisma.workItemSkill.create({ data: { workItemId: p.id, skillId: needed.id } })
     await renderApp(<SignupPage />)
     await onStep('Account')
     await accountStep()
-    await aboutStep()
-    await userEvent.click(await screen.findByRole('button', { name: 'Select local group' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Signup Town' }))
     await type('Discord handle', 'ann#1')
     await userEvent.click(screen.getAllByLabelText('Preferred contact method')[0])
     await type('Signal', '+44 1')
     await type('WhatsApp', '+44 2')
     await type('Contact notes', 'DM first')
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Keep me in the loop about new projects' }),
-    )
-    await userEvent.click(screen.getByRole('option', { name: 'Send me a fortnightly digest' }))
+    await next('Location')
+    await pickCountry()
+    await userEvent.click(await screen.findByRole('button', { name: 'Select local group' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Signup Town' }))
+    await next('Application')
+    await applicationStep()
     // Hints describe their field and are not themselves something to fill in.
     expect(screen.getByLabelText('Your application')).toHaveAccessibleDescription(
       /Only admins read this/,
     )
-    await toSkillsStep()
-
-    // The skills projects need most come first; search reaches the rest.
-    await screen.findByText('Most needed by projects right now:')
-    await userEvent.click(await screen.findByLabelText('Needed Skill'))
-    await type('Search skills', 'zzz-nothing')
-    expect(screen.getByText('No skills match that search.')).toBeInTheDocument()
-    await userEvent.clear(screen.getByLabelText('Search skills'))
-    await type('Search skills', 'Rare')
-    await userEvent.click(screen.getByLabelText('Rare Skill'))
-    await userEvent.clear(screen.getByLabelText('Search skills'))
-    // Picked skills stay in view alongside the most needed.
-    expect(screen.getByLabelText('Rare Skill')).toBeChecked()
-    await userEvent.click(screen.getByLabelText('Rare Skill'))
-    await userEvent.click(screen.getByRole('button', { name: 'Show all skills' }))
-    await userEvent.click(await screen.findByLabelText('Rare Skill'))
-    await userEvent.click(screen.getByRole('button', { name: 'Show fewer skills' }))
-    await type('Other skills', 'juggling')
+    // Skills, a bio, analytics and emails are left for afterwards; the directory is not.
+    expect(screen.queryByLabelText('About you')).toBeNull()
+    expect(screen.queryByLabelText('Other skills')).toBeNull()
+    expect(screen.queryByLabelText(/Google Analytics/)).toBeNull()
+    expect(screen.queryByText(/Keep me in the loop/)).toBeNull()
+    expect(screen.getByRole('link', { name: 'Read our privacy policy' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    )
     const directory = screen.getByLabelText('Show me in the volunteer directory')
     expect(directory).toBeChecked()
     await userEvent.click(directory)
-    const analytics = screen.getByLabelText('Allow Google Analytics (recommended)')
-    expect(analytics).not.toBeChecked()
-    await userEvent.click(analytics)
-    expect(screen.queryByText(/Allow project owners to contact me/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await submitApplication()
 
     // The applicant is signed in and sent Home, where the wait has things to do in it.
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/dashboard'))
@@ -203,16 +203,18 @@ describe('signup with email and password', () => {
       signalNumber: '+44 1',
       whatsappNumber: '+44 2',
       contactNotes: 'DM first',
-      otherSkills: 'juggling',
+      applicationMessage: 'I want to help with campaigns and policy work.',
       availabilityHoursPerWeek: 5,
+      bio: null,
+      otherSkills: null,
       consentMakeProfileVisibleInDirectory: false,
       consentContactableByProjectOwners: true,
       consentShareContactInfoWithProjectOwner: false,
-      cookieConsentAnalytics: true,
-      emailDigest: 'fortnightly',
+      cookieConsentAnalytics: false,
+      emailDigest: 'match',
       approvalStatus: 'pending',
     })
-    expect(row.skills.map((s) => s.skillId).sort()).toEqual([needed.id, other.id].sort())
+    expect(row.skills).toEqual([])
     expect(sessionStorage.getItem('signup_draft')).toBeNull()
   })
 
@@ -234,32 +236,33 @@ describe('signup with email and password', () => {
     await userEvent.click(screen.getAllByLabelText('Preferred contact method')[3])
     expect(screen.getAllByLabelText('Preferred contact method')[3]).toBeChecked()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Serbia' }))
+    await next('Location')
+    await pickCountry('Serbia')
     expect(screen.getByLabelText('City / area')).toBeInTheDocument()
     // Serbia has no chapter, so the applicant is told who will look after them.
     expect(await screen.findByRole('note')).toHaveTextContent('no PauseAI chapter for Serbia')
-    await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Other' }))
+    await pickCountry('Other')
     expect(screen.getByRole('note')).toHaveTextContent('no PauseAI chapter for your country')
-    await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'United Kingdom' }))
+    await pickCountry()
     expect(screen.queryByRole('note')).toBeNull()
     await userEvent.click(await screen.findByRole('button', { name: 'Select local group' }))
     await userEvent.click(
       await screen.findByRole('option', { name: "None of these, I'll enter my city" }),
     )
     await type('City / area', 'Leeds')
+    await next('Application')
+    await back('Location')
+    expect(screen.getByLabelText('City / area')).toHaveValue('Leeds')
 
     // Emptying the sign-up email drops it as the preferred method.
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await onStep('Account')
+    await back('Contact details')
+    await back('Account')
     await userEvent.clear(screen.getByLabelText('Email'))
     await type('Email', 'e@x.yz')
     await type('Password', 'a-long-password')
     await type('Confirm password', 'a-long-password')
     submitStep()
-    await onStep('About you')
+    await onStep('Contact details')
     expect(
       screen
         .getAllByLabelText('Preferred contact method')
@@ -271,11 +274,13 @@ describe('signup with email and password', () => {
     await renderApp(<SignupPage />)
     await onStep('Account')
     await accountStep()
-    await type('About you', 'Kept across a reload.')
+    await type('Discord handle', 'kept#1')
+    submitStep()
+    await onStep('Location')
     expect(JSON.parse(sessionStorage.getItem('signup_draft')!)).toMatchObject({
-      step: 2,
+      step: 'location',
       name: 'Ann Applicant',
-      bio: 'Kept across a reload.',
+      discord: 'kept#1',
     })
     expect(sessionStorage.getItem('signup_draft')).not.toContain('a-long-password')
     cleanup()
@@ -286,8 +291,8 @@ describe('signup with email and password', () => {
     await type('Password', 'a-long-password')
     await type('Confirm password', 'a-long-password')
     submitStep()
-    await onStep('About you')
-    expect(screen.getByLabelText('About you')).toHaveValue('Kept across a reload.')
+    await onStep('Contact details')
+    expect(screen.getByLabelText('Discord handle')).toHaveValue('kept#1')
 
     cleanup()
     sessionStorage.setItem('signup_draft', '{not json')
@@ -302,26 +307,26 @@ describe('signup with email and password', () => {
     await renderApp(<SignupPage />)
     await onStep('Account')
     await accountStep('taken@example.com')
-    await aboutStep()
-    await toSkillsStep()
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await restOfSteps()
+    await submitApplication()
     expect(await screen.findByRole('alert')).toHaveTextContent('Email already registered')
 
     await prisma.platformSettings.update({
       where: { id: 1 },
       data: { requireApplicationApproval: false },
     })
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    await onStep('Account')
+    await back('Location')
+    await back('Contact details')
+    await back('Account')
     await userEvent.clear(screen.getByLabelText('Email'))
     await type('Email', 'open@example.com')
     await type('Password', 'a-long-password')
     await type('Confirm password', 'a-long-password')
     submitStep()
-    await onStep('About you')
-    await toSkillsStep()
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await onStep('Contact details')
+    await next('Location')
+    await next('Application')
+    await submitApplication()
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/dashboard'))
     await prisma.platformSettings.update({
       where: { id: 1 },
@@ -333,10 +338,9 @@ describe('signup with email and password', () => {
     await renderApp(<SignupPage />)
     await onStep('Account')
     await accountStep('unlucky@example.com')
-    await aboutStep()
-    await toSkillsStep()
+    await restOfSteps()
     failNextFetch('auth/me')
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await submitApplication()
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Your application went in, but we couldn't sign you in just now.",
     )
@@ -394,7 +398,7 @@ describe('signup with Google', () => {
     await userEvent.click(await screen.findByRole('button', { name: /dev stub/ }))
     await screen.findByText('Complete your application')
     // Google stands in for the account step.
-    await onStep('About you')
+    await onStep('Contact details')
     expect(screen.getByText('✓ Account (Google)')).toBeInTheDocument()
     expect(screen.getByLabelText('Your name')).toHaveValue('Stub User')
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
@@ -410,38 +414,37 @@ describe('signup with Google', () => {
     const town = await createLocalGroup({ name: 'Google Town', country: 'UK' })
     await renderApp(<SignupPage />)
     await screen.findByText('Complete your application')
-    await onStep('About you')
-    submitStep()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your application must be')
-    await aboutStep()
-    await userEvent.click(await screen.findByRole('button', { name: 'Select local group' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Google Town' }))
+    await onStep('Contact details')
     expect(screen.getByLabelText('Contact email')).toHaveValue('stub@example.com')
     await userEvent.click(screen.getAllByLabelText('Preferred contact method')[3])
     await type('Contact notes', 'n')
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Keep me in the loop about new projects' }),
-    )
-    await userEvent.click(screen.getByRole('option', { name: "Don't email me" }))
     // Leaving mid-application is guarded.
     const unload = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unload)
     expect(unload.defaultPrevented).toBe(true)
-    await toSkillsStep()
-    await type('Other skills', 'o')
-    await userEvent.click(screen.getByLabelText('Allow Google Analytics (recommended)'))
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await next('Location')
+    submitStep()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Country is required')
+    await pickCountry()
+    await userEvent.click(await screen.findByRole('button', { name: 'Select local group' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Google Town' }))
+    await next('Application')
+    submitStep()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your application must be')
+    await applicationStep()
+    await submitApplication()
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/dashboard'))
     expect(sessionStorage.getItem('google_pending_auth')).toBeNull()
     const row = await prisma.volunteer.findFirstOrThrow({ where: { email: 'stub@example.com' } })
     expect(row).toMatchObject({
       name: 'Stub User',
-      cookieConsentAnalytics: true,
+      bio: null,
+      cookieConsentAnalytics: false,
       nationalChapterId: town.nationalChapterId,
       localGroupId: town.id,
       contactPreference: 'email',
       contactNotes: 'n',
-      emailDigest: 'none',
+      emailDigest: 'match',
       consentContactableByProjectOwners: true,
     })
   })
@@ -454,23 +457,27 @@ describe('signup with Google', () => {
     sessionStorage.setItem(
       'signup_draft',
       JSON.stringify({
-        step: 3,
+        step: 'application',
         name: 'Ignored',
-        otherSkills: 'kept',
-        skills: [],
+        applicationMessage: 'kept from before',
         consentVisible: false,
-        consentAnalytics: true,
-        emailDigest: 'none',
       }),
     )
     await renderApp(<SignupPage />)
-    await onStep('Skills and privacy')
-    expect(screen.getByLabelText('Other skills')).toHaveValue('kept')
+    await onStep('Application')
+    expect(screen.getByLabelText('Your application')).toHaveValue('kept from before')
     expect(screen.getByLabelText('Show me in the volunteer directory')).not.toBeChecked()
-    expect(screen.getByLabelText('Allow Google Analytics (recommended)')).toBeChecked()
     expect(screen.queryByText(/Your answers so far were kept/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await back('Location')
+    await back('Contact details')
     expect(screen.getByLabelText('Your name')).toHaveValue('Draft User')
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
+
+    // A draft naming no step of these resumes at Google's first.
+    cleanup()
+    sessionStorage.setItem('signup_draft', JSON.stringify({ step: 3 }))
+    await renderApp(<SignupPage />)
+    await onStep('Contact details')
   })
 
   it('reports a refused Google application, signs in directly when bootstrapped, and ignores corrupt storage', async () => {
@@ -478,10 +485,9 @@ describe('signup with Google', () => {
     if (!(await prisma.volunteer.findFirst({ where: { email: 'stub@example.com' } })))
       await createVolunteer({ email: 'stub@example.com' })
     await renderApp(<SignupPage />)
-    await onStep('About you')
-    await aboutStep()
-    await toSkillsStep()
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await onStep('Contact details')
+    await restOfSteps()
+    await submitApplication()
     expect(await screen.findByRole('alert')).toHaveTextContent('Email already registered')
 
     cleanup()
@@ -492,10 +498,9 @@ describe('signup with Google', () => {
     )
     googleAuth.accept('boot', { email: 'admin12@example.com', name: 'Boot' })
     await renderApp(<SignupPage />)
-    await onStep('About you')
-    await aboutStep()
-    await toSkillsStep()
-    await userEvent.click(screen.getByRole('button', { name: 'Submit application' }))
+    await onStep('Contact details')
+    await restOfSteps()
+    await submitApplication()
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/dashboard'))
     expect(sessionStorage.getItem('google_pending_auth')).toBeNull()
 
@@ -513,6 +518,7 @@ describe('the country picker', () => {
     await renderApp(<SignupPage />)
     await onStep('Account')
     await accountStep()
+    await next('Location')
     await userEvent.click(screen.getByRole('button', { name: 'Select country' }))
     expect(await screen.findByRole('option', { name: 'Ghana' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Kenya' })).toBeNull()
