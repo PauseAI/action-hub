@@ -286,7 +286,7 @@ describe('admin team detail — invites', () => {
     const list = within(waiting.nextElementSibling as HTMLElement)
     await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(2))
     expect(list.getAllByText(/Big push · by Ina Deputy/)).toHaveLength(2)
-    expect(emails.lastTo('ann@example.org').html).toContain('Big push')
+    await waitFor(() => expect(emails.lastTo('ann@example.org').html).toContain('Big push'))
     expect(
       (await prisma.teamInvite.findMany({ where: { teamId: team.id } })).map((i) => i.projectId),
     ).toEqual([project.id, project.id])

@@ -23,9 +23,23 @@ import { emails, linkParam } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
 
 const subjects = {
+  confirm: 'Welcome to Action Hub: please confirm your email',
   invite: (by: string, team: string) => `${by} invited you to join ${team} on Action Hub`,
   invited: (by: string, team: string) => `${by} invited you to join ${team}`,
 }
+
+/** The confirmation link sent to `address`, once its email has gone. */
+const tokenFor = (address: string) =>
+  vi.waitFor(() =>
+    linkParam(emails.to(address).find((e) => e.subject === subjects.confirm)!, 'token'),
+  )
+/** The team invite email sent to `address`, once it has gone. */
+const inviteTo = (address: string) =>
+  vi.waitFor(() => {
+    const sent = emails.to(address).find((e) => e.subject.includes('invited you to join'))
+    if (!sent) throw new Error(`no invite to ${address} yet`)
+    return sent
+  })
 
 const signupInput = (email: string) => ({
   name: 'Invited Person',
@@ -89,7 +103,7 @@ describe('teams.invite', () => {
       }),
     ).toEqual({ message: 'Invited 1 address' })
 
-    const invite = emails.lastTo('new.person@example.com')
+    const invite = await inviteTo('new.person@example.com')
     expect(invite.subject).toBe(subjects.invite('Dee Deputy', 'Comms'))
     expect(invite.html).toContain('Summit press')
     expect(linkParam(invite, 'email')).toBe('new.person@example.com')
@@ -113,7 +127,7 @@ describe('teams.invite', () => {
     // Confirmed from the session that signed up: nothing to reset.
     expect(
       await clientAs(person).auth.verifyEmail({
-        token: linkParam(emails.lastTo('new.person@example.com'), 'token'),
+        token: await tokenFor('new.person@example.com'),
       }),
     ).toEqual({ success: true, requiresPasswordReset: false, landing: `/projects/${project.id}` })
 
@@ -158,7 +172,7 @@ describe('teams.invite', () => {
     const { id } = await anon().auth.signup(signupInput('away@example.com'))
     expect(
       await anon().auth.verifyEmail({
-        token: linkParam(emails.lastTo('away@example.com'), 'token'),
+        token: await tokenFor('away@example.com'),
       }),
     ).toEqual({ success: true, requiresPasswordReset: true, landing: `/teams/${team.id}` })
     expect(await prisma.volunteer.findUniqueOrThrow({ where: { id } })).toMatchObject({
@@ -282,7 +296,7 @@ describe('teams.invite', () => {
     })
     await createSession(unconfirmed.id)
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'victim@example.com' })
-    const sent = emails.lastTo('victim@example.com')
+    const sent = await inviteTo('victim@example.com')
     expect(sent.subject).toBe(subjects.invite('Lee Leader', 'Comms'))
     expect(sent.html).toContain('Sign in')
     expect(() => linkParam(sent, 'token')).toThrow()
@@ -403,7 +417,7 @@ describe('teams.invite', () => {
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'once@example.com' })
     await clientAs(otherLeader).teams.invite({ teamId: other.id, emails: 'once@example.com' })
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'once@example.com' })
-    expect(emails.to('once@example.com')).toHaveLength(1)
+    await vi.waitFor(() => expect(emails.to('once@example.com')).toHaveLength(1))
     // Both invites stand: whoever signs up joins both teams.
     expect(await prisma.teamInvite.count({ where: { email: 'once@example.com' } })).toBe(2)
     await prisma.teamInvite.updateMany({
@@ -411,8 +425,8 @@ describe('teams.invite', () => {
       data: { emailedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
     })
     await clientAs(otherLeader).teams.invite({ teamId: other.id, emails: 'once@example.com' })
+    await vi.waitFor(() => expect(emails.to('once@example.com')).toHaveLength(2))
     expect(emails.lastTo('once@example.com').subject).toBe(subjects.invite('Ola Other', 'Other'))
-    expect(emails.to('once@example.com')).toHaveLength(2)
   })
 
   it('makes one invite of two sent to an address at once', async () => {
@@ -499,7 +513,7 @@ describe('teams.invite', () => {
       const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
       expect(
         await clientAs(person).auth.verifyEmail({
-          token: linkParam(emails.lastTo(email), 'token'),
+          token: await tokenFor(email),
         }),
       ).toEqual({ success: true, requiresPasswordReset: false })
       expect(await membership(team.id, id)).toBeNull()
@@ -518,7 +532,7 @@ describe('teams.invite', () => {
     const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
     expect(
       await clientAs(person).auth.verifyEmail({
-        token: linkParam(emails.lastTo('closing@example.com'), 'token'),
+        token: await tokenFor('closing@example.com'),
       }),
     ).toMatchObject({ landing: `/teams/${team.id}` })
     expect(await membership(team.id, id)).toBeTruthy()
@@ -605,7 +619,7 @@ describe('teams.invite', () => {
     const { id } = await anon().auth.signup(signupInput('via-abroad@example.com'))
     const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
     await clientAs(person).auth.verifyEmail({
-      token: linkParam(emails.lastTo('via-abroad@example.com'), 'token'),
+      token: await tokenFor('via-abroad@example.com'),
     })
     expect(await membership(team.id, id)).toBeTruthy()
   })
@@ -615,14 +629,17 @@ describe('teams.invite', () => {
     emails.failNext()
     // The reply is the same whatever became of each address.
     expect(
-      await clientAs(leader).teams.invite({
-        teamId: team.id,
-        emails: 'fails@example.com works@example.com',
-      }),
-    ).toEqual({ message: 'Invited 2 addresses' })
-    expect(emails.to('works@example.com')).toHaveLength(1)
+      await clientAs(leader).teams.invite({ teamId: team.id, emails: 'fails@example.com' }),
+    ).toEqual({ message: 'Invited 1 address' })
+    await vi.waitFor(async () =>
+      expect(
+        (await prisma.teamInvite.findFirstOrThrow({ where: { email: 'fails@example.com' } }))
+          .emailedAt,
+      ).toBeNull(),
+    )
+    expect(emails.to('fails@example.com')).toHaveLength(0)
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'fails@example.com' })
-    expect(emails.to('fails@example.com')).toHaveLength(1)
+    await vi.waitFor(() => expect(emails.to('fails@example.com')).toHaveLength(1))
   })
 })
 
@@ -778,7 +795,7 @@ describe('settling team invites', () => {
     await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'needs_info' } })
     const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
     await clientAs(person).auth.verifyEmail({
-      token: linkParam(emails.lastTo('reviewed@example.com'), 'token'),
+      token: await tokenFor('reviewed@example.com'),
     })
     expect(await prisma.volunteer.findUniqueOrThrow({ where: { id } })).toMatchObject({
       approvalStatus: 'needs_info',
@@ -795,19 +812,17 @@ describe('settling team invites', () => {
     expect(await membership(team.id, id)).toBeTruthy()
   })
 
-  it('settles the invite of someone turned down before confirming, so it never acts', async () => {
+  it('never acts on the invite of someone turned down, whatever happens to them after', async () => {
     const { team, leader } = await setup()
     await clientAs(leader).teams.invite({ teamId: team.id, emails: 'turned-down@example.com' })
     const { id } = await anon().auth.signup(signupInput('turned-down@example.com'))
     await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'rejected' } })
     const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
-    await clientAs(person).auth.verifyEmail({
-      token: linkParam(emails.lastTo('turned-down@example.com'), 'token'),
-    })
-    expect((await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })).status).toBe(
-      'withdrawn',
-    )
-    // Reopened later, a sign-in does not approve them.
+    await clientAs(person).auth.verifyEmail({ token: await tokenFor('turned-down@example.com') })
+    // Still listed as invited, as any other address is.
+    expect((await clientAs(leader).teams.listInvites({ teamId: team.id })).invites).toHaveLength(1)
+    expect(await membership(team.id, id)).toBeNull()
+    // Reopened later, a sign-in does not approve them: a reviewer has their application.
     await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'needs_info' } })
     expect(
       await promoteIfEntitled(await prisma.volunteer.findUniqueOrThrow({ where: { id } })),
@@ -815,6 +830,7 @@ describe('settling team invites', () => {
     expect((await prisma.volunteer.findUniqueOrThrow({ where: { id } })).approvalStatus).toBe(
       'needs_info',
     )
+    expect(await membership(team.id, id)).toBeNull()
   })
 
   it('asks a confirmed account once per invite, and clears the ask when it is withdrawn', async () => {
@@ -1003,5 +1019,71 @@ describe('team invites at the edges of an account', () => {
     expect(
       await prisma.notification.count({ where: { volunteerId: old.id, type: 'team_invite' } }),
     ).toBe(1)
+  })
+})
+
+describe('how often a team invite reaches someone', () => {
+  it('asks a confirmed account at most once a day, however often it is invited', async () => {
+    const { team, leader } = await setup()
+    const other = await createTeam({ name: 'Other' })
+    const otherLeader = await createVolunteer()
+    await prisma.teamMembership.create({
+      data: { teamId: other.id, volunteerId: otherLeader.id, role: 'leader' },
+    })
+    const known = await createVolunteer({ email: 'popular@example.com' })
+    const c = clientAs(leader)
+    await c.teams.invite({ teamId: team.id, emails: 'popular@example.com' })
+    const asks = () =>
+      prisma.notification.count({ where: { volunteerId: known.id, type: 'team_invite' } })
+    await vi.waitFor(async () => expect(await asks()).toBe(1))
+    await vi.waitFor(() => expect(emails.to('popular@example.com')).toHaveLength(1))
+    // Withdrawn (which takes back its ask) and sent again, then sent by another team: nothing
+    // more reaches them today.
+    const { invites } = await c.teams.listInvites({ teamId: team.id })
+    await c.teams.withdrawInvite({ id: invites[0].id })
+    await c.teams.invite({ teamId: team.id, emails: 'popular@example.com' })
+    await clientAs(otherLeader).teams.invite({ teamId: other.id, emails: 'popular@example.com' })
+    expect(await asks()).toBe(0)
+    expect(emails.to('popular@example.com')).toHaveLength(1)
+    // A day on, the next invite asks again.
+    await prisma.teamInvite.updateMany({
+      where: { email: 'popular@example.com' },
+      data: { emailedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+    })
+    await clientAs(otherLeader).teams.invite({ teamId: other.id, emails: 'popular@example.com' })
+    await vi.waitFor(async () =>
+      expect(
+        await prisma.notification.count({
+          where: { volunteerId: known.id, type: 'team_invite', link: `/teams/${other.id}` },
+        }),
+      ).toBe(1),
+    )
+  })
+
+  it('dates an invite renewed by someone else from the renewal', async () => {
+    const { team, leader, deputy } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'between@example.com' })
+    // They sign up on their own, then the deputy invites them again.
+    const { id } = await anon().auth.signup(signupInput('between@example.com'))
+    await clientAs(deputy).teams.invite({ teamId: team.id, emails: 'between@example.com' })
+    const invite = await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })
+    const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
+    expect(invite.createdAt.getTime()).toBeGreaterThan(person.createdAt!.getTime())
+    await clientAs(person).auth.verifyEmail({ token: await tokenFor('between@example.com') })
+    // The live invite came after their account, so it asks rather than approves.
+    expect(await prisma.volunteer.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      approvalStatus: 'pending',
+    })
+    expect(await membership(team.id, id)).toBeNull()
+  })
+
+  it('keeps the date of an invite its own sender renews', async () => {
+    const { team, leader } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'same@example.com' })
+    const first = await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'same@example.com' })
+    expect(
+      (await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })).createdAt,
+    ).toEqual(first.createdAt)
   })
 })

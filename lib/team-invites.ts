@@ -110,25 +110,21 @@ export async function inviteToTeam(args: {
     })
     const invite = await upsertInvite(team.id, project?.id ?? null, email, inviter.id, expiresAt)
     if (account ? !mayJoin(account) : await turnedDown(email)) continue
+    // Each address is reached at most once a day, by notice or email, whichever team asks. What
+    // reaches it is sent after the reply, so the reply takes as long whatever the address.
+    if (!(await claimToday(invite))) continue
     if (account?.emailConfirmed) {
-      await askToJoin(invite, account.id)
+      void askToJoin(invite, account.id).catch(logError)
       continue
     }
-    if (await emailedToday(email)) continue
-    const sent = await sendTeamInviteEmail({
+    const message = {
       to: email,
       invitedBy: inviter.name,
       teamName: team.name,
       projectTitle: project?.title ?? null,
       hasAccount: Boolean(account),
-    }).catch((e) => {
-      logger.error(e, '[TEAM_INVITE] email failed')
-      return false
-    })
-    // Left unsent, the next invite to the address tries again.
-    if (sent) {
-      await prisma.teamInvite.update({ where: { id: invite.id }, data: { emailedAt: new Date() } })
     }
+    void emailInvite(message, invite.id).catch(logError)
   }
   await tellOverseers(team, emails)
 }
@@ -166,12 +162,34 @@ async function askToJoin(
   )
 }
 
-/** Whether any team's invite was emailed to this address in the last day. */
-async function emailedToday(email: string) {
-  const recent = await prisma.teamInvite.count({
-    where: { email, emailedAt: { gt: new Date(Date.now() - DAY_MS) } },
+/**
+ * Marks the invite as reaching its address today, unless some invite to the address already
+ * did in the last day; whether it may reach it now. Under the invite's row lock, so two at once
+ * cannot both pass.
+ */
+async function claimToday(invite: { id: number; email: string }) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM team_invites WHERE email = ${invite.email} FOR UPDATE`
+    const recent = await tx.teamInvite.count({
+      where: { email: invite.email, emailedAt: { gt: new Date(Date.now() - DAY_MS) } },
+    })
+    if (recent > 0) return false
+    await tx.teamInvite.update({ where: { id: invite.id }, data: { emailedAt: new Date() } })
+    return true
   })
-  return recent > 0
+}
+
+/** For what is sent after the reply, which has no one to tell of a failure. */
+const logError = logger.error.bind(logger)
+
+/** Emails an invite; left unsent, the next invite to the address tries again. */
+async function emailInvite(message: Parameters<typeof sendTeamInviteEmail>[0], inviteId: number) {
+  const sent = await sendTeamInviteEmail(message).catch((e: unknown) => {
+    logger.error(e, '[TEAM_INVITE] email failed')
+    return false
+  })
+  if (!sent)
+    await prisma.teamInvite.updateMany({ where: { id: inviteId }, data: { emailedAt: null } })
 }
 
 /**
@@ -258,9 +276,10 @@ async function upsertInvite(
       where: { teamId, email, status: TeamInviteStatus.pending, expiresAt: { gt: new Date() } },
     })
     const data = { projectId, invitedById, expiresAt }
-    return pending
-      ? tx.teamInvite.update({ where: { id: pending.id }, data })
-      : tx.teamInvite.create({ data: { ...data, teamId, email } })
+    if (!pending) return tx.teamInvite.create({ data: { ...data, teamId, email } })
+    // Renewed by someone else, it is their invite, dated from now.
+    const reissued = pending.invitedById !== invitedById && { createdAt: new Date() }
+    return tx.teamInvite.update({ where: { id: pending.id }, data: { ...data, ...reissued } })
   })
 }
 
@@ -464,10 +483,8 @@ async function accept(
       },
     })
     // Decided against since the invite: it is settled, so it never acts later.
-    if (!mayJoin(volunteer)) {
-      await withdrawInvite(tx, invite.id)
-      return null
-    }
+    // Decided against: the invite stays listed as any other, and never acts.
+    if (!mayJoin(volunteer)) return null
     const approvable = approve && APPROVABLE.includes(volunteer.approvalStatus)
     if (!approvable && volunteer.approvalStatus !== ApprovalStatus.approved) {
       // A reviewer has their application: the invite waits for them to approve it.
