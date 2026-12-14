@@ -5,17 +5,34 @@ import { ApprovalStatus, FirstStepOutcome } from '@/generated/prisma/enums'
 import type { HomeFirstStep } from '@/lib/first-steps'
 import { authedProcedure } from '../procedures'
 
-/** The enabled steps for everyone, for `volunteer`'s country and for their chapter. */
-function stepsFor(volunteer: { country: string | null; nationalChapterId: number | null }) {
+/**
+ * The enabled steps for everyone, for `volunteer`'s country and for their chapter, leaving out
+ * those for new volunteers only that were made before they joined.
+ */
+function stepsFor(volunteer: {
+  country: string | null
+  nationalChapterId: number | null
+  createdAt: Date | null
+}) {
   return prisma.firstStep.findMany({
     where: {
       enabled: true,
-      OR: [
-        { country: null, nationalChapterId: null },
-        ...(volunteer.country ? [{ country: volunteer.country }] : []),
-        ...(volunteer.nationalChapterId
-          ? [{ nationalChapterId: volunteer.nationalChapterId }]
-          : []),
+      AND: [
+        {
+          OR: [
+            { country: null, nationalChapterId: null },
+            ...(volunteer.country ? [{ country: volunteer.country }] : []),
+            ...(volunteer.nationalChapterId
+              ? [{ nationalChapterId: volunteer.nationalChapterId }]
+              : []),
+          ],
+        },
+        {
+          OR: [
+            { onlyNewVolunteers: false },
+            ...(volunteer.createdAt ? [{ createdAt: { lt: volunteer.createdAt } }] : []),
+          ],
+        },
       ],
     },
     orderBy: [{ position: 'asc' }, { id: 'asc' }],
@@ -61,6 +78,8 @@ export const firstStepsRouter = {
         WHERE id = ${input.id} AND enabled
           AND ((country IS NULL AND national_chapter_id IS NULL)
             OR country = ${me.country} OR national_chapter_id = ${me.nationalChapterId})
+          AND (NOT only_new_volunteers
+            OR created_at < (SELECT created_at FROM volunteers WHERE id = ${me.id}))
         ON CONFLICT (first_step_id, volunteer_id) DO UPDATE SET outcome = EXCLUDED.outcome`
       if (saved === 0) {
         throw new ORPCError('NOT_FOUND', { message: 'That step is no longer on your list' })

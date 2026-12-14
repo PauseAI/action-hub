@@ -30,6 +30,7 @@ const FirstStepFieldsSchema = z.object({
     .trim()
     .max(FIRST_STEP_BODY_MAX, `Keep the text to ${FIRST_STEP_BODY_MAX} characters`),
   url: HttpUrlSchema.refine((u) => u !== '', { message: 'Give it a link' }),
+  onlyNewVolunteers: z.boolean().default(false),
 })
 
 const idInput = z.object({ id: z.number().int() })
@@ -64,6 +65,7 @@ const fields = (input: z.infer<typeof FirstStepFieldsSchema>) => ({
   title: input.title,
   body: input.body || null,
   url: input.url,
+  onlyNewVolunteers: input.onlyNewVolunteers,
 })
 
 export const adminFirstStepsRouter = {
@@ -74,7 +76,14 @@ export const adminFirstStepsRouter = {
       return prisma.firstStep.findMany({
         where: scopeWhere(input.scope),
         orderBy: [{ position: 'asc' }, { id: 'asc' }],
-        select: { id: true, title: true, body: true, url: true, enabled: true },
+        select: {
+          id: true,
+          title: true,
+          body: true,
+          url: true,
+          enabled: true,
+          onlyNewVolunteers: true,
+        },
       })
     }),
 

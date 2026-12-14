@@ -14,8 +14,8 @@ import { orpc } from '@/lib/orpc'
 import { FIRST_STEP_BODY_MAX, FIRST_STEP_TITLE_MAX, type FirstStepScope } from '@/lib/first-steps'
 import { useToast } from '@/lib/toast'
 
-type Fields = { title: string; body: string; url: string }
-const EMPTY: Fields = { title: '', body: '', url: '' }
+type Fields = { title: string; body: string; url: string; onlyNewVolunteers: boolean }
+const EMPTY: Fields = { title: '', body: '', url: '', onlyNewVolunteers: false }
 
 function TaskForm({
   idPrefix,
@@ -35,7 +35,7 @@ function TaskForm({
   children?: React.ReactNode
 }) {
   const [fields, setFields] = useState(initial)
-  const set = (key: keyof Fields) => (e: { target: { value: string } }) =>
+  const set = (key: 'title' | 'body' | 'url') => (e: { target: { value: string } }) =>
     setFields((f) => ({ ...f, [key]: e.target.value }))
   return (
     <form
@@ -80,6 +80,12 @@ function TaskForm({
           onChange={set('url')}
         />
       </div>
+      <Toggle
+        checked={fields.onlyNewVolunteers}
+        onChange={(e) => setFields((f) => ({ ...f, onlyNewVolunteers: e.target.checked }))}
+      >
+        Only for people who join after it&apos;s added
+      </Toggle>
       {children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
@@ -154,7 +160,12 @@ export default function FirstStepEditor({ scope }: { scope: FirstStepScope }) {
               {editing === task.id ? (
                 <TaskForm
                   idPrefix={`first-step-${task.id}`}
-                  initial={{ title: task.title, body: task.body ?? '', url: task.url }}
+                  initial={{
+                    title: task.title,
+                    body: task.body ?? '',
+                    url: task.url,
+                    onlyNewVolunteers: task.onlyNewVolunteers,
+                  }}
                   submitLabel="Save"
                   busy={update.isPending}
                   onSubmit={(f) => update.mutate({ id: task.id, ...f, enabled })}
@@ -169,6 +180,9 @@ export default function FirstStepEditor({ scope }: { scope: FirstStepScope }) {
                   <div className="min-w-0 wrap-break-word">
                     <span className="font-bold">{task.title}</span>
                     {!task.enabled && <span className="text-text-light text-sm"> · Off</span>}
+                    {task.onlyNewVolunteers && (
+                      <span className="text-text-light text-sm"> · New volunteers only</span>
+                    )}
                     {task.body && <P className="text-sm m-0">{task.body}</P>}
                     <TextLink
                       className="text-sm block w-fit max-w-full"
