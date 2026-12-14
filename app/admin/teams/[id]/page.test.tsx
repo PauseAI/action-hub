@@ -10,6 +10,7 @@ import {
   createChapterDeputy,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
+import { queryClient } from '@/lib/query-client'
 import { navigation } from '@/test/next-navigation'
 import AdminTeamDetailPage from './page'
 
@@ -74,7 +75,7 @@ describe('admin team detail', () => {
     await screen.findByText('Request declined')
     await waitFor(() => expect(screen.queryByText('Pending join requests')).toBeNull())
 
-    // Members: add, promote, demote, remove.
+    // Members: add, make leader and deputy, remove.
     await userEvent.click(screen.getByRole('button', { name: 'Select volunteer to add' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Nina Newbie' }))
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -84,16 +85,22 @@ describe('admin team detail', () => {
       await prisma.teamMembership.count({ where: { teamId: team.id, volunteerId: newbie.id } }),
     ).toBe(1)
     const row = (name: string) =>
-      screen.getByText(name, { selector: 'p span, p a' }).closest<HTMLElement>('.flex')!
-    await userEvent.click(row('Molly Member').querySelector('button')!)
-    await screen.findByText('Promoted to leader')
-    await waitFor(() => expect(row('Molly Member')).toHaveTextContent('Leader'))
-    await userEvent.click(row('Lars Leader').querySelector('button')!)
-    await screen.findByText('Demoted to member')
-    await waitFor(() =>
-      expect(within(row('Lars Leader')).queryByText('Leader', { selector: 'span' })).toBeNull(),
-    )
-    await userEvent.click(row('Lars Leader').querySelectorAll('button')[1])
+      within(screen.getByText(name, { selector: 'p span, p a' }).closest<HTMLElement>('.flex')!)
+    // Making Molly leader leaves Lars a member: a team has one leader.
+    await userEvent.click(row('Molly Member').getByRole('button', { name: 'Make leader' }))
+    await screen.findByText('Leader set')
+    await waitFor(() => expect(row('Molly Member').getByText('Leader')).toBeInTheDocument())
+    expect(row('Lars Leader').queryByText('Leader', { selector: 'span' })).toBeNull()
+    await userEvent.click(row('Lars Leader').getByRole('button', { name: 'Make deputy' }))
+    await screen.findByText('Made a deputy')
+    await waitFor(() => expect(row('Lars Leader').getByText('Deputy')).toBeInTheDocument())
+    await userEvent.click(row('Lars Leader').getByRole('button', { name: 'Remove as deputy' }))
+    await screen.findByText('No longer a deputy')
+    await waitFor(() => expect(row('Lars Leader').queryByText('Deputy')).toBeNull())
+    await userEvent.click(row('Molly Member').getByRole('button', { name: 'Remove as leader' }))
+    await screen.findByText('Leader removed')
+    await screen.findByText('This team has no leader. Make one of its members leader.')
+    await userEvent.click(row('Lars Leader').getByRole('button', { name: 'Remove' }))
     await screen.findByText('Member removed')
     await waitFor(() =>
       expect(screen.queryByText('Lars Leader', { selector: 'p span, p a' })).toBeNull(),
@@ -121,7 +128,7 @@ describe('admin team detail', () => {
       data: { teamId: team.id, volunteerId: leader.id, role: 'leader' },
     })
     await mount(team.id, stranger)
-    await screen.findByText(/Only this team's leader or an admin/)
+    await screen.findByText(/Only this team's leader, its deputies or an admin/)
     expect(screen.getByRole('link', { name: '← Back to teams' })).toHaveAttribute('href', '/teams')
     cleanup()
     // A missing team is missing, whoever asks.
@@ -176,6 +183,81 @@ describe('admin team detail', () => {
         throw new Error(`${name}: ${e.message.slice(0, 80)}`)
       })
     }
+  })
+})
+
+describe('admin team detail — leader and deputies', () => {
+  it('lets the leader appoint deputies, and a deputy manage only members', async () => {
+    const leader = await createVolunteer({ name: 'Lee Leader' })
+    const deputy = await createVolunteer({ name: 'Dee Deputy' })
+    const member = await createVolunteer({ name: 'Mo Member' })
+    const team = await createTeam({ name: 'Run Team' })
+    await prisma.teamMembership.createMany({
+      data: [
+        { teamId: team.id, volunteerId: leader.id, role: 'leader' },
+        { teamId: team.id, volunteerId: deputy.id, role: 'deputy' },
+        { teamId: team.id, volunteerId: member.id },
+      ],
+    })
+    const row = (name: string) =>
+      within(screen.getByText(name, { selector: 'p span, p a' }).closest<HTMLElement>('.flex')!)
+
+    await mount(team.id, leader)
+    await screen.findByRole('heading', { name: 'Run Team' })
+    expect(screen.queryByRole('button', { name: 'Make leader' })).toBeNull()
+    expect(row('Lee Leader').queryByRole('button')).toBeNull()
+    await userEvent.click(row('Mo Member').getByRole('button', { name: 'Make deputy' }))
+    await screen.findByText('Made a deputy')
+    await waitFor(async () =>
+      expect(
+        await prisma.teamMembership.count({ where: { teamId: team.id, role: 'deputy' } }),
+      ).toBe(2),
+    )
+    cleanup()
+    queryClient.clear()
+
+    await mount(team.id, deputy)
+    await screen.findByRole('heading', { name: 'Run Team' })
+    for (const name of ['Make leader', 'Make deputy', 'Remove as deputy', 'Remove as leader']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(row('Lee Leader').queryByRole('button')).toBeNull()
+    expect(row('Mo Member').queryByRole('button')).toBeNull()
+    await prisma.teamMembership.updateMany({
+      where: { teamId: team.id, volunteerId: member.id },
+      data: { role: 'member' },
+    })
+    cleanup()
+    queryClient.clear()
+    await mount(team.id, deputy)
+    await userEvent.click(
+      (await screen.findByText('Mo Member', { selector: 'p span, p a' }))
+        .closest<HTMLElement>('.flex')!
+        .querySelector('button')!,
+    )
+    await screen.findByText('Member removed')
+    await prisma.teamMembership.deleteMany({ where: { teamId: team.id, role: 'leader' } })
+    cleanup()
+    queryClient.clear()
+    await mount(team.id, deputy)
+    await screen.findByText('This team has no leader. Only a global admin can set one.')
+  })
+
+  it('reports a failed deputy change', async () => {
+    const leader = await createVolunteer()
+    const member = await createVolunteer({ name: 'Flaky Member' })
+    const team = await createTeam({ name: 'Flaky Team' })
+    await prisma.teamMembership.createMany({
+      data: [
+        { teamId: team.id, volunteerId: leader.id, role: 'leader' },
+        { teamId: team.id, volunteerId: member.id },
+      ],
+    })
+    await mount(team.id, leader)
+    await screen.findByRole('heading', { name: 'Flaky Team' })
+    localStorage.setItem('authToken', 'stale')
+    await userEvent.click(screen.getByRole('button', { name: 'Make deputy' }))
+    await screen.findByText('Unauthorized')
   })
 })
 

@@ -1025,7 +1025,7 @@ describe('admin.volunteers.setSuspended', () => {
       clientAs(lead).teams.setMemberRole({
         teamId: team.id,
         volunteerId: member.id,
-        role: 'leader',
+        role: 'deputy',
       }),
     ).rejects.toMatchObject(isSuspended)
     const otherTeam = await prisma.team.create({

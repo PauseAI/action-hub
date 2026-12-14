@@ -48,15 +48,10 @@ async function irishLead(baseUrl: string) {
   })
   expect(created.status).toBe(200)
   const teamId = (created.body as { id: number }).id
+  // Only a global admin names a team's leader.
+  const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
   expect(
-    (await leadApi.teams.assignMember({ body: { teamId, volunteerId: lead.id } })).status,
-  ).toBe(200)
-  expect(
-    (
-      await leadApi.teams.setMemberRole({
-        body: { teamId, volunteerId: lead.id, role: 'leader' },
-      })
-    ).status,
+    (await adminApi.admin.teams.setLeader({ body: { teamId, volunteerId: lead.id } })).status,
   ).toBe(200)
   const joiner = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
   expect(
@@ -267,6 +262,10 @@ test.describe('Navigation', () => {
     } else {
       await adminPage.getByRole('button', { name: /Global admin/ }).click()
       await adminPage.getByRole('menuitem', { name: 'View as a volunteer' }).click()
+      // The menu stays open until the switch has finished; opening it before then closes it.
+      await expect(adminPage.getByRole('menu', { name: 'Account' })).toHaveCount(0, {
+        timeout: 10_000,
+      })
     }
     nav = await openNav(adminPage)
     // The account's role line, atop the sheet or at the foot of the sidebar.

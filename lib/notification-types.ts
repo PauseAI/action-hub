@@ -28,7 +28,7 @@ export type Role = (typeof ROLES)[number]
 export const ROLE_LABELS: Record<Role, string> = {
   everyone: 'Everyone',
   project_lead: 'If you lead a project, or are its deputy',
-  team_lead: 'If you lead a team',
+  team_lead: 'If you lead a team, or are its deputy',
   quick_task_poster: 'If you ask for help',
   coordinator: 'Coordinators',
   staff: 'Chapter staff and admins',

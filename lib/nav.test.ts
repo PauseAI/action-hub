@@ -96,20 +96,25 @@ describe('navFor', () => {
     expect(labels(nav, 'work')).not.toContain('Calls for volunteers')
   })
 
-  it("lists a member's teams, and a leader's manage page with its join requests", () => {
+  it("lists a member's teams, and the manage page of those they lead or deputise", () => {
     const nav = navFor(
       ROLES.member,
       {
         teams: [
           { id: 3, name: 'Comms team', role: 'leader' },
           { id: 4, name: 'Design team', role: 'member' },
+          { id: 5, name: 'Policy team', role: 'deputy' },
         ],
-        joinRequests: { 3: 2 },
+        joinRequests: { 3: 2, 5: 1 },
       },
       {},
     )
     expect(titles(nav)).toEqual([null, 'Your teams and groups'])
-    const [comms, design] = nav.sections[1].links
+    const [comms, design, policy] = nav.sections[1].links
+    expect(policy).toMatchObject({ note: 'Deputy' })
+    expect(policy.children).toEqual([
+      { href: '/admin/teams/5', label: 'Members and requests', count: 1 },
+    ])
     expect(comms).toMatchObject({ href: '/teams/3', label: 'Comms team', note: 'Leader' })
     expect(comms.children).toEqual([
       { href: '/admin/teams/3', label: 'Members and requests', count: 2 },
