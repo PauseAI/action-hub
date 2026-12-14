@@ -104,6 +104,8 @@ describe('team detail', () => {
       as: me,
     })
     await screen.findByRole('heading', { name: 'My Team' })
+    // A member proposes a project from the projects pages; its reviewers choose the team.
+    expect(screen.queryByRole('link', { name: 'New project for this team' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
     await confirmLeave()
     await screen.findByText('Left team')
@@ -127,6 +129,21 @@ describe('team detail', () => {
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(led.id) })} />, { as: me })
     await screen.findByRole('heading', { name: /Led Team/ })
     expect(screen.getByRole('button', { name: 'Manage members' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+      'href',
+      `/suggest/new?team=${led.id}`,
+    )
+    cleanup()
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(led.id) })} />, {
+      as: await createAdmin(),
+    })
+    // An admin starts an org project, which needs no review.
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+        'href',
+        `/admin/projects/new?team=${led.id}`,
+      ),
+    )
     cleanup()
     await prisma.teamMembership.create({ data: { teamId: pending.id, volunteerId: me.id } })
     await prisma.team.update({
