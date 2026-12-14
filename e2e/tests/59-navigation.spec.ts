@@ -267,6 +267,10 @@ test.describe('Navigation', () => {
     } else {
       await adminPage.getByRole('button', { name: /Global admin/ }).click()
       await adminPage.getByRole('menuitem', { name: 'View as a volunteer' }).click()
+      // The menu stays open until the switch has finished; opening it before then closes it.
+      await expect(adminPage.getByRole('menu', { name: 'Account' })).toHaveCount(0, {
+        timeout: 10_000,
+      })
     }
     nav = await openNav(adminPage)
     // The account's role line, atop the sheet or at the foot of the sidebar.
