@@ -278,6 +278,7 @@ function platformSection(user: NavUser, counts: NavCounts): NavSection | null {
       { href: '/admin/required-actions', label: 'Outstanding actions', icon: 'actions' },
       { href: '/admin/unconfirmed-emails', label: 'Unconfirmed emails', icon: 'unconfirmed' },
       { href: '/admin/skills', label: 'Skills', icon: 'skills' },
+      { href: '/admin/first-steps', label: 'First steps', icon: 'tasks' },
       { href: '/admin/bugs', label: 'Bug reports', icon: 'bug', count: admin?.openBugReports ?? 0 },
       {
         href: '/admin/people-for-a-pause-protest-journalist-outreach',

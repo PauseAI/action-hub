@@ -42,6 +42,7 @@ import { adminApiTokensRouter } from './routers/admin/apiTokens'
 import { adminAdminsRouter } from './routers/admin/admins'
 import { adminChaptersRouter } from './routers/admin/chapters'
 import { adminCountriesRouter } from './routers/admin/countries'
+import { adminFirstStepsRouter } from './routers/admin/firstSteps'
 import { adminPlatformSettingsRouter } from './routers/admin/platformSettings'
 import { adminStatsRouter } from './routers/admin/stats'
 import { adminTriageRouter } from './routers/admin/triage'
@@ -109,6 +110,7 @@ export const appRouter = {
     admins: adminAdminsRouter,
     chapters: adminChaptersRouter,
     countries: adminCountriesRouter,
+    firstSteps: adminFirstStepsRouter,
     requiredActions: adminRequiredActionsRouter,
     unconfirmedEmails: adminUnconfirmedEmailsRouter,
     platformSettings: adminPlatformSettingsRouter,

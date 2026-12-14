@@ -71,6 +71,8 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   cron_job_runs: { job_name: 'keep', triggered_by: 'keep', status: 'keep', summary: 'null' },
   deletion_requests: { volunteer_email: 'null', status: 'keep' },
   finish_by_reminders: { stage: 'keep' },
+  // Chapter staff may put their own contact details in the text or link.
+  first_steps: { title: 'keep', body: 'redact', url: 'redact', country: 'keep' },
   digest_runs: { type: 'keep' },
   email_verification_tokens: { token: 'rows-deleted' },
   experimental_journalists: {
