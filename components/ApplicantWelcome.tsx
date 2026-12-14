@@ -76,15 +76,12 @@ export default function ApplicantWelcome({
   chapterName,
   waiting,
   hasSkills,
-  hasBio,
   needsInfo = false,
 }: {
   name: string
   chapterName: string | null
   waiting: Waiting
   hasSkills: boolean
-  /** Whether they have written a bio, which signup leaves for afterwards. */
-  hasBio: boolean
   /** The team asked for more before they can review, so the wait is on the applicant. */
   needsInfo?: boolean
 }) {
@@ -131,30 +128,14 @@ export default function ApplicantWelcome({
             </li>
           ))}
         </ul>
-        <P className="text-sm text-text-light mt-4 mb-0">
-          {hasSkills ? (
-            <>
-              Your{' '}
-              <Link className="text-primary-text underline" href="/settings">
-                skills and availability
-              </Link>{' '}
-              decide which projects we suggest to you first. Keep them up to date.
-            </>
-          ) : (
-            <>
-              <Link className="text-primary-text underline" href="/settings">
-                Add your skills
-              </Link>{' '}
-              so the projects that need them are waiting at the top of your list.
-            </>
-          )}
-        </P>
-        {!hasBio && (
-          <P className="text-sm text-text-light mt-2 mb-0">
+        {/* Someone with no skills yet is asked for them on the First steps card. */}
+        {hasSkills && (
+          <P className="text-sm text-text-light mt-4 mb-0">
+            Your{' '}
             <Link className="text-primary-text underline" href="/settings">
-              Add a few lines about yourself
+              skills and availability
             </Link>{' '}
-            for other volunteers to read. You can start from your application.
+            decide which projects we suggest to you first. Keep them up to date.
           </P>
         )}
         <P className="text-sm text-text-light mt-2 mb-0">

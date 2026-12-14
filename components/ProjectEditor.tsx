@@ -25,6 +25,7 @@ import { toDateInputValue, fromDateInputValue } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
 import { PRIORITY_OPTIONS } from '@/lib/project-priority'
 import { UNAPPROVED_STATUSES } from '@/lib/project-status'
+import { runsTeam } from '@/lib/team-access'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import type { AppRouter } from '@/server/router'
 
@@ -200,25 +201,25 @@ export default function ProjectEditor(props: ProjectEditorProps) {
       ? projectData.stage === 'proposal' && projectData.plannedAt === null
       : initialVariant !== 'admin')
   // Its reviewers set a project's priority, and choose a team for a proposal; its proposer may
-  // put it in a team they lead. A new project goes in the creator's chapter, where staff triage.
+  // put it in a team they run. A new project goes in the creator's chapter, where staff triage.
   const canTriage = projectData
     ? projectData.permissions.includes('project.triage')
     : isStaffUser(user)
   // The server's line: until approved, anyone else moves a proposal only among the teams they
-  // lead in its chapter, and leaves alone a team its reviewers chose.
+  // run (lead or deputise) in its chapter, and leaves alone a team its reviewers chose.
   const isProposal = projectData ? UNAPPROVED_STATUSES.includes(projectData.status) : true
-  const ledTeams = teams.filter(
-    (t) => t.viewerRole === 'leader' && t.nationalChapterId === chapterInView,
+  const runTeams = teams.filter(
+    (t) => runsTeam(t.viewerRole) && t.nationalChapterId === chapterInView,
   )
   const teamOptions =
     canTriage || !isProposal
       ? teams
-      : teamId === '' || ledTeams.some((t) => String(t.id) === teamId)
-        ? ledTeams
+      : teamId === '' || runTeams.some((t) => String(t.id) === teamId)
+        ? runTeams
         : []
 
-  // A new project starts in the team it was opened from, or a leader's proposal in the one team
-  // they lead. A global admin's goes in that team's chapter.
+  // A new project starts in the team it was opened from, or a proposal in the one team its
+  // proposer runs. A global admin's goes in that team's chapter.
   const teamDefaulted = useRef(false)
   const startingTeamId = props.projectId === undefined ? props.teamId : undefined
   useEffect(() => {
@@ -228,10 +229,10 @@ export default function ProjectEditor(props: ProjectEditorProps) {
       ? teams
       : canTriage
         ? teams.filter((t) => t.nationalChapterId === chapterInView)
-        : ledTeams
+        : runTeams
     const start =
       startable.find((t) => t.id === startingTeamId) ??
-      (!canTriage && ledTeams.length === 1 ? ledTeams[0] : null)
+      (!canTriage && runTeams.length === 1 ? runTeams[0] : null)
     if (!start) return
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTeamId(String(start.id))
@@ -241,7 +242,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     teamsData,
     user,
     teams,
-    ledTeams,
+    runTeams,
     canTriage,
     isGlobal,
     chapterInView,

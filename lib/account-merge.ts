@@ -184,6 +184,7 @@ const ACCOUNT_SELECT = {
   approvalStatus: true,
   createdAt: true,
   lastActiveAt: true,
+  dismissedProfileSteps: true,
   ...(Object.fromEntries(MERGE_FIELDS.map((f) => [f, true])) as Record<MergeField, true>),
 } as const satisfies Prisma.VolunteerSelect
 
@@ -238,6 +239,11 @@ export function mergeProfiles(kept: Account, merged: Account) {
   }
   if (merged.lastActiveAt && (!kept.lastActiveAt || merged.lastActiveAt > kept.lastActiveAt)) {
     update.lastActiveAt = merged.lastActiveAt
+  }
+  // A first step dismissed on either account stays dismissed.
+  const dismissed = [...new Set([...kept.dismissedProfileSteps, ...merged.dismissedProfileSteps])]
+  if (dismissed.length > kept.dismissedProfileSteps.length) {
+    update.dismissedProfileSteps = dismissed
   }
   return { update, conflicts }
 }

@@ -1,3 +1,4 @@
+import type { ProfileStep } from '@/generated/prisma/enums'
 import { canAdminChapter, type ChapterAccess } from './chapter-access'
 
 /**
@@ -35,11 +36,41 @@ export function canEditFirstSteps(access: ChapterAccess, scope: FirstStepScope):
 }
 
 /** One step on a volunteer's Home card, drawn by components/FirstSteps.tsx. */
-export type HomeFirstStep = {
-  kind: 'link'
-  id: number
-  title: string
-  body: string | null
-  url: string
-  done: boolean
-}
+export type HomeFirstStep =
+  | {
+      /** A step an admin set: ticked off or dismissed by hand. */
+      kind: 'link'
+      id: number
+      title: string
+      body: string | null
+      url: string
+      done: boolean
+    }
+  | {
+      /** A built-in step about their own profile: done once the profile holds it. */
+      kind: 'profile'
+      step: ProfileStep
+      title: string
+      body: string
+      url: string
+      done: boolean
+    }
+
+/** The built-in profile steps, in the order the card shows them, ahead of the admins' steps. */
+export const PROFILE_STEPS: { step: ProfileStep; title: string; body: string }[] = [
+  {
+    step: 'SKILLS',
+    title: 'Add your skills',
+    body: 'Projects that need them are suggested to you first.',
+  },
+  {
+    step: 'BIO',
+    title: 'Write a few lines about yourself',
+    body: 'Other volunteers read it in the directory.',
+  },
+  {
+    step: 'PHOTO',
+    title: 'Add a profile picture',
+    body: 'So the people you work with can put a face to your name.',
+  },
+]

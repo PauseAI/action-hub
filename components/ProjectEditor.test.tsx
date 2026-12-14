@@ -378,7 +378,7 @@ async function writeDraft(creatorId: number) {
 }
 
 describe('ProjectEditor — priority, type and team on a proposal', () => {
-  it('leaves them to the reviewers when the proposer leads no team', async () => {
+  it('leaves them to the reviewers when the proposer runs no team', async () => {
     const chapter = await createChapter()
     const me = await createMember(chapter)
     const team = await createTeam({ nationalChapterId: chapter.id })
@@ -418,6 +418,20 @@ describe('ProjectEditor — priority, type and team on a proposal', () => {
     ])
     await userEvent.keyboard('{Escape}')
     expect((await writeDraft(me.id)).teamId).toBe(led.id)
+  })
+
+  it('starts a team deputy in the team they deputise for, as it does a leader', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: me.id, role: 'deputy' },
+    })
+    await mount({ variant: 'volunteer', teamId: team.id }, me)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(team.name),
+    )
+    expect((await writeDraft(me.id)).teamId).toBe(team.id)
   })
 
   it('offers no team a leader leads in another chapter, nor moves one a reviewer chose', async () => {

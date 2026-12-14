@@ -42,7 +42,7 @@ async function chapterWithTeams() {
 }
 
 describe('a proposal’s priority and team', () => {
-  it('are left for its reviewers, unless its proposer leads the team', async () => {
+  it('are left for its reviewers, unless its proposer runs the team', async () => {
     const { volunteer, leader, team, led } = await chapterWithTeams()
 
     // A team member is not its leader, and nobody else sets the priority.
@@ -50,7 +50,7 @@ describe('a proposal’s priority and team', () => {
       clientAs(volunteer).projects.create({ ...proposal, teamId: team.id }),
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'A proposal goes in a team its reviewers choose, unless you lead the team',
+      message: 'A proposal goes in a team its reviewers choose, unless you run the team',
     })
     await expect(
       clientAs(volunteer).projects.create({ ...proposal, urgency: 'high' }),
@@ -82,10 +82,18 @@ describe('a proposal’s priority and team', () => {
     await mine.projects.update({ id: plain.id, urgency: 'medium', teamId: null, title: 'Kept' })
     expect(await row(plain.id)).toMatchObject({ title: 'Kept', urgency: 'medium', teamId: null })
 
-    // A leader moves their proposal between no team and the one they lead.
+    // A leader moves their proposal between no team and the one they run.
     await clientAs(leader).projects.update({ id: brought.id, teamId: null })
     await clientAs(leader).projects.update({ id: brought.id, teamId: led.id })
     expect((await row(brought.id)).teamId).toBe(led.id)
+
+    // A deputy runs the team too, so may put a proposal in it.
+    await prisma.teamMembership.update({
+      where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
+      data: { role: 'deputy' },
+    })
+    const deputised = await clientAs(volunteer).projects.create({ ...proposal, teamId: team.id })
+    expect((await row(deputised.id)).teamId).toBe(team.id)
   })
 
   it('are set by its chapter’s staff, at review or in the editor', async () => {
