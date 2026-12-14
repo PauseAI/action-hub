@@ -20,12 +20,13 @@ import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
 import PersonName from '@/components/PersonName'
+import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 interface TeamMember {
   id: number
   name: string
   email: string | null
-  role: 'member' | 'leader'
+  role: TeamRole
 }
 
 export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -97,6 +98,7 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
   const deleteTeamMutation = useMutation({ ...orpc.admin.teams.delete.mutationOptions() })
   const assignMemberMutation = useMutation({ ...orpc.teams.assignMember.mutationOptions() })
   const setMemberRoleMutation = useMutation({ ...orpc.teams.setMemberRole.mutationOptions() })
+  const setLeaderMutation = useMutation({ ...orpc.admin.teams.setLeader.mutationOptions() })
   const removeMemberMutation = useMutation({ ...orpc.teams.removeMember.mutationOptions() })
   const reviewJoinRequestMutation = useMutation({
     ...orpc.teams.reviewJoinRequest.mutationOptions(),
@@ -149,12 +151,22 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
     }
   }
 
-  async function toggleLeader(member: TeamMember) {
+  async function setLeader(volunteerId: number | null) {
     try {
-      const newRole = member.role === 'leader' ? 'member' : 'leader'
-      await setMemberRoleMutation.mutateAsync({ teamId, volunteerId: member.id, role: newRole })
+      const r = await setLeaderMutation.mutateAsync({ teamId, volunteerId })
       await invalidate()
-      showToast(newRole === 'leader' ? 'Promoted to leader' : 'Demoted to member', 'success')
+      showToast(r.message, 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to change the leader', 'error')
+    }
+  }
+
+  async function toggleDeputy(member: TeamMember) {
+    try {
+      const role = member.role === 'deputy' ? 'member' : 'deputy'
+      await setMemberRoleMutation.mutateAsync({ teamId, volunteerId: member.id, role })
+      await invalidate()
+      showToast(role === 'deputy' ? 'Made a deputy' : 'No longer a deputy', 'success')
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update role', 'error')
     }
@@ -181,6 +193,13 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
   }
 
   const backHref = team?.viewerCanAdmin ? '/admin/teams' : '/teams'
+  // Taking someone off the team takes away their role in it too.
+  const canRemove = (m: TeamMember) =>
+    m.role === 'leader'
+      ? Boolean(team?.viewerCanSetLeader)
+      : m.role === 'deputy'
+        ? Boolean(team?.viewerCanAppointDeputies)
+        : true
 
   if (loading || !user) return <PageLoading />
 
@@ -195,7 +214,9 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
   if (error instanceof ORPCError && error.code === 'FORBIDDEN') {
     return (
       <main className="container py-5 pb-15">
-        <P className="text-text-light">Only this team&apos;s leader or an admin can manage it.</P>
+        <P className="text-text-light">
+          Only this team&apos;s leader, its deputies or an admin can manage it.
+        </P>
         <Link href={backHref} className="text-brand-text no-underline hover:text-primary">
           ← Back to teams
         </Link>
@@ -348,6 +369,13 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
           </Button>
         </div>
 
+        {!team.members.some((m) => m.role === 'leader') && (
+          <P className="text-text-light">
+            {team.viewerCanSetLeader
+              ? 'This team has no leader. Make one of its members leader.'
+              : 'This team has no leader. Only a global admin can set one.'}
+          </P>
+        )}
         {team.members.length === 0 ? (
           <P className="text-text-light">No members yet.</P>
         ) : (
@@ -360,18 +388,32 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
                   </P>
                   <P className="m-0 text-xs text-text-light">{m.email}</P>
                 </div>
-                <div className="flex items-center gap-2">
-                  {m.role === 'leader' && (
+                <div className="flex items-center gap-2 flex-wrap justify-end">
+                  {runsTeam(m.role) && (
                     <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-primary/10 text-primary">
-                      Leader
+                      {TEAM_ROLE_NAMES[m.role]}
                     </span>
                   )}
-                  <Button size="sm" variant="secondary" onClick={() => toggleLeader(m)}>
-                    {m.role === 'leader' ? 'Demote' : 'Make leader'}
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => removeMember(m)}>
-                    Remove
-                  </Button>
+                  {team.viewerCanSetLeader &&
+                    (m.role === 'leader' ? (
+                      <Button size="sm" variant="secondary" onClick={() => setLeader(null)}>
+                        Remove as leader
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="secondary" onClick={() => setLeader(m.id)}>
+                        Make leader
+                      </Button>
+                    ))}
+                  {team.viewerCanAppointDeputies && m.role !== 'leader' && (
+                    <Button size="sm" variant="secondary" onClick={() => toggleDeputy(m)}>
+                      {m.role === 'deputy' ? 'Remove as deputy' : 'Make deputy'}
+                    </Button>
+                  )}
+                  {canRemove(m) && (
+                    <Button size="sm" variant="danger" onClick={() => removeMember(m)}>
+                      Remove
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}

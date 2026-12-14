@@ -7,6 +7,8 @@ import { adminProcedure, staffProcedure } from '../../procedures'
 import { canAdminChapter, type ChapterAccess } from '@/lib/chapter-access'
 import { chapterFilter } from '@/lib/chapter-access-server'
 import { audit } from '@/lib/chapter-roles'
+import { setTeamLeader } from '@/lib/team-roles'
+import { canSetTeamLeader } from '@/lib/team-access'
 import {
   ChapterAuditAction,
   TeamSuggestionStatus,
@@ -105,6 +107,14 @@ export const adminTeamsRouter = {
       return { message: `${team.name} moved` }
     }),
 
+  /** Makes a volunteer the team's leader, or leaves it without one (null). */
+  setLeader: adminProcedure
+    .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int().nullable() }))
+    .handler(async ({ input }) => {
+      await prisma.$transaction((tx) => setTeamLeader(tx, input.teamId, input.volunteerId))
+      return { message: input.volunteerId === null ? 'Leader removed' : 'Leader set' }
+    }),
+
   delete: staffProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
@@ -177,6 +187,10 @@ export const adminTeamsRouter = {
         if (!name) throw new ORPCError('BAD_REQUEST', { message: 'Name required' })
 
         const leaderId = input.leaderId ?? suggestion.suggestedBy.id
+        // The suggester leads what they suggested; naming anyone else is choosing a leader.
+        if (leaderId !== suggestion.suggestedBy.id && !canSetTeamLeader(context.access)) {
+          throw new ORPCError('FORBIDDEN', { message: 'Only a global admin can choose the leader' })
+        }
         const leader = await prisma.volunteer.findUnique({ where: { id: leaderId } })
         if (!leader) throw new ORPCError('BAD_REQUEST', { message: 'Leader not found' })
 

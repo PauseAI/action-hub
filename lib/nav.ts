@@ -6,6 +6,7 @@
 import type { ChapterAccess } from '@/lib/chapter-access'
 import { isApprovedMember, isConfirmedMember, isGlobalAdminUser } from '@/lib/hooks/auth'
 import { canSendCalls } from '@/lib/permissions'
+import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 export type NavIcon =
   | 'home'
@@ -79,7 +80,7 @@ export type NavUser = {
   localGroupId: number | null
 }
 
-export type NavTeam = { id: number; name: string; role: 'leader' | 'member' }
+export type NavTeam = { id: number; name: string; role: TeamRole }
 
 export type NavMemberships = {
   teams: NavTeam[]
@@ -173,13 +174,13 @@ function teamsSection(
     })
   }
   for (const team of member ? memberships.teams : []) {
-    const leads = team.role === 'leader'
+    const runs = runsTeam(team.role)
     links.push({
       href: `/teams/${team.id}`,
       label: team.name,
       icon: 'team',
-      note: leads ? 'Leader' : undefined,
-      children: leads
+      note: runs ? TEAM_ROLE_NAMES[team.role] : undefined,
+      children: runs
         ? [
             {
               href: `/admin/teams/${team.id}`,

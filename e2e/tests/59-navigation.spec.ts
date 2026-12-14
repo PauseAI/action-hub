@@ -48,15 +48,10 @@ async function irishLead(baseUrl: string) {
   })
   expect(created.status).toBe(200)
   const teamId = (created.body as { id: number }).id
+  // Only a global admin names a team's leader.
+  const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
   expect(
-    (await leadApi.teams.assignMember({ body: { teamId, volunteerId: lead.id } })).status,
-  ).toBe(200)
-  expect(
-    (
-      await leadApi.teams.setMemberRole({
-        body: { teamId, volunteerId: lead.id, role: 'leader' },
-      })
-    ).status,
+    (await adminApi.admin.teams.setLeader({ body: { teamId, volunteerId: lead.id } })).status,
   ).toBe(200)
   const joiner = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
   expect(

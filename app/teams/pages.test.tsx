@@ -207,7 +207,7 @@ describe('local group adoption', () => {
 })
 
 describe('team detail — messaging a leader', () => {
-  it('offers each leader Message or Request contact, and shows members and projects to members', async () => {
+  it('offers the leader and each deputy Message or Request contact, and shows members and projects to members', async () => {
     const { me, leader, open, led } = await setup()
     await connect(me, leader)
     const hidden = await createVolunteer({
@@ -217,15 +217,17 @@ describe('team detail — messaging a leader', () => {
     const stranger = await createVolunteer({ name: 'Stranger Lead' })
     await prisma.teamMembership.createMany({
       data: [
-        { teamId: open.id, volunteerId: hidden.id, role: 'leader' },
-        { teamId: open.id, volunteerId: stranger.id, role: 'leader' },
+        { teamId: open.id, volunteerId: hidden.id, role: 'deputy' },
+        { teamId: open.id, volunteerId: stranger.id, role: 'deputy' },
       ],
     })
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(open.id) })} />, {
       as: me,
     })
-    const leaders = await screen.findByRole('list', { name: 'Leaders' })
+    const leaders = await screen.findByRole('list', { name: 'Leader and deputies' })
     const row = (name: string) => within(within(leaders).getByText(name).closest('li')!)
+    expect(row('Lead Person').getByText('Leader')).toBeInTheDocument()
+    expect(row('Shy').getByText('Deputy')).toBeInTheDocument()
     await userEvent.click(row('Lead Person').getByRole('button', { name: 'Message' }))
     const dialog = await screen.findByRole('dialog', { name: 'Message Lead Person' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -254,7 +256,7 @@ describe('team detail — messaging a leader', () => {
       as: me,
     })
     await screen.findByRole('heading', { name: /Led Team/ })
-    expect(screen.queryByRole('list', { name: 'Leaders' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Leader and deputies' })).toBeNull()
     expect(await screen.findByRole('heading', { name: 'Members' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Team stall' })).toHaveAttribute(
       'href',

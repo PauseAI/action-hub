@@ -985,9 +985,12 @@ enum TeamSuggestionStatus {
   declined
 }
 
+/// A team has at most one leader, whom only a global admin sets (lib/team-roles.ts). The
+/// leader appoints deputies, who run the team alongside them.
 enum TeamMembershipRole {
   member
   leader
+  deputy
 }
 
 enum TeamJoinRequestStatus {

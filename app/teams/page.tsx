@@ -14,6 +14,7 @@ import Skeleton from '@/components/Skeleton'
 import EmptyState from '@/components/EmptyState'
 import ViewSwitch, { PEOPLE_VIEWS } from '@/components/ViewSwitch'
 import PersonName from '@/components/PersonName'
+import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 export default function TeamsPage() {
   const { user, loading } = useRequireAuth()
@@ -81,9 +82,9 @@ export default function TeamsPage() {
                     >
                       {team.name}
                     </Link>
-                    {team.viewerRole === 'leader' && (
+                    {runsTeam(team.viewerRole) && (
                       <span className="text-xs px-2 py-0.5 ml-2 rounded-full font-medium bg-primary/10 text-primary">
-                        Leader
+                        {TEAM_ROLE_NAMES[team.viewerRole as TeamRole]}
                       </span>
                     )}
                   </P>
@@ -94,11 +95,10 @@ export default function TeamsPage() {
                   )}
                   <P className="text-xs text-text-light m-0 mt-1">
                     {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
-                    {team.leaders.length > 0 && ' · Led by '}
-                    {team.leaders.map((l, i) => (
-                      <Fragment key={l.id}>
-                        {i > 0 && ', '}
-                        <PersonName id={l.id} name={l.name} />
+                    {team.runners.map((r, i) => (
+                      <Fragment key={r.id}>
+                        {i === 0 ? ` · ${r.role === 'leader' ? 'Led by' : 'Run by'} ` : ', '}
+                        <PersonName id={r.id} name={r.name} />
                       </Fragment>
                     ))}
                   </P>
@@ -126,7 +126,7 @@ export default function TeamsPage() {
                   </div>
                 </div>
                 <div className="shrink-0">
-                  {team.viewerCanAdmin || team.viewerRole === 'leader' ? (
+                  {team.viewerCanAdmin || runsTeam(team.viewerRole) ? (
                     <Link className="text-primary-text underline" href={`/admin/teams/${team.id}`}>
                       <Button size="sm" variant="secondary">
                         Manage members

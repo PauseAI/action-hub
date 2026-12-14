@@ -3,12 +3,8 @@ import { isSuperAdmin } from './auth'
 import { canAdminChapter, inChapter, type ChapterAccess } from './chapter-access'
 import { contactRelations, projectIdsOf, seesFullProfile } from './contact'
 import { profilePictureUrl } from './profile-picture'
-import {
-  InterestStatus,
-  TeamJoinRequestStatus,
-  TeamMembershipRole,
-  WorkItemType,
-} from '@/generated/prisma/enums'
+import { TEAM_RUNNER_ROLES } from './team-access'
+import { InterestStatus, TeamJoinRequestStatus, WorkItemType } from '@/generated/prisma/enums'
 
 /** The interests that still tie a volunteer to a project. */
 const LIVE_INTEREST = {
@@ -75,8 +71,8 @@ export async function viewableVolunteers(
   if (hidden.length === 0) return viewable
 
   const ownedProject = { type: WorkItemType.PROJECT, assigneeId: viewer.id }
-  const ledTeam = {
-    members: { some: { volunteerId: viewer.id, role: TeamMembershipRole.leader } },
+  const runTeam = {
+    members: { some: { volunteerId: viewer.id, role: { in: TEAM_RUNNER_ROLES } } },
   }
   const [tasks, interests, memberships, joinRequests, relations] = await Promise.all([
     prisma.workItem.findMany({
@@ -88,14 +84,14 @@ export async function viewableVolunteers(
       select: { volunteerId: true },
     }),
     prisma.teamMembership.findMany({
-      where: { volunteerId: { in: hidden }, team: ledTeam },
+      where: { volunteerId: { in: hidden }, team: runTeam },
       select: { volunteerId: true },
     }),
     prisma.teamJoinRequest.findMany({
       where: {
         volunteerId: { in: hidden },
         status: { not: TeamJoinRequestStatus.declined },
-        team: ledTeam,
+        team: runTeam,
       },
       select: { volunteerId: true },
     }),
