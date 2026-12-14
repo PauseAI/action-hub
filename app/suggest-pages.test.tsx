@@ -188,7 +188,11 @@ describe('/terms', () => {
     await renderApp(<TermsPage />)
     expect(screen.getByRole('heading', { name: 'Terms of service', level: 1 })).toBeInTheDocument()
     expect(screen.getByText(/Last updated \d{1,2} \w+ \d{4}/)).toBeInTheDocument()
-    expect(screen.getAllByText(/Stichting PauseAI/).length).toBeGreaterThan(0)
+    expect(
+      screen.getByText(
+        /run by Stichting PauseAI \(PauseAI Global\), a Dutch foundation \(KVK number 92951031\)/,
+      ),
+    ).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'Code of Conduct' })[0]).toHaveAttribute(
       'href',
       'https://pauseai.info/code-of-conduct',

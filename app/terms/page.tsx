@@ -5,11 +5,10 @@ import { P } from '@/components/Text'
 import TextLink from '@/components/TextLink'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import { SUPPORT_EMAIL } from '@/lib/support-email'
+import { OPERATOR, SAFEGUARDING_EMAIL } from '@/lib/operator'
 
 /** Change this whenever the wording below changes in substance. */
 const LAST_UPDATED = '14 December 2026'
-
-const SAFEGUARDING_EMAIL = 'safeguarding@pauseai.info'
 
 export const metadata: Metadata = {
   title: 'Terms of service',
@@ -34,7 +33,6 @@ function External({ href, children }: { href: string; children: React.ReactNode 
   )
 }
 
-/** A server component: the terms are the same for every reader, so they arrive as HTML. */
 export default function TermsPage() {
   return (
     <main className="container py-5 pb-15">
@@ -46,10 +44,10 @@ export default function TermsPage() {
 
         <Section title="Who we are">
           <P className="text-text-light">
-            Action Hub is the volunteer platform of PauseAI. It is run by Stichting PauseAI (PauseAI
-            Global), a Dutch foundation (KVK number 92951031). &ldquo;We&rdquo; and &ldquo;us&rdquo;
-            on this page mean Stichting PauseAI. By creating an account or using Action Hub you
-            agree to these terms. How we handle your data is set out in our{' '}
+            Action Hub is the volunteer platform of PauseAI. It is run by {OPERATOR.name} (
+            {OPERATOR.tradingAs}), a Dutch foundation (KVK number {OPERATOR.kvk}). &ldquo;We&rdquo;
+            and &ldquo;us&rdquo; on this page mean {OPERATOR.name}. By creating an account or using
+            Action Hub you agree to these terms. How we handle your data is set out in our{' '}
             <TextLink href="/privacy">privacy policy</TextLink>.
           </P>
         </Section>
@@ -62,7 +60,7 @@ export default function TermsPage() {
             </li>
             <li>Give accurate details about yourself, with an email address that is yours.</li>
             <li>
-              Keep your password to yourself. You are responsible for what is done with your
+              Keep your sign-in details to yourself. You are responsible for what is done with your
               account, so tell us at once if you think someone else has used it.
             </li>
             <li>One account per person.</li>
@@ -161,8 +159,7 @@ export default function TermsPage() {
         <Section title="Changes to these terms">
           <P className="text-text-light">
             We may update these terms as Action Hub changes. We will change the date at the top of
-            this page when we do, and tell you in the app or by email if a change is significant. If
-            you keep using Action Hub after a change, the new terms apply.
+            this page when we do. If you keep using Action Hub after a change, the new terms apply.
           </P>
         </Section>
 
@@ -182,7 +179,7 @@ export default function TermsPage() {
             Conduct concerns:{' '}
             <TextLink href={`mailto:${SAFEGUARDING_EMAIL}`}>{SAFEGUARDING_EMAIL}</TextLink>
             <br />
-            Stichting PauseAI, Box C5957, Kwikstaartlaan 42, 3704GS Zeist, The Netherlands
+            {OPERATOR.name}, {OPERATOR.address}
           </P>
         </Section>
 
