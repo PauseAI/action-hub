@@ -177,7 +177,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
       )}
 
       {(team.viewerCanAdmin ||
-        (team.viewerRole === 'leader' && team.nationalChapterId === user.access.chapterId)) && (
+        (runsTeam(team.viewerRole) && team.nationalChapterId === user.access.chapterId)) && (
         <div className="mb-4">
           <Button
             size="sm"
