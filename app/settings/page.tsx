@@ -193,7 +193,7 @@ function SettingsPageContent() {
   const { data: myApplication } = useQuery({
     ...orpc.volunteers.myApplication.queryOptions(),
     // Also read while there is no bio, which can start from the application.
-    enabled: !!user && (user.approvalStatus === 'needs_info' || (!!me && !me.bio)),
+    enabled: !!user && (user.approvalStatus === 'needs_info' || (!!me && !me.bio?.trim())),
   })
   const [applicationMessage, setApplicationMessage] = useState('')
   const [syncedApplicationMessage, setSyncedApplicationMessage] = useState(false)

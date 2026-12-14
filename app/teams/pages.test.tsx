@@ -13,7 +13,6 @@ import {
   createMember,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
-import { queryClient } from '@/lib/query-client'
 import { navigation } from '@/test/next-navigation'
 import TeamsPage from './page'
 import TeamDetailPage from './[id]/page'
@@ -148,18 +147,6 @@ describe('team detail', () => {
       ),
     )
     cleanup()
-    // A deputy starts one as the leader would.
-    queryClient.clear()
-    await prisma.teamMembership.updateMany({
-      where: { teamId: led.id, volunteerId: me.id },
-      data: { role: 'deputy' },
-    })
-    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(led.id) })} />, { as: me })
-    expect(await screen.findByRole('link', { name: 'New project for this team' })).toHaveAttribute(
-      'href',
-      `/suggest/new?team=${led.id}`,
-    )
-    cleanup()
     await prisma.teamMembership.create({ data: { teamId: pending.id, volunteerId: me.id } })
     await prisma.team.update({
       where: { id: pending.id },
@@ -187,6 +174,21 @@ describe('team detail', () => {
     cleanup()
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: '999999' })} />, { as: me })
     await screen.findByText(/not found/i)
+  })
+
+  it("offers a team's deputy a new project for it, as it does its leader", async () => {
+    const { me, mine } = await setup()
+    await prisma.teamMembership.update({
+      where: { teamId_volunteerId: { teamId: mine.id, volunteerId: me.id } },
+      data: { role: 'deputy' },
+    })
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(mine.id) })} />, {
+      as: me,
+    })
+    expect(await screen.findByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+      'href',
+      `/suggest/new?team=${mine.id}`,
+    )
   })
 
   it('reports a failed apply', async () => {

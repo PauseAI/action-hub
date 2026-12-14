@@ -42,7 +42,7 @@ async function chapterWithTeams() {
 }
 
 describe('a proposal’s priority and team', () => {
-  it('are left for its reviewers, unless its proposer leads the team', async () => {
+  it('are left for its reviewers, unless its proposer runs the team', async () => {
     const { volunteer, leader, team, led } = await chapterWithTeams()
 
     // A team member is not its leader, and nobody else sets the priority.
@@ -70,17 +70,6 @@ describe('a proposal’s priority and team', () => {
     expect(await row(plain.id)).toMatchObject({ urgency: 'medium', teamId: null })
     const brought = await clientAs(leader).projects.create({ ...proposal, teamId: led.id })
     expect((await row(brought.id)).teamId).toBe(led.id)
-    // A deputy runs the team too.
-    await prisma.teamMembership.update({
-      where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
-      data: { role: 'deputy' },
-    })
-    const deputised = await clientAs(volunteer).projects.create({ ...proposal, teamId: team.id })
-    expect((await row(deputised.id)).teamId).toBe(team.id)
-    await prisma.teamMembership.update({
-      where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
-      data: { role: 'member' },
-    })
 
     // Owning a draft is no way round it; submitting the values it has is fine.
     const mine = clientAs(volunteer)
@@ -93,10 +82,18 @@ describe('a proposal’s priority and team', () => {
     await mine.projects.update({ id: plain.id, urgency: 'medium', teamId: null, title: 'Kept' })
     expect(await row(plain.id)).toMatchObject({ title: 'Kept', urgency: 'medium', teamId: null })
 
-    // A leader moves their proposal between no team and the one they lead.
+    // A leader moves their proposal between no team and the one they run.
     await clientAs(leader).projects.update({ id: brought.id, teamId: null })
     await clientAs(leader).projects.update({ id: brought.id, teamId: led.id })
     expect((await row(brought.id)).teamId).toBe(led.id)
+
+    // A deputy runs the team too, so may put a proposal in it.
+    await prisma.teamMembership.update({
+      where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
+      data: { role: 'deputy' },
+    })
+    const deputised = await clientAs(volunteer).projects.create({ ...proposal, teamId: team.id })
+    expect((await row(deputised.id)).teamId).toBe(team.id)
   })
 
   it('are set by its chapter’s staff, at review or in the editor', async () => {

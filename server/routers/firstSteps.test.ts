@@ -2,8 +2,21 @@ import { beforeEach, describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { prisma } from '@/lib/prisma'
-import { chapterFor, createChapter, createMember, createVolunteer } from '@/test/factories'
+import {
+  chapterFor,
+  createChapter,
+  createMember,
+  createSkill,
+  createVolunteer,
+} from '@/test/factories'
 import { clientAs } from '@/test/rpc'
+import { PROFILE_STEPS } from '@/lib/first-steps'
+
+/** A member with the built-in profile steps dismissed, so only the admins' steps show. */
+const memberOf = (
+  chapter: Parameters<typeof createMember>[0],
+  data: Parameters<typeof createMember>[1] = {},
+) => createMember(chapter, { dismissedProfileSteps: PROFILE_STEPS.map((p) => p.step), ...data })
 
 let position = 0
 const step = (title: string, scope: { country?: string; nationalChapterId?: number } = {}) =>
@@ -17,7 +30,7 @@ describe('firstSteps', () => {
   it("lists everyone's steps, then their country's, then their chapter's, and no one else's", async () => {
     const chapter = await createChapter()
     const other = await createChapter()
-    const me = await createMember(chapter, { country: 'Kenya' })
+    const me = await memberOf(chapter, { country: 'Kenya' })
     // Made in reverse, so the order shown is by scope before position.
     await step('Chapter', { nationalChapterId: chapter.id })
     await step('Country', { country: 'Kenya' })
@@ -38,13 +51,17 @@ describe('firstSteps', () => {
     const rejected = await createMember(chapter, { approvalStatus: 'rejected' })
     expect(await clientAs(rejected).firstSteps.mine()).toEqual([])
     // Someone in the holding pool with no country sees only everyone's.
-    const pool = await createVolunteer({ country: null, nationalChapterId: null })
+    const pool = await createVolunteer({
+      country: null,
+      nationalChapterId: null,
+      dismissedProfileSteps: PROFILE_STEPS.map((p) => p.step),
+    })
     expect((await clientAs(pool).firstSteps.mine()).map((s) => s.title)).toEqual(['Everyone'])
   })
 
   it('ticks off and dismisses steps, and empties the card once all are settled', async () => {
     const chapter = await createChapter()
-    const me = clientAs(await createMember(chapter))
+    const me = clientAs(await memberOf(chapter))
     const a = await step('Read this', { nationalChapterId: chapter.id })
     const b = await step('Watch that', { nationalChapterId: chapter.id })
     const c = await step('Join us', { nationalChapterId: chapter.id })
@@ -71,9 +88,67 @@ describe('firstSteps', () => {
     expect((await me.firstSteps.mine()).map((s) => s.title)).toEqual(['Join us', 'Something new'])
   })
 
+  it('puts the profile steps first, ticks each once the profile holds it, and dismisses them', async () => {
+    const chapter = await createChapter()
+    const vol = await createMember(chapter, { bio: null, applicationMessage: null })
+    const me = clientAs(vol)
+    const link = await step('Join us', { nationalChapterId: chapter.id })
+    expect((await me.firstSteps.mine()).map((s) => [s.kind, s.title, s.done])).toEqual([
+      ['profile', 'Add your skills', false],
+      ['profile', 'Write a few lines about yourself', false],
+      ['profile', 'Add a profile picture', false],
+      ['link', 'Join us', false],
+    ])
+
+    const skill = await createSkill()
+    await prisma.volunteerSkill.create({ data: { volunteerId: vol.id, skillId: skill.id } })
+    // A bio of nothing but spaces is not one.
+    await prisma.volunteer.update({ where: { id: vol.id }, data: { bio: '   ' } })
+    expect((await me.firstSteps.mine()).map((s) => s.done)).toEqual([true, false, false, false])
+
+    // The bio step offers the application as a start only to someone who wrote one.
+    const bioBody = async () => (await me.firstSteps.mine())[1].body
+    expect(await bioBody()).toBe('Other volunteers read it in the directory.')
+    await prisma.volunteer.update({
+      where: { id: vol.id },
+      data: { applicationMessage: 'I would like to help organise events.' },
+    })
+    expect(await bioBody()).toBe(
+      'Other volunteers read it in the directory. You can start from your application.',
+    )
+
+    await prisma.volunteer.update({ where: { id: vol.id }, data: { bio: 'Long enough to count.' } })
+    await prisma.profilePicture.create({
+      data: { volunteerId: vol.id, publicId: `pic-${vol.id}`, data: Buffer.from('x') },
+    })
+    // A complete profile takes its ticked steps off the card, leaving the admins' steps.
+    expect((await me.firstSteps.mine()).map((s) => s.title)).toEqual(['Join us'])
+    await me.firstSteps.settle({ id: link.id, outcome: 'DONE' })
+    expect(await me.firstSteps.mine()).toEqual([])
+
+    // A dismissed profile step stays off the card, however often it is dismissed.
+    await prisma.volunteerSkill.deleteMany({ where: { volunteerId: vol.id } })
+    expect((await me.firstSteps.mine())[0]).toEqual({
+      kind: 'profile',
+      step: 'SKILLS',
+      title: 'Add your skills',
+      body: 'Projects that need them are suggested to you first.',
+      url: '/settings',
+      done: false,
+    })
+    await Promise.all([
+      me.firstSteps.dismissProfileStep({ step: 'SKILLS' }),
+      me.firstSteps.dismissProfileStep({ step: 'SKILLS' }),
+    ])
+    expect(await me.firstSteps.mine()).toEqual([])
+    expect(
+      (await prisma.volunteer.findUniqueOrThrow({ where: { id: vol.id } })).dismissedProfileSteps,
+    ).toEqual(['SKILLS'])
+  })
+
   it("refuses a step that is not on the person's list", async () => {
     const chapter = await createChapter()
-    const me = clientAs(await createMember(chapter))
+    const me = clientAs(await memberOf(chapter))
     const theirs = await step('Elsewhere', { country: 'Ghana' })
     const off = await step('Off', { nationalChapterId: chapter.id })
     await prisma.firstStep.update({ where: { id: off.id }, data: { enabled: false } })
@@ -100,7 +175,7 @@ describe('the PauseAI UK first steps migration', () => {
   it("gives the UK chapter's members the Luma calendar and the letter to the Prime Minister", async () => {
     const uk = await chapterFor('UK')
     await prisma.$executeRawUnsafe(sql)
-    const me = clientAs(await createMember(uk))
+    const me = clientAs(await memberOf(uk))
     expect(await me.firstSteps.mine()).toMatchObject([
       {
         title: 'Find your local group in the PauseAI UK Luma calendar and attend an event',

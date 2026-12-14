@@ -1,3 +1,4 @@
+import type { ProfileStep } from '@/generated/prisma/enums'
 import { describe, it, expect } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import {
@@ -331,7 +332,16 @@ describe('mergeProfiles', () => {
     consentMakeProfileVisibleInDirectory: null,
     consentContactableByProjectOwners: null,
     consentShareContactInfoWithProjectOwner: null,
+    dismissedProfileSteps: [] as ProfileStep[],
   }
+
+  it('keeps a first step dismissed on either account dismissed', () => {
+    const kept = { ...base, dismissedProfileSteps: ['PHOTO' as const] }
+    expect(
+      mergeProfiles(kept, { ...base, dismissedProfileSteps: ['SKILLS', 'PHOTO'] }).update,
+    ).toMatchObject({ dismissedProfileSteps: ['PHOTO', 'SKILLS'] })
+    expect(mergeProfiles(kept, base).update.dismissedProfileSteps).toBeUndefined()
+  })
 
   it("takes the merged account's chapter when the kept one has none", async () => {
     const chapter = await chapterFor('FR')
