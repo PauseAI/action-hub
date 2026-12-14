@@ -84,7 +84,7 @@ function TaskForm({
         checked={fields.onlyNewVolunteers}
         onChange={(e) => setFields((f) => ({ ...f, onlyNewVolunteers: e.target.checked }))}
       >
-        Only for people who join after it&apos;s added
+        Only for people who sign up after it&apos;s added
       </Toggle>
       {children}
       <div className="flex flex-wrap gap-2">

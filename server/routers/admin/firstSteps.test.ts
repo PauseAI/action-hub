@@ -81,6 +81,12 @@ describe('admin.firstSteps', () => {
       onlyNewVolunteers: true,
     })
 
+    // An edit that leaves the setting out keeps it.
+    await admin.admin.firstSteps.update({ id: ids[0], ...task('first'), enabled: false })
+    expect((await admin.admin.firstSteps.list({ scope }))[0]).toMatchObject({
+      onlyNewVolunteers: true,
+    })
+
     await admin.admin.firstSteps.move({ id: ids[2], direction: 'up' })
     expect(await titles(admin, scope)).toEqual(['first', 'three', 'two'])
     await admin.admin.firstSteps.move({ id: ids[0], direction: 'down' })

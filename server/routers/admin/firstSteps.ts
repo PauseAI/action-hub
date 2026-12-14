@@ -30,7 +30,8 @@ const FirstStepFieldsSchema = z.object({
     .trim()
     .max(FIRST_STEP_BODY_MAX, `Keep the text to ${FIRST_STEP_BODY_MAX} characters`),
   url: HttpUrlSchema.refine((u) => u !== '', { message: 'Give it a link' }),
-  onlyNewVolunteers: z.boolean().default(false),
+  // Left out of an edit, it stays as it was.
+  onlyNewVolunteers: z.boolean().optional(),
 })
 
 const idInput = z.object({ id: z.number().int() })

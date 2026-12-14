@@ -21,7 +21,7 @@ const pick = async (button: string, option: string) => {
 async function add(title: string, url: string, body = '', onlyNew = false) {
   await userEvent.click(await screen.findByText('Add a first step'))
   if (onlyNew)
-    await userEvent.click(screen.getByLabelText("Only for people who join after it's added"))
+    await userEvent.click(screen.getByLabelText("Only for people who sign up after it's added"))
   await userEvent.type(screen.getByLabelText(/^Title/), title)
   if (body) await userEvent.type(screen.getByLabelText('Text'), body)
   await userEvent.type(screen.getByLabelText(/^Link/), url)
