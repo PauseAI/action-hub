@@ -319,6 +319,8 @@ describe('team detail — an invite', () => {
       as: me,
     })
     const banner = await screen.findByRole('region', { name: 'Your invite' })
+    // Invited, they answer the invite rather than apply.
+    expect(screen.queryByRole('button', { name: 'Apply to join' })).toBeNull()
     expect(banner).toHaveTextContent(
       'Ivy Inviter invited you to join this team and work on Invited work.',
     )
@@ -342,6 +344,7 @@ describe('team detail — an invite', () => {
     await prisma.teamInvite.update({ where: { id: invite.id }, data: { status: 'pending' } })
     await userEvent.click(within(banner).getByRole('button', { name: 'Decline' }))
     await screen.findByText('Invite declined')
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/teams'))
     expect((await prisma.teamInvite.findUniqueOrThrow({ where: { id: invite.id } })).status).toBe(
       'declined',
     )

@@ -34,6 +34,7 @@ import {
   InterestOrigin,
   InterestStatus,
   TeamInviteStatus,
+  TeamJoinRequestStatus,
   WorkItemType,
 } from '@/generated/prisma/enums'
 
@@ -41,12 +42,11 @@ type Tx = Prisma.TransactionClient
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Undecided applications, which an invite approves for someone who signed up after it. */
-const APPROVABLE: ApprovalStatus[] = [
-  ApprovalStatus.pending,
-  ApprovalStatus.under_review,
-  ApprovalStatus.needs_info,
-]
+/**
+ * The application an invite approves, for someone who signed up after it: one no reviewer has
+ * touched. Under review or waiting on more information, it is a reviewer's to decide.
+ */
+const APPROVABLE: ApprovalStatus[] = [ApprovalStatus.pending]
 
 const isEmail = (s: string) => z.string().email().safeParse(s).success
 
@@ -92,11 +92,12 @@ export async function inviteToTeam(args: {
   project: { id: number; title: string } | null
   emails: string[]
   inviter: { id: number; name: string }
-}): Promise<{ unsent: number }> {
+}): Promise<{ unsent: number; heldBack: number }> {
   const { team, project, emails, inviter } = args
   if (emails.length > TEAM_INVITE_MAX) throw new Error('Too many addresses')
   const expiresAt = new Date(Date.now() + TEAM_INVITE_DAYS * DAY_MS)
   let unsent = 0
+  let heldBack = 0
   for (const email of emails) {
     const account = await prisma.volunteer.findFirst({
       where: { email: { equals: email, mode: 'insensitive' } },
@@ -109,9 +110,17 @@ export async function inviteToTeam(args: {
         duplicateOfId: true,
       },
     })
-    const invite = await upsertInvite(team.id, project?.id ?? null, email, inviter.id, expiresAt)
+    const { invite, created } = await upsertInvite(
+      team.id,
+      project?.id ?? null,
+      email,
+      inviter.id,
+      expiresAt,
+    )
     if (account ? !mayJoin(account) : await turnedDown(email)) continue
     if (account?.emailConfirmed) {
+      // Asked once per invite; inviting again renews it without asking again.
+      if (!created) continue
       await notifyUser(
         account.id,
         'team_invite',
@@ -123,7 +132,10 @@ export async function inviteToTeam(args: {
       )
       continue
     }
-    if (await emailedToday(email)) continue
+    if (await emailedToday(email)) {
+      heldBack++
+      continue
+    }
     const sent = await sendTeamInviteEmail({
       to: email,
       invitedBy: inviter.name,
@@ -139,7 +151,7 @@ export async function inviteToTeam(args: {
     } else unsent++
   }
   await tellOverseers(team, emails)
-  return { unsent }
+  return { unsent, heldBack }
 }
 
 /** Whether any team's invite was emailed to this address in the last day. */
@@ -226,8 +238,8 @@ async function upsertInvite(
     })
     const data = { projectId, invitedById, expiresAt }
     return pending
-      ? tx.teamInvite.update({ where: { id: pending.id }, data })
-      : tx.teamInvite.create({ data: { ...data, teamId, email } })
+      ? { invite: await tx.teamInvite.update({ where: { id: pending.id }, data }), created: false }
+      : { invite: await tx.teamInvite.create({ data: { ...data, teamId, email } }), created: true }
   })
 }
 
@@ -347,11 +359,22 @@ export async function inviteFor(
 }
 
 /** Withdraws the pending invites `invitedById` sent, to one team or (no `teamId`) to all. */
-export function withdrawInvitesBy(tx: Tx, invitedById: number, teamId?: number) {
-  return tx.teamInvite.updateMany({
+export async function withdrawInvitesBy(tx: Tx, invitedById: number, teamId?: number) {
+  const pending = await tx.teamInvite.findMany({
     where: { invitedById, status: TeamInviteStatus.pending, ...(teamId && { teamId }) },
+    select: { id: true },
+  })
+  for (const { id } of pending) await withdrawInvite(tx, id)
+}
+
+/** Withdraws a pending invite, and the notice that asked its invitee to answer it. */
+export async function withdrawInvite(tx: Tx, id: number) {
+  const { count } = await tx.teamInvite.updateMany({
+    where: { id, status: TeamInviteStatus.pending },
     data: { status: TeamInviteStatus.withdrawn },
   })
+  await tx.notification.deleteMany({ where: { type: 'team_invite', entityId: id } })
+  return count > 0
 }
 
 /** Whether the inviter may still invite to the team: a live account that manages it. */
@@ -397,21 +420,25 @@ async function accept(
         nationalChapterId: true,
       },
     })
-    if (!mayJoin(volunteer)) return null
-    if (!approve && volunteer.approvalStatus !== ApprovalStatus.approved) {
+    // Decided against since the invite: it is settled, so it never acts later.
+    if (!mayJoin(volunteer)) {
+      await withdrawInvite(tx, invite.id)
+      return null
+    }
+    const approvable = approve && APPROVABLE.includes(volunteer.approvalStatus)
+    if (!approvable && volunteer.approvalStatus !== ApprovalStatus.approved) {
+      // A reviewer has their application: the invite waits for them to approve it.
+      if (approve) return null
       throw new ORPCError('BAD_REQUEST', {
         message: 'You can join once your application is approved',
       })
     }
     if (!(await inviterMayInvite(tx, invite))) {
-      await tx.teamInvite.update({
-        where: { id: invite.id },
-        data: { status: TeamInviteStatus.withdrawn },
-      })
+      await withdrawInvite(tx, invite.id)
       return null
     }
     const claimed = await tx.teamInvite.updateMany({
-      where: { id: invite.id, status: TeamInviteStatus.pending },
+      where: { id: invite.id, status: TeamInviteStatus.pending, expiresAt: { gt: new Date() } },
       data: {
         status: TeamInviteStatus.accepted,
         acceptedById: volunteerId,
@@ -422,7 +449,7 @@ async function accept(
     const team = await tx.team.findUniqueOrThrow({ where: { id: invite.teamId } })
 
     let approved = false
-    if (approve && APPROVABLE.includes(volunteer.approvalStatus)) {
+    if (approvable) {
       const { count } = await tx.volunteer.updateMany({
         where: { id: volunteerId, approvalStatus: volunteer.approvalStatus },
         data: { approvalStatus: ApprovalStatus.approved, approvedViaInviteId: invite.id },
@@ -441,6 +468,22 @@ async function accept(
     await tx.teamMembership.createMany({
       data: { teamId: team.id, volunteerId },
       skipDuplicates: true,
+    })
+    // An application to join the team is answered by joining it.
+    const asked = await tx.teamJoinRequest.findMany({
+      where: { teamId: team.id, volunteerId, status: TeamJoinRequestStatus.pending },
+      select: { id: true },
+    })
+    await tx.teamJoinRequest.updateMany({
+      where: { id: { in: asked.map((r) => r.id) } },
+      data: {
+        status: TeamJoinRequestStatus.accepted,
+        reviewedById: invite.invitedById,
+        reviewedAt: new Date(),
+      },
+    })
+    await tx.notification.deleteMany({
+      where: { type: 'team_join_request', entityId: { in: asked.map((r) => r.id) } },
     })
     // The project may have closed, or left the team, since the invite was sent.
     const project = invite.projectId

@@ -333,6 +333,50 @@ test.describe('Teams', () => {
     expect(updated.members.map((m) => m.name)).toContain(invitee.name)
   })
 
+  test('Someone already on Action Hub accepts a team invite; a leader withdraws another', async ({
+    volunteer,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const teamName = fake.teamName()
+    const team = await createTeamViaApi(baseUrl, teamName)
+    const leaderId = await getMyId(baseUrl, await volunteerToken(baseUrl, volunteer.page))
+    await adminApi(baseUrl).admin.teams.setLeader({
+      body: { teamId: team.id, volunteerId: leaderId },
+    })
+    const existing = await createApprovedVolunteer(baseUrl)
+    const stranger = fake.person()
+
+    const { page } = volunteer
+    await navigateToAdminTeamDetail(baseUrl, page, team.id)
+    const invites = page.getByRole('region', { name: 'Invite by email' })
+    await invites.getByLabel('Email addresses').fill(`${existing.email}, ${stranger.email}`)
+    await invites.getByRole('button', { name: 'Invite', exact: true }).click()
+    await expect(page.getByText('Invited 2 addresses')).toBeVisible({ timeout: 10_000 })
+    const strangerRow = invites.getByRole('listitem').filter({ hasText: stranger.email })
+    await strangerRow.getByRole('button', { name: 'Withdraw' }).click()
+    await expect(page.getByText(`Invite to ${stranger.email} withdrawn`)).toBeVisible()
+    await expect(strangerRow).toHaveCount(0)
+
+    const existingPage = await signedInPage(browser, existing.token)
+    try {
+      await existingPage.goto(`${baseUrl}/teams/${team.id}`)
+      const banner = existingPage.getByRole('region', { name: 'Your invite' })
+      await expect(banner).toBeVisible({ timeout: 10_000 })
+      await snap(existingPage, 'invite waiting on the team page')
+      await banner.getByRole('button', { name: 'Join team' }).click()
+      await expect(existingPage.getByText("You've joined the team")).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(banner).toHaveCount(0)
+    } finally {
+      await existingPage.context().close()
+    }
+    const updated = await getTeamByName(baseUrl, teamName)
+    expect(updated.members.map((m) => m.id)).toContain(existing.id)
+  })
+
   test('Admin removes a member from a team', async ({ adminPage, baseUrl }) => {
     const teamName = fake.teamName()
     const team = await createTeamViaApi(baseUrl, teamName)

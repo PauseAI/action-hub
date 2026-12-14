@@ -735,3 +735,140 @@ describe('team invite edges', () => {
     ).toBe(1)
   })
 })
+
+describe('settling team invites', () => {
+  it('accepts no expired invite, and leaves an answered one as it was', async () => {
+    const { team, leader, deputy } = await setup()
+    const known = await createVolunteer({ email: 'settled@example.com' })
+    await clientAs(deputy).teams.invite({ teamId: team.id, emails: 'settled@example.com' })
+    const invite = await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })
+    await prisma.teamInvite.update({
+      where: { id: invite.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    })
+    await expect(clientAs(known).teams.acceptInvite({ id: invite.id })).rejects.toMatchObject({
+      message: 'This invite can no longer be accepted',
+    })
+    expect(await membership(team.id, known.id)).toBeNull()
+    await prisma.teamInvite.update({
+      where: { id: invite.id },
+      data: { expiresAt: new Date(Date.now() + 60_000) },
+    })
+    await clientAs(known).teams.acceptInvite({ id: invite.id })
+    // The deputy steps down; asking again changes nothing about the accepted invite.
+    await clientAs(leader).teams.setMemberRole({
+      teamId: team.id,
+      volunteerId: deputy.id,
+      role: 'member',
+    })
+    await expect(clientAs(known).teams.acceptInvite({ id: invite.id })).rejects.toMatchObject({
+      message: 'This invite can no longer be accepted',
+    })
+    expect(await prisma.teamInvite.findUniqueOrThrow({ where: { id: invite.id } })).toMatchObject({
+      status: 'accepted',
+      acceptedById: known.id,
+    })
+  })
+
+  it('leaves to a reviewer someone whose application they took up before confirming', async () => {
+    const { team, leader } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'reviewed@example.com' })
+    const { id } = await anon().auth.signup(signupInput('reviewed@example.com'))
+    await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'needs_info' } })
+    const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
+    await clientAs(person).auth.verifyEmail({
+      token: linkParam(emails.lastTo('reviewed@example.com'), 'token'),
+    })
+    expect(await prisma.volunteer.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      approvalStatus: 'needs_info',
+      approvedViaInviteId: null,
+    })
+    expect(await membership(team.id, id)).toBeNull()
+    // Still waiting: approved by the reviewer, they join from the team's page.
+    const approved = await prisma.volunteer.update({
+      where: { id },
+      data: { approvalStatus: 'approved' },
+    })
+    const { viewerInvite } = await clientAs(approved).teams.getById({ id: team.id })
+    await clientAs(approved).teams.acceptInvite({ id: viewerInvite!.id })
+    expect(await membership(team.id, id)).toBeTruthy()
+  })
+
+  it('settles the invite of someone turned down before confirming, so it never acts', async () => {
+    const { team, leader } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'turned-down@example.com' })
+    const { id } = await anon().auth.signup(signupInput('turned-down@example.com'))
+    await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'rejected' } })
+    const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
+    await clientAs(person).auth.verifyEmail({
+      token: linkParam(emails.lastTo('turned-down@example.com'), 'token'),
+    })
+    expect((await prisma.teamInvite.findFirstOrThrow({ where: { teamId: team.id } })).status).toBe(
+      'withdrawn',
+    )
+    // Reopened later, a sign-in does not approve them.
+    await prisma.volunteer.update({ where: { id }, data: { approvalStatus: 'needs_info' } })
+    expect(
+      await promoteIfEntitled(await prisma.volunteer.findUniqueOrThrow({ where: { id } })),
+    ).toMatchObject({ promoted: false })
+    expect((await prisma.volunteer.findUniqueOrThrow({ where: { id } })).approvalStatus).toBe(
+      'needs_info',
+    )
+  })
+
+  it('asks a confirmed account once per invite, and clears the ask when it is withdrawn', async () => {
+    const { team, leader } = await setup()
+    const known = await createVolunteer({ email: 'asked-once@example.com' })
+    const c = clientAs(leader)
+    await c.teams.invite({ teamId: team.id, emails: 'asked-once@example.com' })
+    await c.teams.invite({ teamId: team.id, emails: 'asked-once@example.com' })
+    const asks = () =>
+      prisma.notification.count({ where: { volunteerId: known.id, type: 'team_invite' } })
+    expect(await asks()).toBe(1)
+    const { invites } = await c.teams.listInvites({ teamId: team.id })
+    await c.teams.withdrawInvite({ id: invites[0].id })
+    expect(await asks()).toBe(0)
+  })
+
+  it('says when an address was emailed in the last day and gets no second email', async () => {
+    const { team, leader, deputy } = await setup()
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'busy@example.com' })
+    await prisma.teamInvite.updateMany({
+      where: { email: 'busy@example.com' },
+      data: { status: 'withdrawn' },
+    })
+    expect(
+      await clientAs(deputy).teams.invite({ teamId: team.id, emails: 'busy@example.com' }),
+    ).toEqual({
+      message:
+        'Invited 1 address; 1 had an invite email in the last day, so get no second one; they join when they sign up',
+    })
+  })
+
+  it('answers their application to join when they accept an invite', async () => {
+    const { team, leader } = await setup()
+    const known = await createVolunteer({ email: 'applied@example.com' })
+    const request = await prisma.teamJoinRequest.create({
+      data: { teamId: team.id, volunteerId: known.id },
+    })
+    await prisma.notification.create({
+      data: {
+        volunteerId: leader.id,
+        type: 'team_join_request',
+        title: 'applied',
+        entityId: request.id,
+      },
+    })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'applied@example.com' })
+    const { viewerInvite } = await clientAs(known).teams.getById({ id: team.id })
+    await clientAs(known).teams.acceptInvite({ id: viewerInvite!.id })
+    expect(
+      await prisma.teamJoinRequest.findUniqueOrThrow({ where: { id: request.id } }),
+    ).toMatchObject({ status: 'accepted', reviewedById: leader.id })
+    expect(
+      await prisma.notification.count({
+        where: { type: 'team_join_request', entityId: request.id },
+      }),
+    ).toBe(0)
+  })
+})

@@ -76,9 +76,11 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   })
   const declineInvite = useMutation({
     ...orpc.teams.declineInvite.mutationOptions(),
-    onSuccess: async (r) => {
+    // The invite may be all that showed them the team, so they leave it.
+    onSuccess: (r) => {
       showToast(r.message, 'success')
-      await invalidate()
+      router.push('/teams')
+      void invalidate()
     },
     onError: inviteFailed,
   })
@@ -141,7 +143,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
           <Button size="sm" variant="secondary" disabled>
             Application pending
           </Button>
-        ) : (
+        ) : invite ? null : (
           <Button
             size="sm"
             variant={isCooling(team.id) ? 'secondary' : 'primary'}

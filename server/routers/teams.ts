@@ -19,6 +19,7 @@ import {
   inviteFor,
   inviteToTeam,
   parseInviteEmails,
+  withdrawInvite,
   withdrawInvitesBy,
 } from '@/lib/team-invites'
 import { checkRateLimit } from '@/lib/rate-limit'
@@ -546,17 +547,19 @@ export const teamsRouter = {
       if (!allowed) {
         throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many invites; try again later' })
       }
-      const { unsent } = await inviteToTeam({
+      const { unsent, heldBack } = await inviteToTeam({
         team,
         project,
         emails,
         inviter: context.volunteer,
       })
       const invited = `Invited ${emails.length} ${emails.length === 1 ? 'address' : 'addresses'}`
-      return {
-        message:
-          unsent > 0 ? `${invited}; ${unsent} could not be emailed, try them again later` : invited,
-      }
+      const notes = [
+        unsent > 0 && `${unsent} could not be emailed, try them again later`,
+        heldBack > 0 &&
+          `${heldBack} had an invite email in the last day, so get no second one; they join when they sign up`,
+      ].filter(Boolean)
+      return { message: [invited, ...notes].join('; ') }
     }),
 
   /** The team's invites still waiting for someone to confirm their address. */
@@ -593,11 +596,9 @@ export const teamsRouter = {
       const invite = await prisma.teamInvite.findUnique({ where: { id: input.id } })
       if (!invite) throw new ORPCError('NOT_FOUND', { message: 'Invite not found' })
       await assertCanManageTeam(await findTeam(invite.teamId), context.volunteer, context.access)
-      const { count } = await prisma.teamInvite.updateMany({
-        where: { id: invite.id, status: TeamInviteStatus.pending },
-        data: { status: TeamInviteStatus.withdrawn },
-      })
-      if (!count) throw new ORPCError('BAD_REQUEST', { message: 'That invite was already used' })
+      const withdrawn = await prisma.$transaction((tx) => withdrawInvite(tx, invite.id))
+      if (!withdrawn)
+        throw new ORPCError('BAD_REQUEST', { message: 'That invite was already used' })
       return { message: `Invite to ${invite.email} withdrawn` }
     }),
 
