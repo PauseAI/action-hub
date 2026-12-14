@@ -120,9 +120,10 @@ test.describe('Local Group Suggestions', () => {
 
     await selectFilterDropdown(
       volunteer.page,
-      'Select where the project happens',
-      'In a local group',
+      'Select whether the project happens online or in person',
+      'In person',
     )
+    await selectFilterDropdown(volunteer.page, 'Select where in person', 'In a local group')
     await selectFilterDropdown(volunteer.page, 'Select local group', groupName)
     await expect(volunteer.page.getByLabel('Select local group', { exact: true })).toContainText(
       groupName,
@@ -334,9 +335,10 @@ test.describe('Admin Local Group Management', () => {
 
     await selectFilterDropdown(
       volunteer.page,
-      'Select where the project happens',
-      'In a local group',
+      'Select whether the project happens online or in person',
+      'In person',
     )
+    await selectFilterDropdown(volunteer.page, 'Select where in person', 'In a local group')
     await selectFilterDropdown(volunteer.page, 'Select local group', groupName)
     await expect(volunteer.page.getByLabel('Select local group', { exact: true })).toContainText(
       groupName,

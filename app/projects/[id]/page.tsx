@@ -46,6 +46,7 @@ import {
 } from '@/lib/action-labels'
 import CommentThread from '@/components/CommentThread'
 import ChangesRequestedBanner from '@/components/ChangesRequestedBanner'
+import ProjectPlaceChooser from '@/components/ProjectPlaceChooser'
 import StatusSplitButton from '@/components/StatusSplitButton'
 import MessageDialog from '@/components/MessageDialog'
 import Linkify from '@/components/Linkify'
@@ -2054,8 +2055,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const wide = tab === 'timeline'
 
   const locationParts = projectLocationParts(
-    project.reach,
-    project.localGroup,
+    project,
     user?.access.globalAdmin ? (project.chapterName ?? 'Holding pool') : null,
   )
   const subtitle = (locationParts.length > 0 || project.team) && (
@@ -2355,6 +2355,18 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           <div className="max-w-3xl">
             {locked && (
               <LockedProjectBanner status={project.status} completedAt={project.completedAt} />
+            )}
+            {project.reach === 'COUNTRY_WIDE' && !locked && may('project.edit') && (
+              <div
+                role="status"
+                className={`bg-surface ${BLEED} shadow p-4 mb-4 border-l-4 border-brand-border flex flex-col gap-2`}
+              >
+                <span>
+                  This project says &ldquo;across the country&rdquo;. Does it happen online or in
+                  person?
+                </span>
+                <ProjectPlaceChooser project={project} onSaved={() => void invalidateProject()} />
+              </div>
             )}
             {project.stage === 'planning' && (
               <PlanningBanner

@@ -99,6 +99,7 @@ function SettingsPageContent() {
   const [name, setName] = useState('')
   const [bio, setBio] = useState('')
   const [location, setLocation] = useState('')
+  const [onlineOnly, setOnlineOnly] = useState(false)
   const [countryValue, setCountryValue] = useState('')
   const [localGroupValue, setLocalGroupValue] = useState('')
   const [hours, setHours] = useState('')
@@ -242,6 +243,7 @@ function SettingsPageContent() {
     setName(me.name ?? '')
     setBio(me.bio ?? '')
     setLocation(me.location ?? '')
+    setOnlineOnly(Boolean(me.onlineOnly))
     setCountryValue(me.country ?? '')
     setLocalGroupValue(me.localGroup ?? (me.location ? NO_LOCAL_GROUP : ''))
     setHours(me.availabilityHoursPerWeek !== null ? String(me.availabilityHoursPerWeek) : '')
@@ -269,6 +271,7 @@ function SettingsPageContent() {
       await queryClient.invalidateQueries({ queryKey: orpc.auth.me.key() })
       await refreshUser()
       showToast('Profile updated!', 'success')
+      await queryClient.invalidateQueries({ queryKey: orpc.dashboard.get.key() })
       await queryClient.invalidateQueries({ queryKey: orpc.notifications.preferences.key() })
       await queryClient.invalidateQueries({ queryKey: orpc.notifications.digestSettings.key() })
       setDeliveries({})
@@ -372,6 +375,7 @@ function SettingsPageContent() {
       name: name.trim(),
       bio: bio.trim() || null,
       location: location.trim() || null,
+      onlineOnly,
       country: countryValue || null,
       localGroup: localGroupValue && localGroupValue !== NO_LOCAL_GROUP ? localGroupValue : null,
       availabilityHoursPerWeek: hours ? Number(hours) : null,
@@ -713,6 +717,20 @@ function SettingsPageContent() {
               </Link>
               .
             </P>
+            <div className="mb-5">
+              <Checkbox
+                id="online_only"
+                checked={onlineOnly}
+                onChange={(e) => setOnlineOnly(e.target.checked)}
+              >
+                Online only
+              </Checkbox>
+              <P className="text-sm text-text-light mt-1 ml-7">
+                Show me online projects only, on Home and in the projects list, along with those
+                that don&apos;t say yet, marked &ldquo;location not set&rdquo;. You can still see
+                everything from the projects list whenever you want.
+              </P>
+            </div>
 
             {saveLocationButton}
           </SectionCard>

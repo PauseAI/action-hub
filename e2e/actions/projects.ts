@@ -128,13 +128,25 @@ export async function adminCreateProjectViaApi(
   baseUrl: string,
   title: string,
   description: string,
-  { chapterId, teamId }: { chapterId?: number; teamId?: number } = {},
+  {
+    chapterId,
+    teamId,
+    reach,
+    city,
+  }: {
+    chapterId?: number
+    teamId?: number
+    reach?: 'REMOTE' | 'NATIONWIDE' | 'CITY'
+    city?: string
+  } = {},
 ): Promise<number> {
   const adminApi = createApiClient(baseUrl, readAdminToken(baseUrl))
   const created = await adminApi.admin.projects.create({
     body: {
       ...(chapterId !== undefined && { chapterId }),
       ...(teamId !== undefined && { teamId }),
+      ...(reach !== undefined && { reach }),
+      ...(city !== undefined && { city }),
       title,
       description,
       projectType: null,

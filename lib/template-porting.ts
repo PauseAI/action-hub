@@ -74,9 +74,12 @@ const ProjectTemplateStructureSchema = z.object({
   timeCommitmentHoursPerWeek: z.number().int().min(0).max(1000).nullable().default(null),
   urgency: z.string().nullable().default('medium'),
   collaborationLink: HttpUrlSchema.nullable().default(null),
-  /** Where the work happens. A local group is per-instance, so a template is never LOCAL. */
-  reach: z.enum(['COUNTRY_WIDE', 'REMOTE']).optional(),
-  /** Read only from templates saved before `reach`: remote of either kind is now REMOTE. */
+  /**
+   * Where the work happens. A local group or town is per-instance, so in person is NATIONWIDE;
+   * COUNTRY_WIDE is a template that does not yet say whether it is online or in person.
+   */
+  reach: z.enum(['COUNTRY_WIDE', 'NATIONWIDE', 'REMOTE']).optional(),
+  /** Read only from templates saved before `reach`: remote of either kind is REMOTE. */
   remoteEligibility: z.enum(['NONE', 'COUNTRY', 'GLOBAL']).optional(),
   /** Project's own scheduled start, relative to itself: always 0 when set, null if unscheduled. */
   startOffsetDays: z.number().int().min(0).max(0).nullable().default(null),
@@ -161,7 +164,8 @@ export function serializeProjectAsTemplate(
     timeCommitmentHoursPerWeek: project.timeCommitmentHoursPerWeek,
     urgency: project.urgency ?? 'medium',
     collaborationLink: project.collaborationLink,
-    reach: project.reach === 'REMOTE' ? 'REMOTE' : 'COUNTRY_WIDE',
+    reach:
+      project.reach === 'REMOTE' || project.reach === 'COUNTRY_WIDE' ? project.reach : 'NATIONWIDE',
     startOffsetDays: anchor !== null && project.startDate !== null ? 0 : null,
     durationDays: project.durationDays,
     skills: projectSkills,
@@ -206,7 +210,7 @@ export type InstantiateProjectFields = {
   timeCommitmentHoursPerWeek: number | null
   urgency: string
   collaborationLink: string | null
-  reach: 'COUNTRY_WIDE' | 'REMOTE'
+  reach: 'COUNTRY_WIDE' | 'NATIONWIDE' | 'REMOTE'
   startDate: Date | null
   durationDays: number | null
 }
@@ -240,6 +244,17 @@ function addDays(base: Date, days: number): Date {
   const d = new Date(base)
   d.setUTCDate(d.getUTCDate() + days)
   return d
+}
+
+/** Where a template's projects happen; one from before `reach` that was not remote never said. */
+export function templateReach(structure: {
+  reach?: 'COUNTRY_WIDE' | 'NATIONWIDE' | 'REMOTE'
+  remoteEligibility?: 'NONE' | 'COUNTRY' | 'GLOBAL'
+}): 'COUNTRY_WIDE' | 'NATIONWIDE' | 'REMOTE' {
+  if (structure.reach) return structure.reach
+  const remote =
+    structure.remoteEligibility === 'COUNTRY' || structure.remoteEligibility === 'GLOBAL'
+  return remote ? 'REMOTE' : 'COUNTRY_WIDE'
 }
 
 /**
@@ -287,11 +302,7 @@ export function buildInstantiatePlan(
       timeCommitmentHoursPerWeek: structure.timeCommitmentHoursPerWeek,
       urgency: structure.urgency ?? 'medium',
       collaborationLink: structure.collaborationLink,
-      reach:
-        structure.reach ??
-        (structure.remoteEligibility === 'COUNTRY' || structure.remoteEligibility === 'GLOBAL'
-          ? 'REMOTE'
-          : 'COUNTRY_WIDE'),
+      reach: templateReach(structure),
       startDate: resolveDate(structure.startOffsetDays),
       durationDays: structure.durationDays,
     },

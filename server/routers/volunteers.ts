@@ -608,6 +608,7 @@ export const volunteersRouter = {
       'otherSkills',
       'emailDigest',
       'dailySummary',
+      'onlineOnly',
       'timeZone',
       'digestFrequency',
       'digestHour',

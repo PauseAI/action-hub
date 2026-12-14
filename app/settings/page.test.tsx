@@ -62,6 +62,8 @@ describe('settings — profile tab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Select local group' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Settings Town' }))
     expect(screen.queryByLabelText('City / area')).toBeNull()
+    expect(screen.getByLabelText('Online only')).not.toBeChecked()
+    await userEvent.click(screen.getByLabelText('Online only'))
     await userEvent.click(screen.getByRole('button', { name: 'Save location' }))
     await screen.findByText('Profile updated!')
     await waitFor(async () =>
@@ -69,6 +71,7 @@ describe('settings — profile tab', () => {
         country: 'UK',
         nationalChapterId: town.nationalChapterId,
         localGroupId: town.id,
+        onlineOnly: true,
       }),
     )
 

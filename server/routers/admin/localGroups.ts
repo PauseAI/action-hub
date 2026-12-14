@@ -93,7 +93,7 @@ export const adminLocalGroupsRouter = {
           })
           await tx.workItem.updateMany({
             where: { localGroupId: existing.id },
-            data: { localGroupId: null, reach: ProjectReach.COUNTRY_WIDE },
+            data: { localGroupId: null, reach: ProjectReach.NATIONWIDE },
           })
         }
         return tx.localGroup.update({
@@ -104,7 +104,7 @@ export const adminLocalGroupsRouter = {
       return { id: group.id, name: group.name, country: group.country }
     }),
 
-  /** Its members keep their chapter; its local projects become country-wide. */
+  /** Its members keep their chapter; its local projects become in person, nationwide. */
   delete: staffProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
@@ -116,7 +116,7 @@ export const adminLocalGroupsRouter = {
         }),
         prisma.workItem.updateMany({
           where: { localGroupId: existing.id },
-          data: { reach: ProjectReach.COUNTRY_WIDE },
+          data: { reach: ProjectReach.NATIONWIDE },
         }),
         prisma.localGroup.delete({ where: { id: input.id } }),
       ])

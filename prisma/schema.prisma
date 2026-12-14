@@ -46,10 +46,19 @@ enum TemplateSourceType {
   QUICK_TASK
 }
 
-/// Where a project or quick task happens, always within its chapter's country.
+/// Where a project or quick task happens: online, or in person somewhere in its chapter's
+/// country (anywhere in it, a local group's area, or a named town or city).
 enum ProjectReach {
+  /// "Across the country": from before a project said whether it is online or in person, and
+  /// not yet marked as either. Never chosen anew.
   COUNTRY_WIDE
+  /// In person, anywhere in the chapter's country.
+  NATIONWIDE
+  /// In person, in a local group's area (`localGroupId`).
   LOCAL
+  /// In person, in a town or city that has no local group (`city`).
+  CITY
+  /// Online.
   REMOTE
 }
 
@@ -713,10 +722,11 @@ model WorkItem {
   // MAX_TEMPLATE_DRAFTS cap, rather than the general volunteer draft pool.
   templateOriginId  Int?         @map("template_origin_id")
   // PROJECT and QUICK_TASK belong to a chapter (null: the holding pool); a TASK follows its
-  // parent. `localGroupId` is set only when `reach` is LOCAL.
+  // parent. `localGroupId` is set only when `reach` is LOCAL, `city` only when it is CITY.
   nationalChapterId Int?         @map("national_chapter_id")
-  reach             ProjectReach @default(COUNTRY_WIDE)
+  reach             ProjectReach @default(REMOTE)
   localGroupId      Int?         @map("local_group_id")
+  city              String?
   createdAt         DateTime?    @default(now()) @map("created_at")
   updatedAt         DateTime?    @default(now()) @map("updated_at")
 
@@ -1242,6 +1252,9 @@ model Volunteer {
   fastTrackNextAskAt                      Int                      @default(3) @map("fast_track_next_ask_at")
   availabilityHoursPerWeek                Int?                     @map("availability_hours_per_week")
   location                                String?
+  /// Shows them online projects only, in project lists and Home's suggestions, until they ask
+  /// to see everything.
+  onlineOnly                              Boolean                  @default(false) @map("online_only")
   otherSkills                             String?                  @map("other_skills")
   consentMakeProfileVisibleInDirectory    Boolean?                 @default(false) @map("consent_make_profile_visible_in_directory")
   consentContactableByProjectOwners       Boolean?                 @default(false) @map("consent_contactable_by_project_owners")

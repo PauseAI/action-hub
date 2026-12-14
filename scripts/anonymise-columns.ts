@@ -155,6 +155,8 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     urgency: 'keep',
     estimated_duration: 'keep',
     collaboration_link: 'keep',
+    // Where an in-person project meets: a town, like a local group's name.
+    city: 'keep',
     outcome: 'keep',
     outcome_notes: 'redact',
   },

@@ -47,11 +47,19 @@ const PROJECT_TYPES = [
   { value: 'one_off', label: 'One-off task - Single deliverable, minimal coordination' },
 ]
 
-type Reach = 'COUNTRY_WIDE' | 'LOCAL' | 'REMOTE'
-const REACH_OPTIONS: { value: Reach; label: string }[] = [
-  { value: 'COUNTRY_WIDE', label: 'Across the country' },
+// COUNTRY_WIDE is an older project's "Across the country", which says neither; never chosen.
+type Reach = 'COUNTRY_WIDE' | 'NATIONWIDE' | 'LOCAL' | 'CITY' | 'REMOTE'
+type InPerson = Exclude<Reach, 'REMOTE' | 'COUNTRY_WIDE'>
+const mode = (reach: Reach) =>
+  reach === 'REMOTE' ? 'online' : reach === 'COUNTRY_WIDE' ? '' : 'in_person'
+const MODE_OPTIONS = [
+  { value: 'online', label: 'Online' },
+  { value: 'in_person', label: 'In person' },
+]
+const IN_PERSON_OPTIONS: { value: InPerson; label: string }[] = [
+  { value: 'NATIONWIDE', label: 'Anywhere in the country' },
   { value: 'LOCAL', label: 'In a local group' },
-  { value: 'REMOTE', label: 'Remote' },
+  { value: 'CITY', label: 'In a town or city' },
 ]
 const POOL = 'pool'
 
@@ -118,8 +126,11 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   const [hoursPerWeek, setHoursPerWeek] = useState('')
   const [totalHours, setTotalHours] = useState('')
   const [urgency, setUrgency] = useState('medium')
-  const [reach, setReach] = useState<Reach>('COUNTRY_WIDE')
+  const [reach, setReach] = useState<Reach>('REMOTE')
   const [localGroupId, setLocalGroupId] = useState('')
+  const [city, setCity] = useState('')
+  // The town last saved, to put back when the field is emptied: a town is required.
+  const savedCity = useRef('')
   // A global admin's choice of chapter; everyone else's projects are in their own.
   const [chapterValue, setChapterValue] = useState('')
   const [teamId, setTeamId] = useState('')
@@ -253,6 +264,8 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     setUrgency(data.urgency ?? 'medium')
     setReach(data.reach)
     setLocalGroupId(data.localGroupId ? String(data.localGroupId) : '')
+    setCity(data.city ?? '')
+    savedCity.current = data.city ?? ''
     setChapterValue(data.nationalChapterId === null ? POOL : String(data.nationalChapterId))
     setTeamId(data.teamId ? String(data.teamId) : '')
     setDuration(data.estimatedDuration ?? '')
@@ -393,15 +406,17 @@ export default function ProjectEditor(props: ProjectEditorProps) {
 
   function buildCreatePayload(): CreateProjectInput {
     const local = reach === 'LOCAL' && localGroupId !== ''
+    const inCity = reach === 'CITY' && city.trim() !== ''
     return {
       title: title.trim() || 'Untitled draft',
       description: description.trim(),
       projectType: projectType || null,
       timeCommitmentHoursPerWeek: hoursPerWeek ? Number(hoursPerWeek) : null,
       urgency,
-      // A local project is only one once it has its group.
-      reach: local || reach !== 'LOCAL' ? reach : 'COUNTRY_WIDE',
+      // An in-person project in a group or town is only one once it names the place.
+      reach: local || inCity || (reach !== 'LOCAL' && reach !== 'CITY') ? reach : 'NATIONWIDE',
       localGroupId: local ? Number(localGroupId) : null,
+      city: inCity ? city.trim() : null,
       ...(isGlobal && chapterValue !== ''
         ? { chapterId: chapterValue === POOL ? null : Number(chapterValue) }
         : {}),
@@ -836,7 +851,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
               onChange={(v) => {
                 setChapterValue(v)
                 setLocalGroupId('')
-                if (reach === 'LOCAL') setReach('COUNTRY_WIDE')
+                setCity('')
+                savedCity.current = ''
+                if (reach === 'LOCAL' || reach === 'CITY') setReach('NATIONWIDE')
                 commitField({ chapterId: v === POOL ? null : Number(v) })
               }}
               searchable
@@ -851,16 +868,69 @@ export default function ProjectEditor(props: ProjectEditorProps) {
           <FilterDropdown
             id="reach"
             label="Where"
-            ariaLabel="Select where the project happens"
-            value={reach}
-            options={REACH_OPTIONS.filter((o) => o.value !== 'LOCAL' || chapterGroups.length > 0)}
+            ariaLabel="Select whether the project happens online or in person"
+            value={mode(reach)}
+            placeholderLabel="Online or in person?"
+            options={MODE_OPTIONS}
             onChange={(v) => {
-              setReach(v)
-              // A local project is saved once its group is picked.
-              if (v !== 'LOCAL') commitField({ reach: v, localGroupId: null })
+              if (v === mode(reach)) return
+              const next = v === 'online' ? 'REMOTE' : 'NATIONWIDE'
+              setReach(next)
+              commitField({ reach: next, localGroupId: null, city: null })
             }}
           />
+          {reach === 'COUNTRY_WIDE' && (
+            <P role="status" className="text-sm text-warning-text mt-1">
+              This project says &ldquo;across the country&rdquo;, which doesn&apos;t say whether it
+              happens online or in person. Choose one.
+            </P>
+          )}
         </div>
+
+        {mode(reach) === 'in_person' && (
+          <div className="mb-5">
+            <FilterDropdown
+              id="in-person-place"
+              label="Where in person"
+              ariaLabel="Select where in person"
+              value={reach}
+              options={IN_PERSON_OPTIONS.filter(
+                (o) => o.value !== 'LOCAL' || chapterGroups.length > 0,
+              )}
+              onChange={(v) => {
+                setReach(v)
+                // A project in a group or town is saved once it names the place.
+                if (v === 'NATIONWIDE') {
+                  commitField({ reach: v, localGroupId: null, city: null })
+                } else if (v === 'CITY' && city.trim() !== '') {
+                  savedCity.current = city.trim()
+                  commitField({ reach: v, city: city.trim(), localGroupId: null })
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {reach === 'CITY' && (
+          <div className="mb-5">
+            <FormLabel htmlFor="project-city">Town or city</FormLabel>
+            <Input
+              id="project-city"
+              value={city}
+              maxLength={100}
+              onChange={(e) => setCity(e.target.value)}
+              onBlur={() => {
+                const next = city.trim()
+                if (next === '') setCity(savedCity.current)
+                if (next === '' || (projectData?.reach === 'CITY' && next === savedCity.current))
+                  return
+                savedCity.current = next
+                commitField({ reach: 'CITY', city: next, localGroupId: null })
+              }}
+              disabled={!canEdit}
+            />
+          </div>
+        )}
 
         {reach === 'LOCAL' && (
           <div className="mb-5">
@@ -873,7 +943,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
               options={chapterGroups.map((g) => ({ value: String(g.id), label: g.name }))}
               onChange={(v) => {
                 setLocalGroupId(v)
-                commitField({ reach: 'LOCAL', localGroupId: Number(v) })
+                commitField({ reach: 'LOCAL', localGroupId: Number(v), city: null })
               }}
               searchable
             />
