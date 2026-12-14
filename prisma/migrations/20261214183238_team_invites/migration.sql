@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "TeamInviteStatus" AS ENUM ('pending', 'accepted', 'withdrawn');
+CREATE TYPE "TeamInviteStatus" AS ENUM ('pending', 'accepted', 'declined', 'withdrawn');
 
 -- AlterTable
 ALTER TABLE "volunteers" ADD COLUMN     "approved_via_invite_id" INTEGER;
@@ -15,6 +15,7 @@ CREATE TABLE "team_invites" (
     "accepted_by_id" INTEGER,
     "accepted_at" TIMESTAMP(3),
     "expires_at" TIMESTAMP(3) NOT NULL,
+    "emailed_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "team_invites_pkey" PRIMARY KEY ("id")

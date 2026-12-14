@@ -99,7 +99,7 @@ const TYPES: Record<string, TypeInfo> = {
   new_interest: { label: 'Someone offers to help on a project you run', default: 'email' },
   team_join_request: { label: 'Someone asks to join a team you run', default: 'email' },
   team_invite_accepted: { label: 'Someone you invited joins your team', default: 'in_app' },
-  team_invite_added: { label: "You're added to a team you were invited to", default: 'email' },
+  team_invite: { label: "You're invited to join a team", default: 'email' },
   team_invites_sent: {
     label: "A team's leader or deputy invites people by email",
     default: 'in_app',

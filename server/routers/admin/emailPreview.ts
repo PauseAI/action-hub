@@ -21,7 +21,6 @@ import {
   buildTeamInviteHtml,
   teamInviteSubject,
   teamSignupUrl,
-  confirmEmailUrl,
   chapterMemberInviteSubject,
   chapterSignupUrl,
   chapterInviteSubject,
@@ -198,7 +197,7 @@ const EMAIL_PREVIEW_REGISTRY: Record<string, { subject: string; build: () => Pro
         'Press release for the summit',
       ),
   },
-  'team-invite-confirm': {
+  'team-invite-existing-account': {
     subject: teamInviteSubject('Jamie Smith', 'Comms team'),
     build: () =>
       buildTeamInviteHtml(
@@ -206,7 +205,7 @@ const EMAIL_PREVIEW_REGISTRY: Record<string, { subject: string; build: () => Pro
         'Jamie Smith',
         'Comms team',
         null,
-        confirmEmailUrl('sample-token'),
+        true,
       ),
   },
   'project-notification': {

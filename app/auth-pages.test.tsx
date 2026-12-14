@@ -186,11 +186,10 @@ describe('verify email', () => {
     const inviter = await createVolunteer()
     const team = await createTeam({ name: 'Invited Team' })
     const project = await createProject({ teamId: team.id, status: 'in_progress' })
-    const me = await createVolunteer({
-      email: 'invitee@example.org',
-      emailConfirmed: false,
-      approvalStatus: 'pending',
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: inviter.id, role: 'leader' },
     })
+    // Invited first, then signed up.
     await prisma.teamInvite.create({
       data: {
         teamId: team.id,
@@ -198,7 +197,13 @@ describe('verify email', () => {
         email: 'invitee@example.org',
         invitedById: inviter.id,
         expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(Date.now() - 1000),
       },
+    })
+    const me = await createVolunteer({
+      email: 'invitee@example.org',
+      emailConfirmed: false,
+      approvalStatus: 'pending',
     })
     await prisma.emailVerificationToken.create({
       data: {
@@ -218,15 +223,19 @@ describe('verify email', () => {
   it('sends someone a team invite let in to the team, when it named no project', async () => {
     const inviter = await createVolunteer()
     const team = await createTeam()
-    const me = await createVolunteer({ email: 'teamonly@example.org', emailConfirmed: false })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: inviter.id, role: 'leader' },
+    })
     await prisma.teamInvite.create({
       data: {
         teamId: team.id,
         email: 'teamonly@example.org',
         invitedById: inviter.id,
         expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(Date.now() - 1000),
       },
     })
+    const me = await createVolunteer({ email: 'teamonly@example.org', emailConfirmed: false })
     await prisma.emailVerificationToken.create({
       data: { volunteerId: me.id, token: 'verify-team', expiresAt: new Date(Date.now() + 60_000) },
     })

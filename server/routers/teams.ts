@@ -12,13 +12,21 @@ import {
   type TeamRole,
 } from '@/lib/team-access'
 import { removeTeamMember, setTeamDeputy } from '@/lib/team-roles'
-import { invitableProject, inviteToTeam, parseInviteEmails } from '@/lib/team-invites'
+import {
+  acceptTeamInvite,
+  declineTeamInvite,
+  invitableProject,
+  inviteFor,
+  inviteToTeam,
+  parseInviteEmails,
+  withdrawInvitesBy,
+} from '@/lib/team-invites'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { TEAM_INVITE_MAX } from '@/lib/team-access'
 import { clearNotifications, notifyUser } from '@/lib/notify'
 import { html } from '@/lib/email'
 import { TeamBodySchema } from '@/lib/schemas'
-import { authedProcedure, approvedProcedure } from '../procedures'
+import { authedProcedure, approvedProcedure, confirmedProcedure } from '../procedures'
 import { contactRelations, type ContactRelations } from '@/lib/contact'
 import { ADVERTISABLE_STATUSES } from '@/lib/project-status'
 import {
@@ -125,21 +133,37 @@ async function assertCanManageTeam(
   return role
 }
 
-/** A team reaches its chapter's members, and anyone already in it. */
-const visibleTeams = (access: ChapterAccess, viewerId: number): Prisma.TeamWhereInput =>
+/** A team reaches its chapter's members, anyone already in it, and anyone invited to it. */
+const visibleTeams = (
+  access: ChapterAccess,
+  viewer: { id: number; email: string | null; emailConfirmed: boolean | null },
+): Prisma.TeamWhereInput =>
   access.globalAdmin
     ? {}
     : {
         OR: [
           { nationalChapterId: access.chapterId },
-          { members: { some: { volunteerId: viewerId } } },
+          { members: { some: { volunteerId: viewer.id } } },
+          ...(viewer.emailConfirmed && viewer.email
+            ? [
+                {
+                  invites: {
+                    some: {
+                      email: viewer.email.toLowerCase(),
+                      status: TeamInviteStatus.pending,
+                      expiresAt: { gt: new Date() },
+                    },
+                  },
+                },
+              ]
+            : []),
         ],
       }
 
 export const teamsRouter = {
   list: authedProcedure.handler(async ({ context }) => {
     const teams = await prisma.team.findMany({
-      where: visibleTeams(context.access, context.volunteer.id),
+      where: visibleTeams(context.access, context.volunteer),
       orderBy: { name: 'asc' },
       include: {
         members: {
@@ -177,7 +201,7 @@ export const teamsRouter = {
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
       const team = await prisma.team.findFirst({
-        where: { id: input.id, ...visibleTeams(context.access, context.volunteer.id) },
+        where: { id: input.id, ...visibleTeams(context.access, context.volunteer) },
         include: {
           members: {
             include: {
@@ -204,13 +228,22 @@ export const teamsRouter = {
             },
           })
         : null
-      return serializeTeam(
-        team,
-        await contactRelations(context.volunteer, context.access, runnerIds([team])),
-        viewerId,
-        pending?.status ?? null,
-        canAdminChapter(context.access, team.nationalChapterId),
-      )
+      const invite = await inviteFor(context.volunteer, team.id)
+      return {
+        ...serializeTeam(
+          team,
+          await contactRelations(context.volunteer, context.access, runnerIds([team])),
+          viewerId,
+          pending?.status ?? null,
+          canAdminChapter(context.access, team.nationalChapterId),
+        ),
+        // An invite to the viewer's address, for them to accept or decline.
+        viewerInvite: invite && {
+          id: invite.id,
+          invitedBy: invite.invitedBy,
+          project: invite.project,
+        },
+      }
     }),
 
   /** Full team detail for whoever may manage it (canManageTeam). */
@@ -343,8 +376,12 @@ export const teamsRouter = {
   leave: approvedProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
-      await prisma.teamMembership.deleteMany({
-        where: { teamId: input.id, volunteerId: context.volunteer.id },
+      await prisma.$transaction(async (tx) => {
+        await tx.teamMembership.deleteMany({
+          where: { teamId: input.id, volunteerId: context.volunteer.id },
+        })
+        // Leaving, they no longer invite anyone to it.
+        await withdrawInvitesBy(tx, context.volunteer.id, input.id)
       })
       return { message: 'Left team' }
     }),
@@ -562,5 +599,20 @@ export const teamsRouter = {
       })
       if (!count) throw new ORPCError('BAD_REQUEST', { message: 'That invite was already used' })
       return { message: `Invite to ${invite.email} withdrawn` }
+    }),
+
+  /** The signed-in volunteer accepts an invite to their address (lib/team-invites.ts). */
+  acceptInvite: confirmedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const landing = await acceptTeamInvite(context.volunteer, input.id)
+      return { message: "You've joined the team", landing }
+    }),
+
+  declineInvite: authedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      await declineTeamInvite(context.volunteer, input.id)
+      return { message: 'Invite declined' }
     }),
 }

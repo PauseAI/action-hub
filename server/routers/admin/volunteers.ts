@@ -26,6 +26,7 @@ import { notifyUser } from '@/lib/notify'
 import { isSuperAdmin, redactVolunteer, revokeAccess } from '@/lib/auth'
 import { sendSuspensionEmail } from '@/lib/email'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { withdrawInvitesBy } from '@/lib/team-invites'
 
 const MAX_DETAIL_ROWS = 100
 
@@ -594,7 +595,10 @@ export const adminVolunteersRouter = {
               : `${target.name} is not suspended`,
           })
         }
-        if (input.suspended) await revokeAccess(target.id, { db: tx })
+        if (input.suspended) {
+          await revokeAccess(target.id, { db: tx })
+          await withdrawInvitesBy(tx, target.id)
+        }
         await audit(
           tx,
           input.suspended

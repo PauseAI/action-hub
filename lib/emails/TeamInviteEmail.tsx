@@ -6,25 +6,25 @@ import { TEAM_INVITE_DAYS } from '../team-access'
 
 export type TeamInviteEmailProps = {
   signupUrl: string
-  /** Set for an address whose account is not yet confirmed: the link to confirm it. */
-  confirmUrl?: string | null
+  /** Set for an address that already has an account: where to sign in. */
+  loginUrl?: string | null
   invitedBy: string
   teamName: string
   projectTitle: string | null
   appUrl: string
 }
 
-/** A team's leader or deputy invites someone to sign up, or confirm their account, and join. */
+/** A team's leader or deputy invites someone to sign up, or sign in, and join the team. */
 export function TeamInviteEmail({
   signupUrl,
-  confirmUrl = null,
+  loginUrl = null,
   invitedBy,
   teamName,
   projectTitle,
   appUrl,
 }: TeamInviteEmailProps) {
-  const action = confirmUrl
-    ? { label: 'Confirm your address', url: confirmUrl }
+  const action = loginUrl
+    ? { label: 'Sign in', url: loginUrl }
     : { label: 'Sign up', url: signupUrl }
   return (
     <EmailLayout>
@@ -45,10 +45,11 @@ export function TeamInviteEmail({
         <EmailButton href={action.url}>{action.label}</EmailButton>
       </Section>
       <Text>
-        {confirmUrl ? (
+        {loginUrl ? (
           <>
-            This address already has an account that has not been confirmed. Confirm it with the
-            button above, within a day, and you&apos;ll be in the team straight away.
+            This address already has an Action Hub account. Sign in with it (reset your password if
+            you need to), confirm the address if asked, and accept the invite on the team&apos;s
+            page.
           </>
         ) : (
           <>

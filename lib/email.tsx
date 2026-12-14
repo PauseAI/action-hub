@@ -510,12 +510,12 @@ export function buildTeamInviteHtml(
   invitedBy: string,
   teamName: string,
   projectTitle: string | null,
-  confirmUrl: string | null = null,
+  hasAccount = false,
 ): Promise<string> {
   return render(
     <TeamInviteEmail
       signupUrl={signupUrl}
-      confirmUrl={confirmUrl}
+      loginUrl={hasAccount ? `${env.APP_URL}/login` : null}
       invitedBy={invitedBy}
       teamName={teamName}
       projectTitle={projectTitle}
@@ -529,19 +529,19 @@ export async function sendTeamInviteEmail({
   invitedBy,
   teamName,
   projectTitle,
-  confirmUrl,
+  hasAccount,
 }: {
   to: string
   invitedBy: string
   teamName: string
   projectTitle: string | null
-  /** For an address with an account still unconfirmed: its link to confirm, not to sign up. */
-  confirmUrl: string | null
+  /** The address already has an account: they sign in and accept, rather than sign up. */
+  hasAccount: boolean
 }): Promise<boolean> {
   return sendEmail(
     to,
     teamInviteSubject(invitedBy, teamName),
-    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle, confirmUrl),
+    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle, hasAccount),
   )
 }
 

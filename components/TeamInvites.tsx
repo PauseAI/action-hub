@@ -60,9 +60,9 @@ export default function TeamInvites({
     <section aria-labelledby="team-invites" className={`${SECTION_CARD} mb-4`}>
       <H2 id="team-invites">Invite by email</H2>
       <P className="text-text-light text-sm">
-        Paste up to {TEAM_INVITE_MAX} addresses. Anyone already on Action Hub joins at once; anyone
-        new gets an email to sign up, and joins as soon as they confirm their address, with no wait
-        for approval. Invites last {TEAM_INVITE_DAYS} days.
+        Paste up to {TEAM_INVITE_MAX} addresses. Someone new gets an email to sign up, and joins as
+        soon as they confirm their address, with no wait for approval. Anyone already on Action Hub
+        is asked to join, and joins when they accept. Invites last {TEAM_INVITE_DAYS} days.
       </P>
       <form
         onSubmit={(e) => {

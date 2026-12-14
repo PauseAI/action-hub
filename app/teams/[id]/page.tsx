@@ -8,6 +8,7 @@ import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 import { orpc } from '@/lib/orpc'
+import { useRouter } from 'next/navigation'
 import { useToast } from '@/lib/toast'
 import { teamApplicationSentMessage } from '@/lib/action-messages'
 import { useCooldown } from '@/lib/hooks/useCooldown'
@@ -23,6 +24,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   const { user, loading } = useRequireAuth()
   const showToast = useToast()
   const queryClient = useQueryClient()
+  const router = useRouter()
 
   const { data: team, isLoading } = useQuery({
     ...orpc.teams.getById.queryOptions({ input: { id: teamId } }),
@@ -61,6 +63,27 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
     },
   })
 
+  const inviteFailed = (err: unknown) =>
+    showToast(err instanceof Error ? err.message : 'Failed to answer the invite', 'error')
+  const acceptInvite = useMutation({
+    ...orpc.teams.acceptInvite.mutationOptions(),
+    onSuccess: async (r) => {
+      showToast(r.message, 'success')
+      await invalidate()
+      router.push(r.landing)
+    },
+    onError: inviteFailed,
+  })
+  const declineInvite = useMutation({
+    ...orpc.teams.declineInvite.mutationOptions(),
+    onSuccess: async (r) => {
+      showToast(r.message, 'success')
+      await invalidate()
+    },
+    onError: inviteFailed,
+  })
+  const answering = acceptInvite.isPending || declineInvite.isPending
+
   if (loading || !user) return null
 
   if (isLoading) {
@@ -81,6 +104,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   }
 
   const isMember = team.viewerRole !== null
+  const invite = team.viewerInvite
   const leader = team.runners.find((r) => r.role === 'leader')
 
   return (
@@ -128,6 +152,36 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
           </Button>
         )}
       </div>
+
+      {invite && (
+        <section
+          aria-label="Your invite"
+          className="bg-surface rounded-xl shadow px-5 py-4 mb-4 flex items-center justify-between gap-3 flex-wrap"
+        >
+          <P className="m-0">
+            <PersonName id={invite.invitedBy.id} name={invite.invitedBy.name} /> invited you to join
+            this team
+            {invite.project ? ` and work on ${invite.project.title}` : ''}.
+          </P>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={answering}
+              onClick={() => acceptInvite.mutate({ id: invite.id })}
+            >
+              Join team
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={answering}
+              onClick={() => declineInvite.mutate({ id: invite.id })}
+            >
+              Decline
+            </Button>
+          </div>
+        </section>
+      )}
 
       {team.description && <P className="text-text-light mb-4">{team.description}</P>}
 

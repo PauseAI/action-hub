@@ -52,6 +52,7 @@ import {
   WorkItemType,
 } from '@/generated/prisma/enums'
 import { audit } from '@/lib/chapter-roles'
+import { withdrawInvitesBy } from '@/lib/team-invites'
 
 // Google sign-in is stubbed when asked, or when no client id is set outside production.
 const stubGoogle = () => env.STUB_GOOGLE || (!env.GOOGLE_CLIENT_ID && env.NODE_ENV !== 'production')
@@ -786,6 +787,7 @@ export const authRouter = {
       })
       await sendAccountDeletionNotifications(context.volunteer.id, context.volunteer.name)
       await revokeAccess(context.volunteer.id)
+      await withdrawInvitesBy(prisma, context.volunteer.id)
       // Only an address they proved is theirs: anyone can sign up with someone else's.
       if (context.volunteer.email && context.volunteer.emailConfirmed) {
         await liftSuppression(context.volunteer.email)

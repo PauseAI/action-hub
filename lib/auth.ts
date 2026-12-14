@@ -6,7 +6,7 @@ import { SUSPENDED_MESSAGE } from './suspension'
 import { acceptChapterInvite } from './chapter-roles'
 import { env } from './env'
 import { ApprovalStatus, InviteStatus } from '@/generated/prisma/enums'
-import { acceptTeamInvites, wouldApproveByInvite } from './team-invites'
+import { acceptTeamInvites, inviteAwaitsAddress } from './team-invites'
 
 // PBKDF2-SHA256 password hashing — matches the Python implementation exactly:
 // salt = secrets.token_bytes(32); key = hashlib.pbkdf2_hmac('sha256', pw, salt, 100000)
@@ -277,9 +277,9 @@ export async function isEntitledToAdmin(volunteer: EmailIdentity): Promise<boole
   return isSuperAdmin(volunteer) || (await findPendingInvite(volunteer)) !== null
 }
 
-/** Whether promoteIfEntitled would grant admin, a chapter role, or approval by a team invite. */
+/** Whether the confirmed address would grant admin or a chapter role, or let a team invite act. */
 export async function isEntitledByAddress(volunteer: PromotionCandidate): Promise<boolean> {
-  return (await isEntitledToAdmin(volunteer)) || (await wouldApproveByInvite(volunteer))
+  return (await isEntitledToAdmin(volunteer)) || (await inviteAwaitsAddress(volunteer))
 }
 
 // Whoever first registered an address need not be the person who later proves it, so
