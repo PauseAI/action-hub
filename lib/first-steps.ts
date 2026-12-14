@@ -33,3 +33,13 @@ export function scopeOf(task: {
 export function canEditFirstSteps(access: ChapterAccess, scope: FirstStepScope): boolean {
   return scope.kind === 'chapter' ? canAdminChapter(access, scope.chapterId) : access.globalAdmin
 }
+
+/** One step on a volunteer's Home card, drawn by components/FirstSteps.tsx. */
+export type HomeFirstStep = {
+  kind: 'link'
+  id: number
+  title: string
+  body: string | null
+  url: string
+  done: boolean
+}

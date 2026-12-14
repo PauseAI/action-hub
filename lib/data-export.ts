@@ -52,6 +52,7 @@ export const EXPORTED_LINKS: readonly string[] = [
   'BugReportComment.author',
   'Call.sender',
   'CallDismissal.volunteer',
+  'FirstStepSettled.volunteer',
   'CallResponse.volunteer',
   'ChapterAuditEvent.targetVolunteer',
   'ChapterDeputy.volunteer',

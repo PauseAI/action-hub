@@ -274,6 +274,14 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     const call = await prisma.call.create({ data: { senderId: other.id, title: 't', body: 'b' } })
     return prisma.callDismissal.create({ data: { callId: call.id, volunteerId: who.id } })
   },
+  'FirstStepSettled.volunteer': async (who) => {
+    const step = await prisma.firstStep.create({
+      data: { title: 't', url: 'https://example.org', position: 0 },
+    })
+    return prisma.firstStepSettled.create({
+      data: { firstStepId: step.id, volunteerId: who.id, outcome: 'DONE' },
+    })
+  },
   'CallResponse.volunteer': async (who, other) => {
     const call = await prisma.call.create({ data: { senderId: other.id, title: 't', body: 'b' } })
     return prisma.callResponse.create({
