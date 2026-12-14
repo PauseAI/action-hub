@@ -24,6 +24,7 @@ import { bugReportCommentsRouter } from './routers/bugReportComments'
 import { myRouter } from './routers/my'
 import { accountMergesRouter } from './routers/accountMerges'
 import { requiredActionsRouter } from './routers/requiredActions'
+import { firstStepsRouter } from './routers/firstSteps'
 import { privacyRouter } from './routers/privacy'
 import { profilePicturesRouter } from './routers/profilePictures'
 import { contactRouter } from './routers/contact'
@@ -85,6 +86,7 @@ export const appRouter = {
   workItemComments: workItemCommentsRouter,
   my: myRouter,
   requiredActions: requiredActionsRouter,
+  firstSteps: firstStepsRouter,
   accountMerges: accountMergesRouter,
   privacy: privacyRouter,
   profilePictures: profilePicturesRouter,

@@ -1,13 +1,23 @@
-import { test, expect, getAlert, createApprovedVolunteer, signedInPage } from '../fixtures'
+import {
+  test,
+  expect,
+  getAlert,
+  createApprovedVolunteer,
+  readAdminToken,
+  signedInPage,
+} from '../fixtures'
 import { ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 import { fake } from '../fake'
+import { createApiClient } from '../client'
+import { homeHeading } from '../actions/dashboard'
 import type { Page } from '@playwright/test'
 
-// Portugal's chapter and Iceland's first steps are this spec's alone. Tasks for everyone
-// would reach every volunteer in the worker, so none are made here.
+// Portugal's and Finland's chapters and Iceland's first steps are this spec's alone. Steps for
+// everyone would reach every volunteer in the worker, so none are made here.
 const CHAPTER_COUNTRY = 'Portugal'
 const COUNTRY = 'Iceland'
+const HOME_COUNTRY = 'Finland'
 
 async function addTask(page: Page, title: string, url: string) {
   await page.getByText('Add a first step').click()
@@ -56,6 +66,46 @@ test.describe('First steps', () => {
       await expect(leadPage.getByRole('heading', { name: 'First steps' })).toHaveCount(0)
     } finally {
       await leadPage.context().close()
+    }
+  })
+
+  test("A volunteer ticks off and dismisses their chapter's first steps on Home, and the card goes", async ({
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const chapterId = await ensureChapter(baseUrl, HOME_COUNTRY)
+    const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const scope = { kind: 'chapter', chapterId } as const
+    const [meet, write] = [`Meet ${fake.projectTitle()}`, `Write ${fake.projectTitle()}`]
+    for (const title of [meet, write]) {
+      const res = await admin.admin.firstSteps.create({
+        body: { scope, title, body: '', url: 'https://example.org/finland' },
+      })
+      expect(res.status).toBe(200)
+    }
+    const vol = await createApprovedVolunteer(baseUrl, { country: HOME_COUNTRY })
+    const page = await signedInPage(browser, vol.token)
+    try {
+      await page.goto(`${baseUrl}/dashboard`)
+      const card = page.getByRole('region', { name: 'First steps' })
+      await expect(card).toBeVisible({ timeout: 10_000 })
+      await expect(card.getByRole('link', { name: meet })).toHaveAttribute(
+        'href',
+        'https://example.org/finland',
+      )
+      await snap(page, 'first steps on Home')
+      await card.getByRole('button', { name: `Mark done: ${meet}` }).click()
+      await expect(card.getByRole('button', { name: `Mark done: ${meet}` })).toHaveCount(0)
+      await card.getByRole('button', { name: `Dismiss: ${write}` }).click()
+      await expect(card).toHaveCount(0)
+      await page.reload()
+      await expect(homeHeading(page)).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(card).toHaveCount(0)
+    } finally {
+      await page.context().close()
     }
   })
 })

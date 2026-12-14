@@ -577,6 +577,57 @@ describe('home', () => {
   })
 })
 
+describe('first steps on the home page', () => {
+  it('shows the steps for someone, ticks one off, dismisses another, then goes', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    for (const [position, title] of ['Meet us', 'Write a letter'].entries()) {
+      await prisma.firstStep.create({
+        data: {
+          title,
+          body: position === 0 ? 'Every month' : null,
+          url: `https://example.org/${position}`,
+          position,
+          nationalChapterId: chapter.id,
+        },
+      })
+    }
+    await renderApp(<HomePage />, { as: me, url: '/dashboard' })
+    const card = await screen.findByRole('region', { name: 'First steps' })
+    expect(within(card).getByRole('link', { name: 'Meet us' })).toHaveAttribute(
+      'href',
+      'https://example.org/0',
+    )
+    expect(within(card).getByText('Every month')).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark done: Meet us' }))
+    await within(card).findByText('(done)', { exact: false })
+    expect(within(card).queryByRole('button', { name: 'Mark done: Meet us' })).toBeNull()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss: Write a letter' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull())
+  })
+
+  it('says so when a step was taken away meanwhile', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const gone = await prisma.firstStep.create({
+      data: {
+        title: 'Soon gone',
+        url: 'https://example.org/x',
+        position: 0,
+        nationalChapterId: chapter.id,
+      },
+    })
+    await renderApp(<HomePage />, { as: me, url: '/dashboard' })
+    const card = await screen.findByRole('region', { name: 'First steps' })
+    await prisma.firstStep.delete({ where: { id: gone.id } })
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark done: Soon gone' }))
+    expect(await screen.findByText('That step is no longer on your list')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull())
+  })
+})
+
 describe('calls for volunteers on the home page', () => {
   /** An open call from a fresh coordinator, addressed to everyone. */
   async function postCall(title: string, skillIds: number[] = []) {

@@ -11,6 +11,7 @@ import { orpc } from '@/lib/orpc'
 import Button from '@/components/Button'
 import Count from '@/components/Count'
 import DashboardCalls from '@/components/DashboardCalls'
+import FirstSteps from '@/components/FirstSteps'
 import { DueChip, ProjectStatusBadge, WorkStatusBadge } from '@/components/StatusBadges'
 import { handedIn } from '@/lib/overdue'
 import WorkRow, { PersonAvatar, STRETCHED_LINK } from '@/components/WorkRow'
@@ -463,6 +464,8 @@ export default function HomePage() {
         {data.gettingStarted && (
           <GettingStarted steps={data.gettingStarted} email={user.email ?? null} />
         )}
+
+        <FirstSteps />
 
         {data.waiting && (
           <ApplicantWelcome

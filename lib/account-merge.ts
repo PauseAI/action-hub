@@ -45,6 +45,7 @@ export const MERGE_REFERENCES = {
   'bug_reports.reporter_id': 'move',
   'bug_reports.resolved_by_id': 'move',
   'call_dismissals.volunteer_id': 'move',
+  'first_steps_settled.volunteer_id': 'move',
   'onboarding_calls.host_id': 'move',
   'onboarding_members.volunteer_id': 'refuse',
   'call_responses.volunteer_id': 'move',
