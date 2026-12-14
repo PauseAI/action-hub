@@ -17,6 +17,7 @@ import {
   createSkill,
   createLocalGroup,
   chapterFor,
+  createTeam,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import { clientAs } from '@/test/rpc'
@@ -128,6 +129,26 @@ describe('volunteer directory', () => {
     const me = await createMember(await chapterFor('UK'))
     await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${elsewhere.id}` })
     expect(await screen.findByText("That local group can't be shown.")).toBeInTheDocument()
+  })
+
+  it('tells a global admin who came in by a team invite', async () => {
+    const inviter = await createVolunteer({ name: 'Ivy Inviter' })
+    const team = await createTeam({ name: 'Welcome Team' })
+    const invite = await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'came-in@example.org',
+        invitedById: inviter.id,
+        status: 'accepted',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await createVolunteer({ name: 'Invitee Person', approvedViaInviteId: invite.id })
+    await renderApp(<VolunteersPage />, { as: await createAdmin(), url: '/volunteers?q=Invitee' })
+    const card = (await screen.findByRole('link', { name: 'Invitee Person' })).closest(
+      '.card',
+    ) as HTMLElement
+    expect(within(card).getByText('Invited by Ivy Inviter (Welcome Team)')).toBeInTheDocument()
   })
 
   it('keeps a duplicate account listed, marked for a global admin', async () => {

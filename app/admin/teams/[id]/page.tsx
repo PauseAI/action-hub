@@ -20,6 +20,7 @@ import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
 import PersonName from '@/components/PersonName'
+import TeamInvites from '@/components/TeamInvites'
 import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 interface TeamMember {
@@ -344,6 +345,8 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
           </div>
         </div>
       )}
+
+      <TeamInvites teamId={team.id} projects={team.projects} />
 
       <div className={`${SECTION_CARD} mb-4`}>
         <H2>Members</H2>

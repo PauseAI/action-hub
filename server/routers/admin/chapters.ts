@@ -24,6 +24,7 @@ import {
 } from '@/generated/prisma/enums'
 import { APPLICATION_STEPS } from './applications'
 import { adminProcedure, staffProcedure } from '../../procedures'
+import { approvedViaInviteSelect } from '@/lib/team-invites'
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -170,6 +171,7 @@ export const adminChaptersRouter = {
         approvalStatus: true,
         suspendedAt: true,
         duplicateOf: { select: { id: true, name: true } },
+        approvedViaInvite: approvedViaInviteSelect,
       },
       orderBy: { name: 'asc' },
     })

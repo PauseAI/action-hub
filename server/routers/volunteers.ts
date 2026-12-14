@@ -24,6 +24,7 @@ import { isActiveRecently } from '@/lib/activity'
 import { askingChapter, decidingChapter } from '@/lib/chapter-transfers'
 import { NOT_NOW_MESSAGE, dismissFastTrack, setFastTrack } from '@/lib/fast-track'
 import { approvedProcedure, authedProcedure } from '../procedures'
+import { approvedViaInviteSelect } from '@/lib/team-invites'
 import {
   ApprovalStatus,
   ChapterTransferKind,
@@ -327,6 +328,8 @@ export const volunteersRouter = {
             otherSkills: true,
             group: { select: { name: true } },
             duplicateOf: { select: { id: true, name: true } },
+            nationalChapterId: true,
+            approvedViaInvite: approvedViaInviteSelect,
             createdAt: true,
             lastActiveAt: true,
             consentMakeProfileVisibleInDirectory: true,
@@ -358,6 +361,10 @@ export const volunteersRouter = {
           activeRecently: isActiveRecently(v.lastActiveAt),
           name: v.name,
           ...(globalAdmin ? { email: v.email, duplicateOf: v.duplicateOf } : {}),
+          // How they came in, for whoever reviews their chapter's people.
+          approvedViaInvite: canAdminChapter(context.access, v.nationalChapterId)
+            ? v.approvedViaInvite
+            : null,
           bio: v.bio,
           availabilityHoursPerWeek: v.availabilityHoursPerWeek,
           location: v.location,

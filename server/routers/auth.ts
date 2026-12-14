@@ -16,7 +16,7 @@ import {
   revokeAccess,
   hashToken,
   promoteIfEntitled,
-  isEntitledToAdmin,
+  isEntitledByAddress,
   revokeCredentials,
   redactVolunteer,
   hashEmail,
@@ -52,6 +52,7 @@ import {
   WorkItemType,
 } from '@/generated/prisma/enums'
 import { audit } from '@/lib/chapter-roles'
+import { withdrawInvitesBy } from '@/lib/team-invites'
 
 // Google sign-in is stubbed when asked, or when no client id is set outside production.
 const stubGoogle = () => env.STUB_GOOGLE || (!env.GOOGLE_CLIENT_ID && env.NODE_ENV !== 'production')
@@ -249,7 +250,7 @@ export const authRouter = {
       // Refused before anything about the account changes.
       if (volunteer.suspendedAt) throw new ORPCError('FORBIDDEN', { message: SUSPENDED_MESSAGE })
 
-      const wasPromoted = await promoteIfEntitled(volunteer)
+      const { admin: wasPromoted } = await promoteIfEntitled(volunteer)
 
       const token = await createSession(volunteer.id)
 
@@ -678,12 +679,12 @@ export const authRouter = {
           message: 'This confirmation link has already been used',
         })
       // A click made while signed in to the account comes from whoever set it up. Any
-      // other click proves the mailbox only, so it must not hand admin to a password
-      // or session somebody else created.
+      // other click proves the mailbox only, so it must not hand admin, or an approval
+      // from a team invite, to a password or session somebody else created.
       const requiresPasswordReset =
-        context.volunteer?.id !== confirmed.id && (await isEntitledToAdmin(confirmed))
+        context.volunteer?.id !== confirmed.id && (await isEntitledByAddress(confirmed))
       if (requiresPasswordReset) await revokeCredentials(confirmed.id)
-      const wasPromoted = await promoteIfEntitled(confirmed)
+      const { promoted: wasPromoted, landing } = await promoteIfEntitled(confirmed)
 
       if (!volunteer.emailConfirmed && volunteer.email) {
         if (wasPromoted) {
@@ -719,7 +720,7 @@ export const authRouter = {
           )
         }
       }
-      return { success: true, requiresPasswordReset }
+      return { success: true, requiresPasswordReset, ...(landing && { landing }) }
     }),
 
   resendVerification: publicProcedure
@@ -786,6 +787,7 @@ export const authRouter = {
       })
       await sendAccountDeletionNotifications(context.volunteer.id, context.volunteer.name)
       await revokeAccess(context.volunteer.id)
+      await withdrawInvitesBy(prisma, context.volunteer.id)
       // Only an address they proved is theirs: anyone can sign up with someone else's.
       if (context.volunteer.email && context.volunteer.emailConfirmed) {
         await liftSuppression(context.volunteer.email)
@@ -880,7 +882,7 @@ export const authRouter = {
               data: { emailConfirmed: true },
             })
         const token = await createSession(existing.id)
-        const wasPromoted = await promoteIfEntitled(existing)
+        const { promoted: wasPromoted } = await promoteIfEntitled(existing)
         return {
           token,
           wasPromoted,
@@ -985,7 +987,10 @@ export const authRouter = {
         })
       }
 
-      const wasPromoted = await promoteIfEntitled(volunteer).catch(() => false)
+      const wasPromoted = await promoteIfEntitled(volunteer).then(
+        (r) => r.promoted,
+        () => false,
+      )
       const isApproved = wasPromoted
 
       if (isApproved) {

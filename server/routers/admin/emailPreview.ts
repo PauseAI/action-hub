@@ -18,6 +18,9 @@ import {
   buildSuspensionHtml,
   suspensionSubject,
   buildChapterMemberInviteHtml,
+  buildTeamInviteHtml,
+  teamInviteSubject,
+  teamSignupUrl,
   chapterMemberInviteSubject,
   chapterSignupUrl,
   chapterInviteSubject,
@@ -182,6 +185,27 @@ const EMAIL_PREVIEW_REGISTRY: Record<string, { subject: string; build: () => Pro
         chapterSignupUrl('alex@example.com', 'UK'),
         'Jamie Smith',
         'United Kingdom',
+      ),
+  },
+  'team-invite': {
+    subject: teamInviteSubject('Jamie Smith', 'Comms team'),
+    build: () =>
+      buildTeamInviteHtml(
+        teamSignupUrl('alex@example.com'),
+        'Jamie Smith',
+        'Comms team',
+        'Press release for the summit',
+      ),
+  },
+  'team-invite-existing-account': {
+    subject: teamInviteSubject('Jamie Smith', 'Comms team'),
+    build: () =>
+      buildTeamInviteHtml(
+        teamSignupUrl('alex@example.com'),
+        'Jamie Smith',
+        'Comms team',
+        null,
+        true,
       ),
   },
   'project-notification': {

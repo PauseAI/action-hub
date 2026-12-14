@@ -12,6 +12,7 @@ import {
   createChapter,
   createChapterLead,
   createMember,
+  createTeam,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import AdminVolunteerDetailPage from './page'
@@ -235,6 +236,28 @@ describe('duplicate accounts', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Not a duplicate' }))
     await screen.findByText('Kim Old is no longer marked as a duplicate')
     await screen.findByRole('button', { name: 'Mark as duplicate' })
+  })
+
+  it('says which team invite approved someone', async () => {
+    const inviter = await createVolunteer({ name: 'Ivy Inviter' })
+    const team = await createTeam({ name: 'Welcoming Team' })
+    const invite = await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'joined@example.org',
+        invitedById: inviter.id,
+        status: 'accepted',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    const joined = await createVolunteer({ approvedViaInviteId: invite.id })
+    await mount(joined.id, await createAdmin())
+    const line = await screen.findByText(/Approved by an invite from/)
+    expect(line).toHaveTextContent('Approved by an invite from Ivy Inviter to Welcoming Team')
+    expect(within(line).getByRole('link', { name: 'Welcoming Team' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}`,
+    )
   })
 
   it('shows chapter staff what is marked, without the controls', async () => {

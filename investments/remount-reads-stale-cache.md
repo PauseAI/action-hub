@@ -17,3 +17,4 @@ Size: S. Kind: small fix.
 - 2026-11-25: member-history and member-transfers profile tests remounted as another user and read the last user's History and pending move until `queryClient.clear()`
 - 2026-12-14: a settings test remounted as a second volunteer and read the first one's `myApplication`; split into two tests
 - 2026-12-14: team leader/deputy tests remounted as the deputy and saw the leader's `viewerCanAppointDeputies` buttons until `queryClient.clear()`
+- 2026-12-14: team page test remounted as a deputy after an admin and read the admin's `viewerCanAdmin` link until `queryClient.clear()`

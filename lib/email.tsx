@@ -18,6 +18,7 @@ import { StaffMergeConfirmEmail } from './emails/StaffMergeConfirmEmail'
 import { SUPPORT_EMAIL } from './support-email'
 import { SuspensionEmail } from './emails/SuspensionEmail'
 import { ChapterMemberInviteEmail } from './emails/ChapterMemberInviteEmail'
+import { TeamInviteEmail } from './emails/TeamInviteEmail'
 import { ProjectNotificationEmail } from './emails/ProjectNotificationEmail'
 import { AdminAlertEmail } from './emails/AdminAlertEmail'
 import { LocalGroupSuggestionEmail } from './emails/LocalGroupSuggestionEmail'
@@ -89,6 +90,9 @@ export function buildWelcomeAndConfirmHtml(name: string, confirmUrl: string): Pr
   return render(<WelcomeAndConfirmEmail name={name} confirmUrl={confirmUrl} appUrl={env.APP_URL} />)
 }
 
+/** The link that confirms an address with `token` (auth.verifyEmail). */
+export const confirmEmailUrl = (token: string) => `${env.APP_URL}/verify-email?token=${token}`
+
 export async function sendWelcomeAndConfirmEmail({
   to,
   token,
@@ -98,7 +102,7 @@ export async function sendWelcomeAndConfirmEmail({
   token: string
   name: string
 }): Promise<boolean> {
-  const confirmUrl = `${env.APP_URL}/verify-email?token=${token}`
+  const confirmUrl = confirmEmailUrl(token)
   return sendEssentialEmail(
     to,
     'Welcome to Action Hub: please confirm your email',
@@ -491,6 +495,53 @@ export async function sendChapterMemberInviteEmail({
       invitedBy,
       chapter.name,
     ),
+  )
+}
+
+export const teamInviteSubject = (invitedBy: string, teamName: string) =>
+  `${invitedBy} invited you to join ${teamName} on Action Hub`
+
+/** The sign-up page, with the invited address filled in. */
+export const teamSignupUrl = (email: string) =>
+  `${env.APP_URL}/signup?${new URLSearchParams({ email })}`
+
+export function buildTeamInviteHtml(
+  signupUrl: string,
+  invitedBy: string,
+  teamName: string,
+  projectTitle: string | null,
+  hasAccount = false,
+): Promise<string> {
+  return render(
+    <TeamInviteEmail
+      signupUrl={signupUrl}
+      loginUrl={hasAccount ? `${env.APP_URL}/login` : null}
+      invitedBy={invitedBy}
+      teamName={teamName}
+      projectTitle={projectTitle}
+      appUrl={env.APP_URL}
+    />,
+  )
+}
+
+export async function sendTeamInviteEmail({
+  to,
+  invitedBy,
+  teamName,
+  projectTitle,
+  hasAccount,
+}: {
+  to: string
+  invitedBy: string
+  teamName: string
+  projectTitle: string | null
+  /** The address already has an account: they sign in and accept, rather than sign up. */
+  hasAccount: boolean
+}): Promise<boolean> {
+  return sendEmail(
+    to,
+    teamInviteSubject(invitedBy, teamName),
+    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle, hasAccount),
   )
 }
 

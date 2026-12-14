@@ -23,3 +23,4 @@ Size: S. Kind: small fix.
 - 2026-12-06: the onboarding Luma email confirmation migration carried it; migrate ran first, failed, and needed `prisma migrate resolve --rolled-back`
 - 2026-12-14 (x3): all three first-steps migrations carried the `schema_migrations` line, and one also dropped a column the local database had from another branch
 - 2026-12-14: the team deputies enum migration carried the `schema_migrations` line
+- 2026-12-14: the team invites migration carried the `schema_migrations` line

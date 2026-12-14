@@ -18,8 +18,9 @@ import { ApprovalStatus } from '@/generated/prisma/enums'
 import { H1, H2, H3, H4 } from '@/components/Heading'
 import { P } from '@/components/Text'
 import PersonName from '@/components/PersonName'
+import { inviteOriginLabel } from '@/lib/team-access'
 
-type Filter = 'mine' | 'others' | 'approved' | 'needs_info' | 'rejected'
+type Filter = 'mine' | 'others' | 'approved' | 'needs_info' | 'rejected' | 'invited'
 
 const SECTIONS: { key: Filter; label: string; color: string; collapsedByDefault?: boolean }[] = [
   { key: 'mine', label: 'Pending & under review by me', color: 'text-primary' },
@@ -36,6 +37,12 @@ const SECTIONS: { key: Filter; label: string; color: string; collapsedByDefault?
     color: 'text-green-600 dark:text-green-400',
     collapsedByDefault: true,
   },
+  {
+    key: 'invited',
+    label: 'Approved by a team invite',
+    color: 'text-green-600 dark:text-green-400',
+    collapsedByDefault: true,
+  },
 ]
 
 function ApplicationsPageContent() {
@@ -43,7 +50,14 @@ function ApplicationsPageContent() {
   const { user, loading } = useRequireStaff()
   const showToast = useToast()
   const [startingReview, setStartingReview] = useState<number | null>(null)
-  const [approvedOpen, setApprovedOpen] = useState(false)
+  // The collapsible sections the reviewer has opened.
+  const [opened, setOpened] = useState<Set<Filter>>(new Set())
+  const toggle = (key: Filter) =>
+    setOpened((o) => {
+      const next = new Set(o)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
   const [anonymisedOpen, setAnonymisedOpen] = useState(false)
 
   const enabled = !!user
@@ -71,6 +85,10 @@ function ApplicationsPageContent() {
     ...orpc.admin.applications.list.queryOptions({ input: { filter: 'approved', chapter } }),
     enabled,
   })
+  const invited = useQuery({
+    ...orpc.admin.applications.list.queryOptions({ input: { filter: 'invited', chapter } }),
+    enabled,
+  })
   const anonymised = useQuery({
     ...orpc.admin.rejectedApplications.list.queryOptions(),
     // Anonymised rejections belong to no chapter, so they are the global admins'.
@@ -83,6 +101,7 @@ function ApplicationsPageContent() {
     needs_info: needsInfo,
     rejected,
     approved,
+    invited,
   }
 
   const actionMutation = useMutation({
@@ -131,7 +150,7 @@ function ApplicationsPageContent() {
             if (applications.length === 0) return null
 
             const isCollapsible = Boolean(section.collapsedByDefault)
-            const isOpen = !isCollapsible || approvedOpen
+            const isOpen = !isCollapsible || opened.has(section.key)
 
             return (
               <div
@@ -142,15 +161,15 @@ function ApplicationsPageContent() {
                 {isCollapsible ? (
                   <H2
                     className="text-lg mb-3 flex items-center gap-2 cursor-pointer select-none"
-                    onClick={() => setApprovedOpen((o) => !o)}
+                    onClick={() => toggle(section.key)}
                     role="button"
-                    aria-expanded={approvedOpen}
+                    aria-expanded={isOpen}
                     tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && setApprovedOpen((o) => !o)}
+                    onKeyDown={(e) => e.key === 'Enter' && toggle(section.key)}
                   >
                     {section.label}: {applications.length}
                     <svg
-                      className={`text-text-light shrink-0 transition-transform ${approvedOpen ? 'rotate-180' : 'rotate-0'}`}
+                      className={`text-text-light shrink-0 transition-transform ${isOpen ? 'rotate-180' : 'rotate-0'}`}
                       width="32"
                       height="32"
                       viewBox="0 0 24 24"
@@ -170,7 +189,7 @@ function ApplicationsPageContent() {
                 )}
                 {isOpen && (
                   <div
-                    key={String(approvedOpen)}
+                    key={String(isOpen)}
                     className={`flex flex-col gap-4 ${isCollapsible ? 'animate-fade-slide-in' : ''}`}
                   >
                     {applications.map((app) => (
@@ -259,6 +278,7 @@ function ApplicationCard({
   const meta = [
     locationParts.length ? locationParts.join(' · ') : null,
     `Applied ${formatDate(app.createdAt!)}`,
+    inviteOriginLabel(app),
   ].filter(Boolean)
 
   return (

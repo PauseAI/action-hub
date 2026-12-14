@@ -21,6 +21,7 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   account_merge_requests: { token: 'rows-deleted' },
   staff_merge_requests: { kept_token: 'rows-deleted', merged_token: 'rows-deleted' },
   admin_invites: { email: 'custom', invite_token: 'token' },
+  team_invites: { email: 'custom' },
   admin_notes: { content: 'redact', category: 'keep' },
   api_tokens: { name: 'rows-deleted', token_hash: 'rows-deleted' },
   anonymised_emails: { email_hash: 'token' },
