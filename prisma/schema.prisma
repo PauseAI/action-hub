@@ -1278,6 +1278,7 @@ model Volunteer {
   suspensionsMade                         Volunteer[]              @relation("SuspendedBy")
   country                                 String?
   emailDigest                             String?                  @default("none") @map("email_digest") // TODO: enum — none, daily, weekly
+  dismissedProfileSteps                   ProfileStep[]            @default([]) @map("dismissed_profile_steps")
   /// IANA time zone, from their browser or chosen in Settings; null falls back by chapter country.
   timeZone                                String?                  @map("time_zone")
   digestFrequency                         DigestFrequency          @default(daily) @map("digest_frequency")
@@ -1875,6 +1876,13 @@ model FirstStep {
 enum FirstStepOutcome {
   DONE
   DISMISSED
+}
+
+/// A built-in first step about the person's own profile, shown on Home until done or dismissed.
+enum ProfileStep {
+  SKILLS
+  BIO
+  PHOTO
 }
 
 /// A first step someone ticked off or dismissed. Their card goes once every step is one or the other.
