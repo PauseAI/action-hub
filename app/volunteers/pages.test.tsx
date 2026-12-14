@@ -103,6 +103,33 @@ describe('volunteer directory', () => {
     expect(await screen.findByRole('button', { name: 'Local group filter' })).toBeInTheDocument()
   })
 
+  it("lists only a group's members when opened from the nav's local group link", async () => {
+    const uk = await chapterFor('UK')
+    const group = await createLocalGroup({ name: 'Members Only Group', nationalChapterId: uk.id })
+    const me = await createMember(uk, { localGroupId: group.id })
+    await createMember(uk, { name: 'Group Member', localGroupId: group.id })
+    await createMember(uk, { name: 'Only Nearby', location: 'Members Only Group' })
+    await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${group.id}` })
+    expect(await screen.findByText('Members of Members Only Group')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Group Member' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Only Nearby' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+
+    // Picking a group from the filter leaves the members-only view.
+    await userEvent.click(screen.getByRole('button', { name: 'Local group filter' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Members Only Group' }))
+    await screen.findByRole('link', { name: 'Only Nearby' })
+    expect(window.location.search).not.toContain('groupId')
+    expect(screen.queryByText('Members of Members Only Group')).toBeNull()
+  })
+
+  it("says when the group asked for can't be shown", async () => {
+    const elsewhere = await createLocalGroup({ nationalChapterId: (await createChapter()).id })
+    const me = await createMember(await chapterFor('UK'))
+    await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${elsewhere.id}` })
+    expect(await screen.findByText("That local group can't be shown.")).toBeInTheDocument()
+  })
+
   it('keeps a duplicate account listed, marked for a global admin', async () => {
     const kept = await createVolunteer({ name: 'Dupe Kept' })
     await createVolunteer({ name: 'Dupe Old', duplicateOfId: kept.id })
@@ -667,6 +694,9 @@ describe('volunteer profile', () => {
   it('lets a global admin move a member to another chapter or the pool', async () => {
     const from = await createChapter()
     const to = await createChapter()
+    const group = await prisma.localGroup.create({
+      data: { name: 'Riverside', country: to.country, nationalChapterId: to.id },
+    })
     const member = await createMember(from, { name: 'Moving Member' })
     await openProfile(member, await createAdmin())
 
@@ -679,12 +709,20 @@ describe('volunteer profile', () => {
     expect(within(select).queryByRole('option', { name: from.name })).toBeNull()
     await userEvent.selectOptions(select, 'pool')
     expect(dialog).toHaveTextContent('They join the holding pool.')
+    // The pool has no local groups to offer.
+    expect(within(dialog).queryByLabelText('Local group (optional)')).toBeNull()
     await userEvent.selectOptions(select, String(to.id))
     expect(dialog).toHaveTextContent(`They join ${to.name}.`)
+    // A chapter offers its own local groups.
+    const groupSelect = await within(dialog).findByLabelText('Local group (optional)')
+    expect(groupSelect).toHaveValue('')
+    await userEvent.selectOptions(groupSelect, String(group.id))
+    expect(dialog).toHaveTextContent(`They join ${to.name}, in Riverside.`)
     await confirmIn(dialog, 'Move')
     await screen.findByText('Moved')
     expect(await prisma.volunteer.findUnique({ where: { id: member.id } })).toMatchObject({
       nationalChapterId: to.id,
+      localGroupId: group.id,
     })
     // Opened again, it starts from nothing rather than the chapter they are now in.
     await userEvent.click(screen.getByRole('button', { name: 'Move to another chapter' }))

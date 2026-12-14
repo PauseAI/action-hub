@@ -36,8 +36,25 @@ export const DEFAULT_LUMA_DESCRIPTION = [
   "Can't wait to meet you all!",
 ].join('\n\n')
 
+/** The cover of the hand-made welcome events, from Luma's own gallery. */
+export const DEFAULT_LUMA_COVER_URL =
+  'https://images.lumacdn.com/gallery-images/wy/bd0d7227-1c4d-43db-bb68-5506fd0feb58.png'
+/** A small copy of it that the page shows, so the page loads nothing from Luma for it. */
+export const DEFAULT_LUMA_COVER_PREVIEW = '/luma-cover-default.jpg'
+/** The largest cover a lead may upload. */
+export const MAX_COVER_BYTES = 10 * 1024 * 1024
+/** What Luma takes as a cover. */
+export const COVER_TYPES = 'image/jpeg,image/png'
+/** Longest `data:` URL a cover of MAX_COVER_BYTES encodes to, its prefix included. */
+export const MAX_COVER_DATA_URL_LENGTH = Math.ceil(MAX_COVER_BYTES / 3) * 4 + 100
+
+/** The lead and global admins run the team and its calls; everyone else, their own calls. */
 export const canManageTeam = (role: OnboardingRole | null, globalAdmin: boolean) =>
-  globalAdmin || role === 'LEAD' || role === 'DEPUTY'
+  globalAdmin || role === 'LEAD'
+
+/** A people search needs this many characters, so the list can't be walked a letter at a time. */
+export const SEARCH_MIN = 3
+export const SEARCH_MAX = 100
 
 /** "HH:MM", 00:00 to 23:59. */
 export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/

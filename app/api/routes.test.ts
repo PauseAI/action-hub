@@ -4,6 +4,7 @@ import { createVolunteer } from '@/test/factories'
 import { createSession } from '@/lib/auth'
 
 import { cronJobs } from '@/test/fakes/cron-jobs'
+import { DAILY_JOBS_HOUR_UTC } from '@/lib/cron-job-names'
 
 afterEach(() => vi.useRealTimers())
 
@@ -48,8 +49,12 @@ describe('cron routes', () => {
   })
 
   it('daily runs every job due and reports failures inline', async () => {
+    // Tomorrow, so the runs the test above recorded at real time fall on an earlier UTC day.
+    const tomorrow = new Date()
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
+    tomorrow.setUTCHours(DAILY_JOBS_HOUR_UTC, 0, 0, 0)
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-10T09:00:00Z'))
+    vi.setSystemTime(tomorrow)
     const { POST } = await import('./cron/daily/route')
     expect((await POST(cron('daily', 'Bearer nope'))).status).toBe(401)
     const body = await (await POST(cron('daily'))).json()

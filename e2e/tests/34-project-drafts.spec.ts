@@ -124,6 +124,7 @@ test.describe('Volunteer project drafts', () => {
   test('Volunteer edits a task title and details on the draft edit page', async ({
     volunteer,
     baseUrl,
+    snap,
   }) => {
     const projectId = await volunteerSaveProjectDraft(baseUrl, volunteer.page, fake.projectTitle())
     await addTaskFromEditPage(baseUrl, volunteer.page, projectId, 'Original task title')
@@ -136,6 +137,9 @@ test.describe('Volunteer project drafts', () => {
     const taskTitleInput = volunteer.page.locator('input[id^="task-title-"]')
     const taskDescInput = volunteer.page.locator('textarea[id^="task-desc-"]')
 
+    await snap(volunteer.page, 'task as one line')
+    await volunteer.page.getByRole('button', { name: 'Edit Original task title' }).click()
+    await snap(volunteer.page, 'task row open')
     await taskTitleInput.fill('Updated task title')
     await Promise.all([volunteer.page.waitForResponse(isUpdateTaskResponse), taskTitleInput.blur()])
 
@@ -143,6 +147,7 @@ test.describe('Volunteer project drafts', () => {
     await Promise.all([volunteer.page.waitForResponse(isUpdateTaskResponse), taskDescInput.blur()])
 
     await volunteer.page.reload()
+    await volunteer.page.getByRole('button', { name: 'Edit Updated task title' }).click()
     await expect(taskTitleInput).toHaveValue('Updated task title', { timeout: 10_000 })
     await expect(taskDescInput).toHaveValue('Updated task details')
   })
@@ -165,9 +170,9 @@ test.describe('Volunteer project drafts', () => {
     await snap(page, 'proposal with an outline item typed')
     await page.getByRole('button', { name: 'Add to outline' }).click()
     await page.waitForURL(/\/projects\/\d+\/edit/, { timeout: 15_000 })
-    await expect(
-      page.locator('input[id^="task-title-"][value="Flyer the high street"]'),
-    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('button', { name: 'Edit Flyer the high street' })).toBeVisible({
+      timeout: 10_000,
+    })
     await expect(page.locator('#new-task-title')).toHaveValue('')
 
     // A draft has no task list of its own to read this from.

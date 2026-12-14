@@ -7,7 +7,14 @@ export type LumaEventInput = {
   endAt: Date
   descriptionMd: string
   meetingUrl: string | null
+  /** An image on Luma's CDN (LUMA_CDN), as `uploadImage` returns. */
+  coverUrl: string
 }
+
+/** Where Luma serves images from; an event's cover must be there. */
+export const LUMA_CDN = 'https://images.lumacdn.com/'
+
+export type LumaImageType = 'image/jpeg' | 'image/png'
 
 export type LumaEvent = { url: string | null; approvedGuests: number | null }
 
@@ -26,6 +33,8 @@ export abstract class LumaClient {
   /** Shows `email` as a host on the event page, able to manage the event. */
   abstract addHost(id: string, host: { email: string; name: string }): Promise<void>
   abstract removeHost(id: string, email: string): Promise<void>
+  /** Puts an image on Luma's CDN and returns its URL, for an event's cover. */
+  abstract uploadImage(image: Uint8Array<ArrayBuffer>, contentType: LumaImageType): Promise<string>
 }
 
 const BASE_URL = 'https://public-api.luma.com'
@@ -66,6 +75,7 @@ export class HttpLumaClient extends LumaClient {
       end_at: event.endAt.toISOString(),
       timezone: 'Etc/UTC',
       description_md: event.descriptionMd,
+      cover_url: event.coverUrl,
     }
   }
 
@@ -121,6 +131,25 @@ export class HttpLumaClient extends LumaClient {
 
   async removeHost(id: string, email: string): Promise<void> {
     await this.call('POST', '/v1/events/hosts/remove', { event_id: id, email })
+  }
+
+  /** The upload URL is not Luma's API, so it is not sent the key. */
+  async uploadImage(image: Uint8Array<ArrayBuffer>, contentType: LumaImageType): Promise<string> {
+    const { upload_url, file_url } = await this.call<{ upload_url: string; file_url: string }>(
+      'POST',
+      '/v1/images/create-upload-url',
+      { content_type: contentType },
+    )
+    // An event refuses a cover from anywhere else.
+    if (!file_url.startsWith(LUMA_CDN)) throw new Error(`Luma gave an image URL off its CDN`)
+    const response = await this.fetchFn(upload_url, {
+      method: 'PUT',
+      headers: { 'content-type': contentType },
+      body: image,
+      signal: AbortSignal.timeout(60_000),
+    })
+    if (!response.ok) throw new Error(`Luma's image upload answered ${response.status}`)
+    return file_url
   }
 }
 

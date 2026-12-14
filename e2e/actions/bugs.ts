@@ -9,8 +9,20 @@ const SEVERITY_LABELS: Record<string, string> = {
   critical: 'Critical: site is broken',
 }
 
+/** Opens the bug form from the sidebar, or on a phone from More. */
 export async function openBugReportForm(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Report a bug or give feedback' }).click()
+  const more = page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'More' })
+  const report = page
+    .getByRole('complementary')
+    .getByRole('button', { name: 'Report a bug or idea' })
+  await expect(more.or(report)).toBeVisible({ timeout: 10_000 })
+  if (await more.isVisible()) {
+    await more.click()
+    await page
+      .getByRole('dialog', { name: 'More' })
+      .getByRole('button', { name: 'Report a bug or give feedback' })
+      .click()
+  } else await report.click()
   await expect(page.getByRole('dialog', { name: 'Report an issue' })).toBeVisible({
     timeout: 10_000,
   })

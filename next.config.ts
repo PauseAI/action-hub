@@ -15,7 +15,7 @@ const CSP = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${devScript} https://accounts.google.com https://www.googletagmanager.com`,
   "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-  "img-src 'self' data: blob: https://*.googleusercontent.com https://www.googletagmanager.com https://*.google-analytics.com",
+  "img-src 'self' data: blob: https://*.googleusercontent.com https://www.googletagmanager.com https://*.google-analytics.com https://images.lumacdn.com",
   "font-src 'self' data:",
   `connect-src 'self' https://accounts.google.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://www.googletagmanager.com${sentryConnect}`,
   "frame-src 'self' https://accounts.google.com",

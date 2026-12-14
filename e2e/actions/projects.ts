@@ -48,7 +48,7 @@ async function addFirstTask(page: Page, taskTitle: string): Promise<number> {
   await page.locator('#new-task-title').fill(taskTitle)
   await page.getByRole('button', { name: /^Add (task|to outline)$/ }).click()
   await page.waitForURL(/\/projects\/\d+\/edit/, { timeout: 15_000 })
-  await expect(page.locator(`input[id^="task-title-"][value="${taskTitle}"]`)).toBeVisible({
+  await expect(page.getByRole('button', { name: `Edit ${taskTitle}` })).toBeVisible({
     timeout: 10_000,
   })
   return Number(new URL(page.url()).pathname.split('/')[2])
@@ -194,9 +194,8 @@ export async function addTaskFromEditPage(
   // Existing tasks are also labelled like it — target the add-task form's stable id.
   await page.locator('#new-task-title').fill(taskTitle)
   await page.getByRole('button', { name: /^Add (task|to outline)$/ }).click()
-  // Existing tasks render as editable inputs, so the title is a value, not a text node. The
-  // add-task form still holds the title until the create succeeds, so exclude it.
-  await expect(page.locator(`input[id^="task-title-"][value="${taskTitle}"]`)).toBeVisible({
+  // A saved task is a one-line row with an Edit button named after it.
+  await expect(page.getByRole('button', { name: `Edit ${taskTitle}` })).toBeVisible({
     timeout: 10_000,
   })
 }

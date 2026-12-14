@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { createAdmin, createProject, createTask, createVolunteer } from '@/test/factories'
 import { clientAs } from '@/test/rpc'
@@ -331,7 +331,12 @@ describe('task writes record an event', () => {
 })
 
 describe('schedule writes record an event', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('dependencies: add, re-add, a gap set by dragging, and remove', async () => {
+    // The project is unpinned, so Flyers can start no earlier than today: hold today before March.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-02-01T12:00:00Z'))
     const { owner, project } = await setup()
     const venue = await createTask(project.id, {
       title: 'Venue',

@@ -30,6 +30,7 @@ import { contactRouter } from './routers/contact'
 import { adminApplicationsRouter } from './routers/admin/applications'
 import { adminVolunteersRouter } from './routers/admin/volunteers'
 import { adminRequiredActionsRouter } from './routers/admin/requiredActions'
+import { adminUnconfirmedEmailsRouter } from './routers/admin/unconfirmedEmails'
 import { adminNotesRouter } from './routers/admin/notes'
 import { adminProjectsRouter } from './routers/admin/projects'
 import { adminSkillsRouter } from './routers/admin/skills'
@@ -109,6 +110,7 @@ export const appRouter = {
     chapters: adminChaptersRouter,
     countries: adminCountriesRouter,
     requiredActions: adminRequiredActionsRouter,
+    unconfirmedEmails: adminUnconfirmedEmailsRouter,
     platformSettings: adminPlatformSettingsRouter,
     stats: adminStatsRouter,
     triage: adminTriageRouter,

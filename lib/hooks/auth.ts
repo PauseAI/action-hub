@@ -10,6 +10,24 @@ export function isApprovedMember(user: { approvalStatus: string; isAdmin: boolea
   return Boolean(user && (user.approvalStatus === ApprovalStatus.approved || user.isAdmin))
 }
 
+type Gated = {
+  approvalStatus: string
+  isAdmin: boolean
+  emailConfirmed: boolean
+  access: { globalAdmin: boolean; role: string | null }
+}
+
+/** Past useRequireConfirmed: approved, with the email proven (admins need not). */
+export const isConfirmedMember = (user: Gated | null) =>
+  Boolean(user && isApprovedMember(user) && (user.emailConfirmed || user.isAdmin))
+
+/** Past useRequireStaff: a global admin, or a chapter's lead or deputy. */
+export const isStaffUser = (user: Gated | null) =>
+  Boolean(user && (user.access.globalAdmin || user.access.role))
+
+/** Past useRequireAdmin. */
+export const isGlobalAdminUser = (user: Gated | null) => Boolean(user?.isAdmin)
+
 export function useRequireAuth() {
   const router = useRouter()
   const auth = useAuth()
@@ -55,7 +73,7 @@ export const VERIFY_EMAIL_URL = '/verify-email'
 export function useRequireConfirmed() {
   const router = useRouter()
   const auth = useRequireApproved()
-  const needsConfirmation = Boolean(auth.user && !auth.user.emailConfirmed && !auth.user.isAdmin)
+  const needsConfirmation = Boolean(auth.user && !isConfirmedMember(auth.user))
   useEffect(() => {
     if (needsConfirmation) router.replace(VERIFY_EMAIL_URL)
   }, [needsConfirmation, router])
@@ -68,7 +86,9 @@ export function useRequireAdmin() {
   const auth = useAuth()
   useEffect(() => {
     if (!auth.loading && !auth.user) router.replace('/login')
-    if (!auth.loading && auth.user && !auth.user.isAdmin) router.replace(GLOBAL_ADMIN_NOTICE_URL)
+    if (!auth.loading && auth.user && !isGlobalAdminUser(auth.user)) {
+      router.replace(GLOBAL_ADMIN_NOTICE_URL)
+    }
   }, [auth.user, auth.loading, router])
   return auth
 }
@@ -77,7 +97,7 @@ export function useRequireAdmin() {
 export function useRequireStaff() {
   const router = useRouter()
   const auth = useAuth()
-  const isStaff = Boolean(auth.user && (auth.user.access.globalAdmin || auth.user.access.role))
+  const isStaff = isStaffUser(auth.user)
   useEffect(() => {
     if (!auth.loading && !auth.user) router.replace('/login')
     if (!auth.loading && auth.user && !isStaff) router.replace(NO_ACCESS_NOTICE_URL)

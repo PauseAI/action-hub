@@ -1,3 +1,4 @@
+import { MAX_COVER_DATA_URL_LENGTH } from './onboarding'
 import { MAX_DATA_URL_LENGTH } from './profile-picture'
 
 /**
@@ -19,6 +20,8 @@ const LONGER_FIELDS: Record<string, number> = {
   csv: 2_000_000,
   // A profile picture as a data URL, bounded by its own schema.
   pictureDataUrl: MAX_DATA_URL_LENGTH,
+  // A Luma cover as a data URL, likewise.
+  coverDataUrl: MAX_COVER_DATA_URL_LENGTH,
 }
 
 /** The first limit the input breaks, as a message for the caller, or null if it breaks none. */

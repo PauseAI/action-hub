@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import {
   useMutation,
@@ -14,10 +15,16 @@ import { useAuth } from '@/lib/auth-context'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
+import { asDataUrl } from '@/lib/read-file'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import {
+  COVER_TYPES,
+  DEFAULT_LUMA_COVER_PREVIEW,
   DEFAULT_LUMA_DESCRIPTION,
+  MAX_COVER_BYTES,
   DEFAULT_LUMA_TITLE,
+  SEARCH_MAX,
+  SEARCH_MIN,
   describeSlot,
   formatCallTime,
 } from '@/lib/onboarding'
@@ -26,6 +33,7 @@ import Button from '@/components/Button'
 import EmptyState from '@/components/EmptyState'
 import FormLabel from '@/components/FormLabel'
 import PageLoading from '@/components/PageLoading'
+import PersonSelect, { type PersonSelectProps } from '@/components/PersonSelect'
 import Tabs from '@/components/Tabs'
 import Input from '@/components/ui/Input'
 import Modal from '@/components/ui/Modal'
@@ -47,7 +55,7 @@ const toUtcInput = (at: Date) => at.toISOString().slice(0, 16)
 const localTime = (at: Date) =>
   at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 
-/** Every mutation here toasts its message and refreshes the page's one query. */
+/** Every mutation here toasts its message and refreshes the page's queries. */
 function useAction<I>(
   options: UseMutationOptions<{ message: string }, unknown, I> & { onDone?: () => void },
 ) {
@@ -59,7 +67,7 @@ function useAction<I>(
     onSuccess: (data) => {
       showToast(data.message, 'success')
       onDone?.()
-      void queryClient.invalidateQueries({ queryKey: orpc.onboarding.overview.key() })
+      void queryClient.invalidateQueries({ queryKey: orpc.onboarding.key() })
     },
     onError: (err) => showToast(errorText(err), 'error'),
   })
@@ -460,6 +468,88 @@ function RegularCalls({ overview }: { overview: Overview }) {
   )
 }
 
+const MAX_COVER_MB = MAX_COVER_BYTES / 1024 / 1024
+
+/** The image at the top of every Luma event, uploaded to Luma as soon as it is chosen. */
+function LumaCover({ overview }: { overview: Overview }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const showToast = useToast()
+  const set = useAction(orpc.onboarding.setLumaCover.mutationOptions())
+  const cover = overview.settings.lumaCoverUrl
+  const onChosen = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > MAX_COVER_BYTES) {
+      showToast(`Covers must be ${MAX_COVER_MB} MB or smaller`, 'error')
+      return
+    }
+    const coverDataUrl = await asDataUrl(file).catch((err) => showToast(errorText(err), 'error'))
+    if (coverDataUrl) set.mutate({ coverDataUrl })
+  }
+  return (
+    <div className="mt-3">
+      <P className="m-0 font-medium" id="luma-cover-label">
+        Cover on Luma
+      </P>
+      <div className="mt-1 flex flex-wrap items-center gap-4">
+        <Image
+          src={cover ?? DEFAULT_LUMA_COVER_PREVIEW}
+          alt={cover ? 'The cover uploaded for Luma' : 'The usual cover'}
+          width={128}
+          height={128}
+          unoptimized
+          className="h-32 w-32 rounded-md object-cover"
+        />
+        <div className="flex flex-col gap-2">
+          {overview.lumaLive ? (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={set.isPending}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  {set.isPending ? 'Uploading…' : 'Upload a cover'}
+                </Button>
+                {cover && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={set.isPending}
+                    onClick={() => set.mutate({ coverDataUrl: null })}
+                  >
+                    Use the usual cover
+                  </Button>
+                )}
+              </div>
+              <P className="m-0 text-sm text-text-light">
+                JPEG or PNG, up to {MAX_COVER_MB} MB; square suits Luma best. Saved as soon as you
+                choose it.
+              </P>
+            </>
+          ) : (
+            <P className="m-0 text-sm text-text-light">
+              Covers are uploaded to Luma, which this copy of Action Hub doesn&apos;t talk to.
+            </P>
+          )}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={COVER_TYPES}
+          aria-labelledby="luma-cover-label"
+          className="hidden"
+          onChange={onChosen}
+        />
+      </div>
+    </div>
+  )
+}
+
 function Settings({ overview }: { overview: Overview }) {
   const [meetLink, setMeetLink] = useState(overview.settings.meetLink ?? '')
   const [title, setTitle] = useState(overview.settings.lumaTitle ?? '')
@@ -508,6 +598,7 @@ function Settings({ overview }: { overview: Overview }) {
         placeholder={DEFAULT_LUMA_DESCRIPTION}
         onChange={(e) => setDescription(e.target.value)}
       />
+      <LumaCover overview={overview} />
       <Button type="submit" size="sm" className="mt-3" disabled={save.isPending}>
         Save
       </Button>
@@ -732,23 +823,121 @@ function Calls({ overview }: { overview: Overview }) {
 
 const ROLE_LABEL = { LEAD: 'Lead', DEPUTY: 'Deputy', MEMBER: null } as const
 
-function Team({ overview }: { overview: Overview }) {
-  const [email, setEmail] = useState('')
-  const [leadEmail, setLeadEmail] = useState('')
+/** Anyone who may join the team, from every chapter, once a name is typed (onboarding.people). */
+function TeamPersonSelect({ notOnTeam, ...props }: PersonSelectProps & { notOnTeam?: boolean }) {
+  const [search, setSearch] = useState('')
+  const typed = search.trim()
+  const { data = [], error } = useQuery({
+    ...orpc.onboarding.people.queryOptions({ input: { search: typed, notOnTeam } }),
+    enabled: typed.length >= SEARCH_MIN && typed.length <= SEARCH_MAX,
+  })
+  const found = data.map((p) => ({
+    id: p.id,
+    name: p.name,
+    description: [p.chapter, p.country].filter(Boolean).join(' · ') || undefined,
+  }))
+  const note =
+    typed.length > SEARCH_MAX
+      ? `Search with at most ${SEARCH_MAX} characters`
+      : typed.length > 0 && typed.length < SEARCH_MIN
+        ? `Type at least ${SEARCH_MIN} letters of their name`
+        : error
+          ? errorText(error)
+          : null
+  return (
+    <>
+      <PersonSelect {...props} found={found} onSearch={setSearch} />
+      {note && (
+        <P role="status" className="text-sm text-text-light m-0 mt-1">
+          {note}
+        </P>
+      )}
+    </>
+  )
+}
+
+function AddMember() {
+  const [pick, setPick] = useState('')
   const add = useAction({
     ...orpc.onboarding.addMember.mutationOptions(),
-    onDone: () => setEmail(''),
+    onDone: () => setPick(''),
   })
+  return (
+    <form
+      aria-label="Add to the team"
+      className={`${SECTION_CARD} flex flex-wrap items-end gap-3`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        add.mutate({ volunteerId: Number(pick) })
+      }}
+    >
+      <div className="flex-1 min-w-60">
+        <TeamPersonSelect
+          id="member-pick"
+          label="Add someone to the team"
+          ariaLabel="Person to add to the team"
+          placeholder="Search by name…"
+          value={pick}
+          onChange={setPick}
+          notOnTeam
+        />
+      </div>
+      <Button type="submit" size="sm" disabled={!pick || add.isPending}>
+        Add to team
+      </Button>
+    </form>
+  )
+}
+
+/** A global admin picks who leads; the old lead stays on the team. */
+function TeamLead({ overview, lead }: { overview: Overview; lead?: Overview['members'][number] }) {
+  const [pick, setPick] = useState(lead ? String(lead.id) : '')
+  const setLead = useAction(orpc.onboarding.setLead.mutationOptions())
+  return (
+    <form
+      aria-label="Team lead"
+      className={`${SECTION_CARD} flex flex-wrap items-end gap-3 mt-3`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        setLead.mutate({ volunteerId: Number(pick) })
+      }}
+    >
+      <div className="flex-1 min-w-60">
+        <TeamPersonSelect
+          id="lead-pick"
+          label="Team lead"
+          ariaLabel="Team lead"
+          placeholder="Nobody leads yet"
+          value={pick}
+          onChange={setPick}
+          pinned={[{ title: 'On the team', people: overview.members }]}
+        />
+        <P className="text-sm text-text-light m-0 mt-1">Only global admins can change this</P>
+      </div>
+      <Button
+        type="submit"
+        size="sm"
+        disabled={!pick || pick === String(lead?.id) || setLead.isPending}
+      >
+        Make lead
+      </Button>
+    </form>
+  )
+}
+
+function Team({ overview }: { overview: Overview }) {
   const remove = useAction(orpc.onboarding.removeMember.mutationOptions())
   const setRole = useAction(orpc.onboarding.setRole.mutationOptions())
-  const setLead = useAction({
-    ...orpc.onboarding.setLead.mutationOptions(),
-    onDone: () => setLeadEmail(''),
-  })
-  const namesDeputies = overview.role === 'LEAD' || overview.isAdmin
+  const lead = overview.members.find((m) => m.role === 'LEAD')
   return (
     <section aria-labelledby="team-heading" className="mt-8">
       <H2 id="team-heading">The team</H2>
+      {overview.manages && (
+        <P className="text-text-light text-sm">
+          Deputy is a title only: a deputy runs their own calls, as every member does. Only the lead
+          and global admins manage the team and the calls.
+        </P>
+      )}
       <ul className="list-none p-0">
         {overview.members.map((m) => (
           <li
@@ -761,24 +950,25 @@ function Team({ overview }: { overview: Overview }) {
                 <span className="text-text-light"> · {ROLE_LABEL[m.role]}</span>
               )}
             </span>
-            {overview.manages && m.role !== 'LEAD' && m.id !== overview.me && (
-              <span className="flex gap-2">
-                {namesDeputies && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={setRole.isPending}
-                    onClick={() =>
-                      setRole.mutate({
-                        volunteerId: m.id,
-                        role: m.role === 'DEPUTY' ? 'MEMBER' : 'DEPUTY',
-                      })
-                    }
-                  >
-                    {m.role === 'DEPUTY' ? 'Make member' : 'Make deputy'}
-                  </Button>
-                )}
-                {(namesDeputies || m.role === 'MEMBER') && (
+            {overview.manages &&
+              m.id !== overview.me &&
+              (m.role !== 'LEAD' || overview.isAdmin) && (
+                <span className="flex gap-2">
+                  {m.role !== 'LEAD' && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={setRole.isPending}
+                      onClick={() =>
+                        setRole.mutate({
+                          volunteerId: m.id,
+                          role: m.role === 'DEPUTY' ? 'MEMBER' : 'DEPUTY',
+                        })
+                      }
+                    >
+                      {m.role === 'DEPUTY' ? 'Make member' : 'Make deputy'}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="warning"
@@ -788,60 +978,15 @@ function Team({ overview }: { overview: Overview }) {
                   >
                     Remove
                   </Button>
-                )}
-              </span>
-            )}
+                </span>
+              )}
             {/* The lead gives anyone's Luma email; everyone else only their own. */}
-            {(namesDeputies || m.id === overview.me) && <LumaEmail member={m} />}
+            {(overview.manages || m.id === overview.me) && <LumaEmail member={m} />}
           </li>
         ))}
       </ul>
-      {overview.manages && (
-        <form
-          aria-label="Add to the team"
-          className={`${SECTION_CARD} flex flex-wrap items-end gap-3`}
-          onSubmit={(e) => {
-            e.preventDefault()
-            add.mutate({ email: email.trim() })
-          }}
-        >
-          <div className="flex-1 min-w-60">
-            <FormLabel htmlFor="member-email">Add someone by their Action Hub email</FormLabel>
-            <Input
-              id="member-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          <Button type="submit" size="sm" disabled={!email.trim() || add.isPending}>
-            Add to team
-          </Button>
-        </form>
-      )}
-      {overview.isAdmin && (
-        <form
-          aria-label="Set the lead"
-          className={`${SECTION_CARD} flex flex-wrap items-end gap-3 mt-3`}
-          onSubmit={(e) => {
-            e.preventDefault()
-            setLead.mutate({ email: leadEmail.trim() })
-          }}
-        >
-          <div className="flex-1 min-w-60">
-            <FormLabel htmlFor="lead-email">Make lead (global admins only)</FormLabel>
-            <Input
-              id="lead-email"
-              type="email"
-              value={leadEmail}
-              onChange={(e) => setLeadEmail(e.target.value)}
-            />
-          </div>
-          <Button type="submit" size="sm" disabled={!leadEmail.trim() || setLead.isPending}>
-            Make lead
-          </Button>
-        </form>
-      )}
+      {overview.manages && <AddMember />}
+      {overview.isAdmin && <TeamLead key={lead?.id ?? 'none'} overview={overview} lead={lead} />}
     </section>
   )
 }

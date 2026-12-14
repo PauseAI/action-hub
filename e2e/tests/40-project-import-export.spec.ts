@@ -1,5 +1,5 @@
 import { openProjectMore } from '../actions/projects'
-import { test, expect, readAdminToken } from '../fixtures'
+import { test, expect, getAlert, readAdminToken } from '../fixtures'
 import { fake } from '../fake'
 import { createApiClient } from '../client'
 import type { RouterClient } from '@orpc/server'
@@ -238,6 +238,8 @@ test.describe('Project import / export', () => {
 
     await modal.getByRole('button', { name: 'Confirm import' }).click()
     await adminPage.getByRole('button', { name: 'Apply changes' }).click()
+    // Both dialogs stay open until the import is written, which is slow under a full run's load.
+    await expect(getAlert(adminPage)).toContainText('Imported: 1 created', { timeout: 10_000 })
 
     // The modal closes onto the project rather than navigating away.
     await expect(adminPage.getByRole('dialog')).toHaveCount(0)
