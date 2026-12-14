@@ -240,7 +240,9 @@ describe('applications list — team invites', () => {
       '[role="article"]',
     ) as HTMLElement
     expect(waiting).toHaveTextContent('Invited to Welcome Team by Ivy Inviter')
-    await userEvent.click(screen.getByRole('button', { name: /Approved by a team invite: 1/ }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Approved by a team invite: 1/ }),
+    )
     const joined = (await screen.findAllByRole('heading', { name: 'Joined Invitee' }))[0].closest(
       '[role="article"]',
     ) as HTMLElement
