@@ -602,7 +602,6 @@ describe('first steps on the home page', () => {
     expect(
       within(card).getByText('Write a few lines about yourself').parentElement,
     ).toHaveTextContent('(done)')
-    expect(within(card).getByText(/start from your application/)).toBeInTheDocument()
 
     await userEvent.click(within(card).getByRole('button', { name: 'Dismiss: Add your skills' }))
     await waitFor(() =>

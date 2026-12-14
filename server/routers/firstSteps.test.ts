@@ -90,7 +90,7 @@ describe('firstSteps', () => {
 
   it('puts the profile steps first, ticks each once the profile holds it, and dismisses them', async () => {
     const chapter = await createChapter()
-    const vol = await createMember(chapter, { bio: null })
+    const vol = await createMember(chapter, { bio: null, applicationMessage: null })
     const me = clientAs(vol)
     const link = await step('Join us', { nationalChapterId: chapter.id })
     expect((await me.firstSteps.mine()).map((s) => [s.kind, s.title, s.done])).toEqual([
@@ -106,12 +106,24 @@ describe('firstSteps', () => {
     await prisma.volunteer.update({ where: { id: vol.id }, data: { bio: '   ' } })
     expect((await me.firstSteps.mine()).map((s) => s.done)).toEqual([true, false, false, false])
 
+    // The bio step offers the application as a start only to someone who wrote one.
+    const bioBody = async () => (await me.firstSteps.mine())[1].body
+    expect(await bioBody()).toBe('Other volunteers read it in the directory.')
+    await prisma.volunteer.update({
+      where: { id: vol.id },
+      data: { applicationMessage: 'I would like to help organise events.' },
+    })
+    expect(await bioBody()).toBe(
+      'Other volunteers read it in the directory. You can start from your application.',
+    )
+
     await prisma.volunteer.update({ where: { id: vol.id }, data: { bio: 'Long enough to count.' } })
     await prisma.profilePicture.create({
       data: { volunteerId: vol.id, publicId: `pic-${vol.id}`, data: Buffer.from('x') },
     })
+    // A complete profile takes its ticked steps off the card, leaving the admins' steps.
+    expect((await me.firstSteps.mine()).map((s) => s.title)).toEqual(['Join us'])
     await me.firstSteps.settle({ id: link.id, outcome: 'DONE' })
-    // Everything done, so the card goes.
     expect(await me.firstSteps.mine()).toEqual([])
 
     // A dismissed profile step stays off the card, however often it is dismissed.
@@ -124,8 +136,10 @@ describe('firstSteps', () => {
       url: '/settings',
       done: false,
     })
-    await me.firstSteps.dismissProfileStep({ step: 'SKILLS' })
-    await me.firstSteps.dismissProfileStep({ step: 'SKILLS' })
+    await Promise.all([
+      me.firstSteps.dismissProfileStep({ step: 'SKILLS' }),
+      me.firstSteps.dismissProfileStep({ step: 'SKILLS' }),
+    ])
     expect(await me.firstSteps.mine()).toEqual([])
     expect(
       (await prisma.volunteer.findUniqueOrThrow({ where: { id: vol.id } })).dismissedProfileSteps,

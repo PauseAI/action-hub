@@ -66,7 +66,7 @@ export const PROFILE_STEPS: { step: ProfileStep; title: string; body: string }[]
   {
     step: 'BIO',
     title: 'Write a few lines about yourself',
-    body: 'Other volunteers read it in the directory. You can start from your application.',
+    body: 'Other volunteers read it in the directory.',
   },
   {
     step: 'PHOTO',

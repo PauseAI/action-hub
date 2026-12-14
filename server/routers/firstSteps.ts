@@ -35,6 +35,7 @@ export const firstStepsRouter = {
         where: { id: me.id },
         select: {
           bio: true,
+          applicationMessage: true,
           dismissedProfileSteps: true,
           profilePicture: { select: { volunteerId: true } },
           _count: { select: { skills: true } },
@@ -47,9 +48,21 @@ export const firstStepsRouter = {
       BIO: !!profile.bio?.trim(),
       PHOTO: profile.profilePicture !== null,
     }
+    // Ticked ones show while any is left to do, and leave together once the profile is complete.
+    const profileComplete = PROFILE_STEPS.every((p) => profileDone[p.step])
     const profileSteps: HomeFirstStep[] = PROFILE_STEPS.filter(
-      (p) => !profile.dismissedProfileSteps.includes(p.step),
-    ).map((p) => ({ kind: 'profile', ...p, url: '/settings', done: profileDone[p.step] }))
+      (p) => !profileComplete && !profile.dismissedProfileSteps.includes(p.step),
+    ).map((p) => ({
+      kind: 'profile',
+      ...p,
+      // Settings offers to start a bio from the application message, where there is one.
+      body:
+        p.step === 'BIO' && profile.applicationMessage?.trim()
+          ? `${p.body} You can start from your application.`
+          : p.body,
+      url: '/settings',
+      done: profileDone[p.step],
+    }))
 
     const steps = linkSteps.sort((a, b) => rank(a) - rank(b))
     const settled = new Map(
@@ -79,17 +92,11 @@ export const firstStepsRouter = {
   dismissProfileStep: authedProcedure
     .input(z.object({ step: z.enum(ProfileStep) }))
     .handler(async ({ input, context }) => {
-      const me = context.volunteer
-      const { dismissedProfileSteps } = await prisma.volunteer.findUniqueOrThrow({
-        where: { id: me.id },
-        select: { dismissedProfileSteps: true },
+      // One guarded write, so two dismissals at once store the step once.
+      await prisma.volunteer.updateMany({
+        where: { id: context.volunteer.id, NOT: { dismissedProfileSteps: { has: input.step } } },
+        data: { dismissedProfileSteps: { push: input.step } },
       })
-      if (!dismissedProfileSteps.includes(input.step)) {
-        await prisma.volunteer.update({
-          where: { id: me.id },
-          data: { dismissedProfileSteps: { push: input.step } },
-        })
-      }
       return { ok: true }
     }),
 

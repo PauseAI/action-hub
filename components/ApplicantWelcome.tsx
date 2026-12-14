@@ -128,7 +128,7 @@ export default function ApplicantWelcome({
             </li>
           ))}
         </ul>
-        {/* Adding skills and a bio is on the First steps card. */}
+        {/* Someone with no skills yet is asked for them on the First steps card. */}
         {hasSkills && (
           <P className="text-sm text-text-light mt-4 mb-0">
             Your{' '}
