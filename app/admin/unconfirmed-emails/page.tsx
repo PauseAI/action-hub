@@ -11,6 +11,7 @@ import { formatDate } from '@/lib/format-date'
 import { plural } from '@/lib/plural'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-emails'
+import { runsTeam } from '@/lib/team-access'
 import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
@@ -23,7 +24,9 @@ function involvement(person: UnconfirmedAccount): string[] {
   if (person.tasksLeading) parts.push(`leads ${plural(person.tasksLeading, 'open task')}`)
   if (person.tasksHelping) parts.push(`helps on ${plural(person.tasksHelping, 'open task')}`)
   for (const project of person.projects) parts.push(`${project.role} of ${project.title}`)
-  for (const team of person.teams) parts.push(`${team.name}${team.leader ? ' (leader)' : ''}`)
+  for (const team of person.teams) {
+    parts.push(runsTeam(team.role) ? `${team.name} (${team.role})` : team.name)
+  }
   return parts
 }
 

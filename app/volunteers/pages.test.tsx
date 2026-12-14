@@ -1121,6 +1121,10 @@ describe('volunteer profile', () => {
       'MEMBER_UNSUSPENDED',
       'ACCOUNT_MERGED',
       'TRANSFER_REQUESTED',
+      'TEAM_LEADER_APPOINTED',
+      'TEAM_LEADER_REMOVED',
+      'TEAM_DEPUTY_APPOINTED',
+      'TEAM_DEPUTY_REMOVED',
     ] as const
     await prisma.chapterAuditEvent.createMany({
       data: actions.map((action) => ({
@@ -1170,6 +1174,10 @@ describe('volunteer profile', () => {
       'lifted their suspension',
       'merged another account into theirs',
       `asked, for ${at}, to move them`,
+      'made them leader of a team',
+      'removed them as leader of a team',
+      'made them deputy of a team',
+      'removed them as deputy of a team',
       'approved their move to the holding pool',
       'removed them as a deputy of a chapter since closed',
     ]) {

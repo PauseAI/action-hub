@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import { isApprovedMember } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { navFor, type Nav, type NavTeam } from '@/lib/nav'
+import { runsTeam } from '@/lib/team-access'
 
 /** The signed-in person's navigation, with its counts kept fresh; null when signed out. */
 export function useNav(): Nav | null {
@@ -39,15 +40,15 @@ export function useNav(): Nav | null {
   const teams: NavTeam[] = (teamList?.teams ?? []).flatMap((t) =>
     t.viewerRole ? [{ id: t.id, name: t.name, role: t.viewerRole }] : [],
   )
-  const led = teams.filter((t) => t.role === 'leader')
+  const runTeams = teams.filter((t) => runsTeam(t.role))
   const requests = useQueries({
-    queries: led.map((t) => ({
+    queries: runTeams.map((t) => ({
       ...orpc.teams.listJoinRequests.queryOptions({ input: { teamId: t.id } }),
       staleTime: 60_000,
     })),
   })
   const joinRequests = Object.fromEntries(
-    led.map((t, i) => [t.id, requests[i].data?.requests.length ?? 0]),
+    runTeams.map((t, i) => [t.id, requests[i].data?.requests.length ?? 0]),
   )
 
   // Acting on something (accepting work, joining a team) can clear what is counted.

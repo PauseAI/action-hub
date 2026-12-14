@@ -6,6 +6,7 @@ import { isStaff, type ChapterAccess } from '@/lib/chapter-access'
 import { loadTaskStatusViews, projectScopeWhere, type ProjectViewer } from '@/lib/work-item'
 import type { TaskDisplayStatus, TaskRef } from '@/lib/task-status'
 import { authedProcedure } from '../procedures'
+import type { TeamRole } from '@/lib/team-access'
 import {
   ADVERTISABLE_STATUSES,
   SEEKING_HELP_WHERE,
@@ -27,7 +28,6 @@ import {
   InterestStatus,
   ProjectStatus,
   TaskStatus,
-  TeamMembershipRole,
   WorkItemType,
   ProjectReach,
 } from '@/generated/prisma/enums'
@@ -104,6 +104,12 @@ export type WorkRow = {
   needsAttention?: boolean
   /** Why, beyond its own due date (`attentionReason`); null when the due date is reason enough. */
   attention?: string | null
+}
+
+const TEAM_WORK_ROLES: Record<TeamRole, WorkRow['role']> = {
+  leader: 'Lead',
+  deputy: 'Deputy',
+  member: 'Member',
 }
 
 /** Earliest deadline first, rows without one last; otherwise the order they came in. */
@@ -574,7 +580,7 @@ async function workFor(viewer: Viewer): Promise<WorkRow[]> {
     kind: 'team',
     title: m.team.name,
     href: `/teams/${m.team.id}`,
-    role: m.role === TeamMembershipRole.leader ? 'Lead' : 'Member',
+    role: TEAM_WORK_ROLES[m.role],
     status: null,
     context: null,
     done: false,

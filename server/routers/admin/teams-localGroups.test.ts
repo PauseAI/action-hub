@@ -96,7 +96,7 @@ describe('admin.teams', () => {
     const s = await teamSuggestion(vol.id, { description: 'orig' })
     await expect(
       c.admin.teams.reviewSuggestion({ id: s.id, action: 'accept', leaderId: 999_999 }),
-    ).rejects.toMatchObject({ message: 'Leader not found' })
+    ).rejects.toMatchObject({ message: 'Volunteer not found' })
     expect(
       await c.admin.teams.reviewSuggestion({
         id: s.id,

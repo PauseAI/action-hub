@@ -140,7 +140,7 @@ describe('unconfirmedAccounts', () => {
         { id: deputised.id, title: 'Deputy Project', role: 'Deputy' },
         { id: joined.id, title: 'Joined Project', role: 'Member' },
       ],
-      teams: [{ id: team.id, name: 'Unconfirmed Team', leader: true }],
+      teams: [{ id: team.id, name: 'Unconfirmed Team', role: 'leader' }],
       roles: ['Onboarding member'],
     })
     const roles = Object.fromEntries(people.map((p) => [p.id, p.roles]))

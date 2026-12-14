@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import type { TeamRole } from '@/lib/team-access'
 import { DIRECTORY_PAGE_SIZE } from '@/lib/pagination'
 import { TERMINAL_STATUSES, UNAPPROVED_STATUSES } from '@/lib/project-status'
 import {
@@ -35,7 +36,7 @@ export type UnconfirmedAccount = {
   tasksLeading: number
   tasksHelping: number
   projects: ProjectPart[]
-  teams: { id: number; name: string; leader: boolean }[]
+  teams: { id: number; name: string; role: TeamRole }[]
   /** Chapter lead or deputy, coordinator, Global Onboarding. */
   roles: string[]
 }
@@ -146,7 +147,7 @@ export async function unconfirmedAccounts({
         teams: p.teamMemberships.map((m) => ({
           id: m.team.id,
           name: m.team.name,
-          leader: m.role === 'leader',
+          role: m.role,
         })),
         roles,
       }

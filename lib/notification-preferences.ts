@@ -157,7 +157,7 @@ export async function heldRoles(
       ) AS project_lead,
       EXISTS (
         SELECT 1 FROM team_memberships m
-        WHERE m.volunteer_id = ${volunteerId} AND m.role = 'leader'
+        WHERE m.volunteer_id = ${volunteerId} AND m.role IN ('leader', 'deputy')
       ) AS team_lead,
       EXISTS (
         SELECT 1 FROM work_items w
