@@ -181,6 +181,8 @@ describe('signup with email and password', () => {
       'href',
       '/privacy',
     )
+    expect(screen.getByText(/By applying you agree to our/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'terms of service' })).toHaveAttribute('href', '/terms')
     const directory = screen.getByLabelText('Show me in the volunteer directory')
     expect(directory).toBeChecked()
     await userEvent.click(directory)

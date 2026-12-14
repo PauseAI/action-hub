@@ -23,6 +23,9 @@ export default function Footer() {
         <Link href="/privacy" className="underline hover:text-brand-text transition-colors">
           Privacy &amp; Data
         </Link>
+        <Link href="/terms" className="underline hover:text-brand-text transition-colors">
+          Terms
+        </Link>
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
           className="underline hover:text-brand-text transition-colors"
