@@ -255,14 +255,15 @@ describe('team leader and deputies', () => {
     })
     // A plain member runs nothing.
     for (const call of [
-      clientAs(applicant).teams.setMemberRole({
-        teamId: team.id,
-        volunteerId: applicant.id,
-        role: 'deputy',
-      }),
-      clientAs(applicant).teams.removeMember({ teamId: team.id, volunteerId: deputy.id }),
+      () =>
+        clientAs(applicant).teams.setMemberRole({
+          teamId: team.id,
+          volunteerId: applicant.id,
+          role: 'deputy',
+        }),
+      () => clientAs(applicant).teams.removeMember({ teamId: team.id, volunteerId: deputy.id }),
     ]) {
-      await expect(call).rejects.toMatchObject({
+      await expect(call()).rejects.toMatchObject({
         code: 'FORBIDDEN',
         message: 'Only a team leader, deputy or admin can do this',
       })
