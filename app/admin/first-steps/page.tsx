@@ -65,7 +65,7 @@ export default function AdminFirstStepsPage() {
       </P>
       <H1>First steps</H1>
       <P className="text-text-light">
-        First steps on a volunteer&apos;s Home. They see the tasks for everyone, for their country
+        First steps on a volunteer&apos;s Home. They see the steps for everyone, for their country
         and for their chapter, and can tick off or dismiss each. A chapter&apos;s lead and deputies
         edit their chapter&apos;s on its chapter page.
       </P>

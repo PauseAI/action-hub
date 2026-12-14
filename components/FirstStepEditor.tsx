@@ -171,7 +171,7 @@ export default function FirstStepEditor({ scope }: { scope: FirstStepScope }) {
                     {!task.enabled && <span className="text-text-light text-sm"> · Off</span>}
                     {task.body && <P className="text-sm m-0">{task.body}</P>}
                     <TextLink
-                      className="text-sm"
+                      className="text-sm block w-fit max-w-full"
                       href={task.url}
                       target="_blank"
                       rel="noopener noreferrer"
