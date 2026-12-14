@@ -1872,6 +1872,8 @@ model FirstStep {
   url               String
   position          Int
   enabled           Boolean  @default(true)
+  /// Shown only to people who signed up after the step was made; editing it changes neither.
+  onlyNewVolunteers Boolean  @default(false) @map("only_new_volunteers")
   country           String?
   nationalChapterId Int?     @map("national_chapter_id")
   createdAt         DateTime @default(now()) @map("created_at")

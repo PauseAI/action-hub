@@ -4,6 +4,7 @@ import { join } from 'path'
 import { prisma } from '@/lib/prisma'
 import {
   chapterFor,
+  createAdmin,
   createChapter,
   createMember,
   createSkill,
@@ -86,6 +87,50 @@ describe('firstSteps', () => {
     // Settling again changes the outcome.
     await me.firstSteps.settle({ id: a.id, outcome: 'DISMISSED' })
     expect((await me.firstSteps.mine()).map((s) => s.title)).toEqual(['Join us', 'Something new'])
+  })
+
+  it('shows a step for new volunteers only to people who signed up after it was made', async () => {
+    const chapter = await createChapter()
+    const veteran = await createMember(chapter, { createdAt: new Date('2026-01-01') })
+    const noDate = await createMember(chapter, { createdAt: null })
+    const forNew = await prisma.firstStep.create({
+      data: {
+        title: 'For newcomers',
+        url: 'https://example.org/new',
+        position: 0,
+        nationalChapterId: chapter.id,
+        onlyNewVolunteers: true,
+        createdAt: new Date('2026-06-01'),
+      },
+    })
+    await step('For all', { nationalChapterId: chapter.id })
+    const newcomer = await createMember(chapter)
+
+    const links = async (v: typeof veteran) =>
+      (await clientAs(v).firstSteps.mine()).filter((s) => s.kind === 'link')
+    const titles = async (v: typeof veteran) => (await links(v)).map((s) => s.title)
+    expect(await titles(newcomer)).toEqual(['For newcomers', 'For all'])
+    expect(await titles(veteran)).toEqual(['For all'])
+    expect(await titles(noDate)).toEqual(['For all'])
+    await expect(
+      clientAs(veteran).firstSteps.settle({ id: forNew.id, outcome: 'DONE' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await clientAs(newcomer).firstSteps.settle({ id: forNew.id, outcome: 'DONE' })
+
+    // Editing a step keeps who it is for.
+    await clientAs(await createAdmin()).admin.firstSteps.update({
+      id: forNew.id,
+      title: 'For newcomers, edited',
+      body: '',
+      url: 'https://example.org/new',
+      onlyNewVolunteers: true,
+      enabled: true,
+    })
+    expect(await titles(veteran)).toEqual(['For all'])
+    expect(await links(newcomer)).toMatchObject([
+      { title: 'For newcomers, edited', done: true },
+      { title: 'For all', done: false },
+    ])
   })
 
   it('puts the profile steps first, ticks each once the profile holds it, and dismisses them', async () => {

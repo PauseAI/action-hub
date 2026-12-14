@@ -41,7 +41,13 @@ describe('admin.firstSteps', () => {
     expect(await titles(admin, everyone)).toEqual(['a', 'b'])
     expect(await titles(admin, ghana)).toEqual(['c'])
     expect(await admin.admin.firstSteps.list({ scope: mine })).toMatchObject([
-      { title: 'Meet us', body: 'Monthly', url: 'https://example.org/meet', enabled: true },
+      {
+        title: 'Meet us',
+        body: 'Monthly',
+        url: 'https://example.org/meet',
+        enabled: true,
+        onlyNewVolunteers: false,
+      },
     ])
     expect(await admin.admin.firstSteps.scopes()).toEqual(
       expect.arrayContaining([
@@ -65,12 +71,20 @@ describe('admin.firstSteps', () => {
       title: 'first',
       body: 'Some text',
       url: 'https://example.org/first',
+      onlyNewVolunteers: true,
       enabled: false,
     })
     expect((await admin.admin.firstSteps.list({ scope }))[0]).toMatchObject({
       title: 'first',
       body: 'Some text',
       enabled: false,
+      onlyNewVolunteers: true,
+    })
+
+    // An edit that leaves the setting out keeps it.
+    await admin.admin.firstSteps.update({ id: ids[0], ...task('first'), enabled: false })
+    expect((await admin.admin.firstSteps.list({ scope }))[0]).toMatchObject({
+      onlyNewVolunteers: true,
     })
 
     await admin.admin.firstSteps.move({ id: ids[2], direction: 'up' })

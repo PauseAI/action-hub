@@ -18,8 +18,10 @@ const pick = async (button: string, option: string) => {
   await userEvent.click(await screen.findByRole('option', { name: option }))
 }
 
-async function add(title: string, url: string, body = '') {
+async function add(title: string, url: string, body = '', onlyNew = false) {
   await userEvent.click(await screen.findByText('Add a first step'))
+  if (onlyNew)
+    await userEvent.click(screen.getByLabelText("Only for people who sign up after it's added"))
   await userEvent.type(screen.getByLabelText(/^Title/), title)
   if (body) await userEvent.type(screen.getByLabelText('Text'), body)
   await userEvent.type(screen.getByLabelText(/^Link/), url)
@@ -47,7 +49,12 @@ describe('first steps for a global admin', () => {
     )
     // The form empties for the next one.
     await waitFor(() => expect(screen.getByLabelText(/^Title/)).toHaveValue(''))
-    await add('Read the guide', 'https://example.org/guide')
+    // A step for new volunteers only says so in the list.
+    await add('Read the guide', 'https://example.org/guide', '', true)
+    expect(screen.getByText('· New volunteers only', { exact: false })).toBeInTheDocument()
+    expect(
+      await prisma.firstStep.findFirstOrThrow({ where: { title: 'Read the guide' } }),
+    ).toMatchObject({ onlyNewVolunteers: true })
     expect(shown()).toEqual(['Join a call', 'Read the guide'])
 
     await userEvent.click(screen.getByRole('button', { name: 'Move Read the guide up' }))
