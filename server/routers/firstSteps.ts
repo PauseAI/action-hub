@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '@/lib/prisma'
-import { FirstStepOutcome } from '@/generated/prisma/enums'
+import { ApprovalStatus, FirstStepOutcome } from '@/generated/prisma/enums'
 import type { HomeFirstStep } from '@/lib/first-steps'
 import { authedProcedure } from '../procedures'
 
-/** The enabled steps for everyone, for `volunteer`'s country and for their chapter, in that order. */
+/** The enabled steps for everyone, for `volunteer`'s country and for their chapter. */
 function stepsFor(volunteer: { country: string | null; nationalChapterId: number | null }) {
   return prisma.firstStep.findMany({
     where: {
@@ -29,6 +29,7 @@ export const firstStepsRouter = {
   /** Their card on Home: empty once every step is ticked off or dismissed. */
   mine: authedProcedure.handler(async ({ context }): Promise<HomeFirstStep[]> => {
     const me = context.volunteer
+    if (me.approvalStatus === ApprovalStatus.rejected) return []
     const steps = (await stepsFor(me)).sort((a, b) => rank(a) - rank(b))
     const settled = new Map(
       (
@@ -53,14 +54,17 @@ export const firstStepsRouter = {
     .input(z.object({ id: z.number().int(), outcome: z.enum(['DONE', 'DISMISSED']) }))
     .handler(async ({ input, context }) => {
       const me = context.volunteer
-      if (!(await stepsFor(me)).some((s) => s.id === input.id)) {
+      // stepsFor's rule in one statement, so a step switched off or removed meanwhile is refused.
+      const saved = await prisma.$executeRaw`
+        INSERT INTO first_steps_settled (first_step_id, volunteer_id, outcome)
+        SELECT id, ${me.id}, ${input.outcome}::"FirstStepOutcome" FROM first_steps
+        WHERE id = ${input.id} AND enabled
+          AND ((country IS NULL AND national_chapter_id IS NULL)
+            OR country = ${me.country} OR national_chapter_id = ${me.nationalChapterId})
+        ON CONFLICT (first_step_id, volunteer_id) DO UPDATE SET outcome = EXCLUDED.outcome`
+      if (saved === 0) {
         throw new ORPCError('NOT_FOUND', { message: 'That step is no longer on your list' })
       }
-      await prisma.firstStepSettled.upsert({
-        where: { firstStepId_volunteerId: { firstStepId: input.id, volunteerId: me.id } },
-        create: { firstStepId: input.id, volunteerId: me.id, outcome: input.outcome },
-        update: { outcome: input.outcome },
-      })
       return { ok: true }
     }),
 }

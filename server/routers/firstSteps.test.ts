@@ -34,6 +34,9 @@ describe('firstSteps', () => {
       'Country',
       'Chapter',
     ])
+    // A rejected applicant sees none.
+    const rejected = await createMember(chapter, { approvalStatus: 'rejected' })
+    expect(await clientAs(rejected).firstSteps.mine()).toEqual([])
     // Someone in the holding pool with no country sees only everyone's.
     const pool = await createVolunteer({ country: null, nationalChapterId: null })
     expect((await clientAs(pool).firstSteps.mine()).map((s) => s.title)).toEqual(['Everyone'])
@@ -110,7 +113,10 @@ describe('the PauseAI UK first steps migration', () => {
         done: false,
       },
     ])
-    expect(await prisma.firstStep.count({ where: { nationalChapterId: { not: uk.id } } })).toBe(0)
+    expect(await prisma.firstStep.count()).toBe(2)
+    // Run again, it adds nothing the chapter already has.
+    await prisma.$executeRawUnsafe(sql)
+    expect(await prisma.firstStep.count()).toBe(2)
   })
 
   it('adds nothing where there is no such chapter', async () => {

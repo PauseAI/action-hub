@@ -34,10 +34,7 @@ export function canEditFirstSteps(access: ChapterAccess, scope: FirstStepScope):
   return scope.kind === 'chapter' ? canAdminChapter(access, scope.chapterId) : access.globalAdmin
 }
 
-/**
- * One step on a volunteer's Home card. Each kind is drawn by `components/FirstSteps.tsx`; steps
- * the app works out for itself, such as filling in a profile, join this union as kinds of their own.
- */
+/** One step on a volunteer's Home card, drawn by components/FirstSteps.tsx. */
 export type HomeFirstStep = {
   kind: 'link'
   id: number
