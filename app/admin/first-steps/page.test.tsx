@@ -73,6 +73,15 @@ describe('first steps for a global admin', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 
+    // Cancelling the removal keeps it.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Read the guide' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: "Remove 'Read the guide'?" })).getByRole(
+        'button',
+        { name: 'Cancel' },
+      ),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Remove Read the guide' }))
     const dialog = await screen.findByRole('dialog', { name: "Remove 'Read the guide'?" })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
