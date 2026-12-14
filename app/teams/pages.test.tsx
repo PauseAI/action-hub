@@ -174,6 +174,21 @@ describe('team detail', () => {
     await screen.findByText(/not found/i)
   })
 
+  it("offers a team's deputy a new project for it, as it does its leader", async () => {
+    const { me, mine } = await setup()
+    await prisma.teamMembership.update({
+      where: { teamId_volunteerId: { teamId: mine.id, volunteerId: me.id } },
+      data: { role: 'deputy' },
+    })
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(mine.id) })} />, {
+      as: me,
+    })
+    expect(await screen.findByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+      'href',
+      `/suggest/new?team=${mine.id}`,
+    )
+  })
+
   it('reports a failed apply', async () => {
     const { me, open } = await setup()
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(open.id) })} />, {

@@ -61,20 +61,27 @@ test.describe('Authentication: Signup & Login', () => {
         page.getByRole('heading', { name: `Thanks for applying, ${firstName}!` }),
       ).toBeVisible({ timeout: 10_000 })
 
-      // Skills and a bio are asked for after signup, and the bio can start from the application.
-      await expect(page.getByRole('link', { name: 'Add your skills' })).toBeVisible()
-      await page.getByRole('link', { name: 'Add a few lines about yourself' }).click()
+      // Skills, a bio and a photo are first steps after signup; the bio can start from the
+      // application.
+      const card = page.getByRole('region', { name: 'First steps' })
+      await expect(card.getByRole('link', { name: 'Add your skills' })).toBeVisible()
+      await snap(page, 'first steps after signup')
+      await card.getByRole('button', { name: 'Dismiss: Add a profile picture' }).click()
+      await expect(card.getByRole('link', { name: 'Add a profile picture' })).toHaveCount(0)
+      await card.getByRole('link', { name: 'Write a few lines about yourself' }).click()
       await page.getByRole('button', { name: 'Use my application message' }).click()
       await expect(page.getByLabel('About you')).toHaveValue(applicationMessage)
       await page.getByRole('button', { name: 'Save changes' }).click()
       await expect(page.getByText('Profile updated!')).toBeVisible({ timeout: 10_000 })
       await page.goto(`${baseUrl}/dashboard`)
+      // Written, so the bio step is ticked and has nothing left to press.
+      await expect(card.getByRole('link', { name: 'Add your skills' })).toBeVisible({
+        timeout: 10_000,
+      })
       await expect(
-        page.getByRole('heading', { name: `Thanks for applying, ${firstName}!` }),
-      ).toBeVisible({ timeout: 10_000 })
-      await expect(page.getByRole('link', { name: 'Add a few lines about yourself' })).toHaveCount(
-        0,
-      )
+        card.getByRole('button', { name: 'Dismiss: Write a few lines about yourself' }),
+      ).toHaveCount(0)
+      await expect(card.getByRole('link', { name: 'Add a profile picture' })).toHaveCount(0)
     } finally {
       await context.close()
     }

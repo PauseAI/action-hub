@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server'
-import { ProjectReach, TeamMembershipRole } from '@/generated/prisma/enums'
+import { ProjectReach } from '@/generated/prisma/enums'
+import { runsTeam } from './team-access'
 import type { ChapterAccess } from './chapter-access'
 import { prisma } from './prisma'
 
@@ -75,17 +76,17 @@ export async function assertTeamInChapter(
 }
 
 /**
- * Throws unless someone without triage may put a proposal in this team: only a team they lead.
- * Anyone else's proposal goes in without a team, and its reviewers choose one.
+ * Throws unless someone without triage may put a proposal in this team: only a team they run, as
+ * its leader or a deputy. Anyone else's proposal goes in without a team, and its reviewers choose one.
  */
-export async function assertLeadsTeam(volunteerId: number, teamId: number): Promise<void> {
+export async function assertRunsTeam(volunteerId: number, teamId: number): Promise<void> {
   const membership = await prisma.teamMembership.findUnique({
     where: { teamId_volunteerId: { teamId, volunteerId } },
     select: { role: true },
   })
-  if (membership?.role !== TeamMembershipRole.leader) {
+  if (!runsTeam(membership?.role)) {
     throw new ORPCError('FORBIDDEN', {
-      message: 'A proposal goes in a team its reviewers choose, unless you lead the team',
+      message: 'A proposal goes in a team its reviewers choose, unless you run the team',
     })
   }
 }
