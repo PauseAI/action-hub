@@ -4,6 +4,7 @@ import { createSession, hashEmail, promoteIfEntitled } from '@/lib/auth'
 import {
   acceptTeamInvite,
   acceptTeamInvites,
+  inviteAwaitsAddress,
   inviteToTeam,
   parseInviteEmails,
 } from '@/lib/team-invites'
@@ -870,5 +871,37 @@ describe('settling team invites', () => {
         where: { type: 'team_join_request', entityId: request.id },
       }),
     ).toBe(0)
+  })
+})
+
+describe('team invites and unconfirmed or settled accounts', () => {
+  it('shows an unconfirmed account no invite, and waits on no address it has not proved', async () => {
+    const { team, leader } = await setup()
+    const unproved = await createVolunteer({ email: 'unproved@example.com', emailConfirmed: false })
+    await clientAs(leader).teams.invite({ teamId: team.id, emails: 'unproved@example.com' })
+    expect(await inviteAwaitsAddress(unproved)).toBe(false)
+    await prisma.teamMembership.create({ data: { teamId: team.id, volunteerId: unproved.id } })
+    expect((await clientAs(unproved).teams.getById({ id: team.id })).viewerInvite).toBeNull()
+  })
+
+  it('leaves someone already helping on the project as they are', async () => {
+    const { team, leader, project } = await setup()
+    const helping = await createVolunteer({ email: 'helping@example.com' })
+    const row = await prisma.workItemInterest.create({
+      data: {
+        volunteerId: helping.id,
+        workItemId: project.id,
+        interestType: 'want_to_own',
+        status: 'accepted',
+      },
+    })
+    await clientAs(leader).teams.invite({
+      teamId: team.id,
+      projectId: project.id,
+      emails: 'helping@example.com',
+    })
+    const { viewerInvite } = await clientAs(helping).teams.getById({ id: team.id })
+    await clientAs(helping).teams.acceptInvite({ id: viewerInvite!.id })
+    expect(await interest(project.id, helping.id)).toEqual(row)
   })
 })
