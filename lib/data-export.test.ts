@@ -425,6 +425,26 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.skillEndorsement.create({
       data: { volunteerId: who.id, skillId: (await createSkill()).id, endorsedById: other.id },
     }),
+  'TeamInvite.acceptedBy': async (who, other) =>
+    prisma.teamInvite.create({
+      data: {
+        teamId: (await createTeam()).id,
+        email: `accepted${nextSeq()}@example.com`,
+        invitedById: other.id,
+        acceptedById: who.id,
+        status: 'accepted',
+        expiresAt: new Date(),
+      },
+    }),
+  'TeamInvite.email': async (who, other) =>
+    prisma.teamInvite.create({
+      data: {
+        teamId: (await createTeam()).id,
+        email: who.email!.toLowerCase(),
+        invitedById: other.id,
+        expiresAt: new Date(),
+      },
+    }),
   'TeamJoinRequest.volunteer': async (who) =>
     prisma.teamJoinRequest.create({
       data: { teamId: (await createTeam()).id, volunteerId: who.id },

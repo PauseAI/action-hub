@@ -89,6 +89,8 @@ export const EXPORTED_LINKS: readonly string[] = [
   'RejectedApplication.emailHash',
   'Session.volunteer',
   'SkillEndorsement.volunteer',
+  'TeamInvite.acceptedBy',
+  'TeamInvite.email',
   'TeamJoinRequest.volunteer',
   'TeamMembership.volunteer',
   'TeamSuggestion.suggestedBy',
@@ -137,6 +139,7 @@ export const OMITTED_LINKS: Readonly<Record<string, string>> = {
   'ProjectDeputy.appointedBy': STAFF_ACTION,
   'ProjectReviewRequest.requestedBy': STAFF_ACTION,
   'SkillEndorsement.endorsedBy': 'endorsements of other people',
+  'TeamInvite.invitedBy': "invites sent to other people's addresses",
   'TeamJoinRequest.reviewedBy': STAFF_ACTION,
   'TeamSuggestion.reviewedBy': STAFF_ACTION,
   'Volunteer.duplicateOf':

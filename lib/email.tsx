@@ -90,6 +90,9 @@ export function buildWelcomeAndConfirmHtml(name: string, confirmUrl: string): Pr
   return render(<WelcomeAndConfirmEmail name={name} confirmUrl={confirmUrl} appUrl={env.APP_URL} />)
 }
 
+/** The link that confirms an address with `token` (auth.verifyEmail). */
+export const confirmEmailUrl = (token: string) => `${env.APP_URL}/verify-email?token=${token}`
+
 export async function sendWelcomeAndConfirmEmail({
   to,
   token,
@@ -99,7 +102,7 @@ export async function sendWelcomeAndConfirmEmail({
   token: string
   name: string
 }): Promise<boolean> {
-  const confirmUrl = `${env.APP_URL}/verify-email?token=${token}`
+  const confirmUrl = confirmEmailUrl(token)
   return sendEssentialEmail(
     to,
     'Welcome to Action Hub: please confirm your email',
@@ -507,10 +510,12 @@ export function buildTeamInviteHtml(
   invitedBy: string,
   teamName: string,
   projectTitle: string | null,
+  confirmUrl: string | null = null,
 ): Promise<string> {
   return render(
     <TeamInviteEmail
       signupUrl={signupUrl}
+      confirmUrl={confirmUrl}
       invitedBy={invitedBy}
       teamName={teamName}
       projectTitle={projectTitle}
@@ -524,16 +529,19 @@ export async function sendTeamInviteEmail({
   invitedBy,
   teamName,
   projectTitle,
+  confirmUrl,
 }: {
   to: string
   invitedBy: string
   teamName: string
   projectTitle: string | null
+  /** For an address with an account still unconfirmed: its link to confirm, not to sign up. */
+  confirmUrl: string | null
 }): Promise<boolean> {
   return sendEmail(
     to,
     teamInviteSubject(invitedBy, teamName),
-    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle),
+    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle, confirmUrl),
   )
 }
 

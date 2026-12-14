@@ -12,8 +12,10 @@ import { z } from 'zod'
 import { prisma } from './prisma'
 import { audit } from './chapter-roles'
 import { hashEmail, type PromotionCandidate } from './auth'
-import { clearNotifications, notifyAdmins, notifyUser } from './notify'
-import { sendTeamInviteEmail } from './email'
+import { clearNotifications, createNotification, notifyUser } from './notify'
+import { randomBytes } from 'crypto'
+import { chapterCarers, globalAdminIds } from './chapter-access-server'
+import { confirmEmailUrl, sendApplicationApprovedEmail, sendTeamInviteEmail } from './email'
 import { logger } from './logger'
 import { ADVERTISABLE_STATUSES } from './project-status'
 import { TEAM_INVITE_DAYS, TEAM_INVITE_MAX } from './team-access'
@@ -78,7 +80,7 @@ export async function invitableProject(teamId: number, projectId: number) {
  * Returns how many invite emails could not be sent.
  */
 export async function inviteToTeam(args: {
-  team: { id: number; name: string }
+  team: { id: number; name: string; nationalChapterId: number | null }
   project: { id: number; title: string } | null
   emails: string[]
   inviter: { id: number; name: string }
@@ -100,29 +102,36 @@ export async function inviteToTeam(args: {
         duplicateOfId: true,
       },
     })
-    if (account && !mayJoin(account)) continue
-    if (!account && (await turnedDown(email))) continue
+    // Every address gets an invite, so the inviter's list looks the same whatever stands
+    // against one; acceptance refuses it then.
     await upsertInvite(team.id, project?.id ?? null, email, inviter.id, expiresAt)
+    if (account ? !mayJoin(account) : await turnedDown(email)) continue
     if (account?.emailConfirmed) {
       await acceptTeamInvites(account, { tell: true })
-    } else if (!account) {
-      const sent = await sendTeamInviteEmail({
-        to: email,
-        invitedBy: inviter.name,
-        teamName: team.name,
-        projectTitle: project?.title ?? null,
-      }).catch((e) => {
-        logger.error(e, '[TEAM_INVITE] email failed')
-        return false
-      })
-      if (!sent) unsent++
+      continue
     }
+    // Unconfirmed, they confirm their account's address; with none, they sign up with it.
+    const sent = await sendTeamInviteEmail({
+      to: email,
+      invitedBy: inviter.name,
+      teamName: team.name,
+      projectTitle: project?.title ?? null,
+      confirmUrl: account ? await freshConfirmUrl(account.id) : null,
+    }).catch((e) => {
+      logger.error(e, '[TEAM_INVITE] email failed')
+      return false
+    })
+    if (!sent) unsent++
   }
-  await notifyAdmins(
-    'team_invites_sent',
-    `${inviter.name} invited ${emails.length} ${emails.length === 1 ? 'person' : 'people'} to ${team.name}`,
-    emails.join(', '),
-    `/admin/teams/${team.id}`,
+  const title = `${inviter.name} invited ${emails.length} ${emails.length === 1 ? 'person' : 'people'} to ${team.name}`
+  const overseers = new Set([
+    ...(await globalAdminIds()),
+    ...(await chapterCarers(team.nationalChapterId)),
+  ])
+  await Promise.all(
+    [...overseers].map((id) =>
+      notifyUser(id, 'team_invites_sent', title, emails.join(', '), `/admin/teams/${team.id}`),
+    ),
   )
   return { unsent }
 }
@@ -158,13 +167,16 @@ async function upsertInvite(
   invitedById: number,
   expiresAt: Date,
 ) {
-  const pending = await prisma.teamInvite.findFirst({
-    where: { teamId, email, status: TeamInviteStatus.pending },
+  // Under the team's lock, so two invites at once make one row.
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM teams WHERE id = ${teamId} FOR UPDATE`
+    const pending = await tx.teamInvite.findFirst({
+      where: { teamId, email, status: TeamInviteStatus.pending },
+    })
+    const data = { projectId, invitedById, expiresAt }
+    if (pending) await tx.teamInvite.update({ where: { id: pending.id }, data })
+    else await tx.teamInvite.create({ data: { ...data, teamId, email } })
   })
-  const data = { projectId, invitedById, expiresAt }
-  return pending
-    ? prisma.teamInvite.update({ where: { id: pending.id }, data })
-    : prisma.teamInvite.create({ data: { ...data, teamId, email } })
 }
 
 /** The pending, unexpired invites to a confirmed address. */
@@ -180,11 +192,32 @@ function pendingInvitesFor(volunteer: Pick<PromotionCandidate, 'email' | 'emailC
   })
 }
 
-/** Whether confirming this address would accept a team invite. */
-export async function hasPendingTeamInvite(
-  volunteer: Pick<PromotionCandidate, 'email' | 'emailConfirmed'>,
+/** Whether confirming this address would have a team invite approve the account. */
+export async function wouldApproveByInvite(
+  volunteer: Pick<PromotionCandidate, 'id' | 'email' | 'emailConfirmed'>,
 ): Promise<boolean> {
-  return (await pendingInvitesFor(volunteer)).length > 0
+  if ((await pendingInvitesFor(volunteer)).length === 0) return false
+  const account = await prisma.volunteer.findUniqueOrThrow({
+    where: { id: volunteer.id },
+    select: { deletedAt: true, suspendedAt: true, approvalStatus: true, duplicateOfId: true },
+  })
+  return mayJoin(account) && APPROVABLE.includes(account.approvalStatus)
+}
+
+/** A new link to confirm the account's address, the ones before it void. */
+async function freshConfirmUrl(volunteerId: number) {
+  await prisma.emailVerificationToken.updateMany({
+    where: { volunteerId, usedAt: null },
+    data: { usedAt: new Date() },
+  })
+  const { token } = await prisma.emailVerificationToken.create({
+    data: {
+      volunteerId,
+      token: randomBytes(32).toString('hex'),
+      expiresAt: new Date(Date.now() + DAY_MS),
+    },
+  })
+  return confirmEmailUrl(token)
 }
 
 /**
@@ -219,6 +252,8 @@ export async function acceptTeamInvites(
     if (!result) continue
     approved ||= result.approved
     landing = result.projectId ? `/projects/${result.projectId}` : `/teams/${invite.teamId}`
+    // Already in the team, and on the project if it named one: nothing to tell anyone.
+    if (!result.joined) continue
     await notifyUser(
       invite.invitedById,
       'team_invite_accepted',
@@ -236,7 +271,12 @@ export async function acceptTeamInvites(
       )
     }
   }
-  if (approved) await clearNotifications('new_volunteer_signup', volunteer.id)
+  if (approved) {
+    await clearNotifications('new_volunteer_signup', volunteer.id)
+    // Confirming an address sends its own welcome (auth.verifyEmail); added from the team page,
+    // they hear of the approval as from a reviewer.
+    if (tell) await tellApproved(volunteer.id)
+  }
   return { approved, landing }
 }
 
@@ -274,7 +314,7 @@ async function accept(
     }
   }
 
-  await tx.teamMembership.createMany({
+  const { count: added } = await tx.teamMembership.createMany({
     data: { teamId: team.id, volunteerId },
     skipDuplicates: true,
   })
@@ -291,21 +331,31 @@ async function accept(
         select: { id: true, title: true },
       })
     : null
-  if (project) await joinProject(tx, project.id, volunteerId, invite.invitedById)
+  const onProject = project
+    ? await joinProject(tx, project.id, volunteerId, invite.invitedById)
+    : false
   return {
     approved,
+    joined: added > 0 || onProject,
     teamName: team.name,
     projectId: project?.id ?? null,
     projectTitle: project?.title ?? null,
   }
 }
 
-/** Puts the volunteer on the project as a helper, unless they are on it already. */
+/** What the project's owner decided against, which a team's invite does not undo. */
+const OWNER_REFUSED: InterestStatus[] = [InterestStatus.declined, InterestStatus.removed]
+
+/**
+ * Puts the volunteer on the project as a helper; whether this did. Someone already on it, or
+ * whom its owner turned down or took off, is left as they are.
+ */
 async function joinProject(tx: Tx, projectId: number, volunteerId: number, invitedById: number) {
   const existing = await tx.workItemInterest.findUnique({
     where: { volunteerId_workItemId: { volunteerId, workItemId: projectId } },
   })
-  if (existing?.status === InterestStatus.accepted) return
+  if (existing?.status === InterestStatus.accepted) return false
+  if (existing && OWNER_REFUSED.includes(existing.status)) return false
   const data = {
     status: InterestStatus.accepted,
     origin: InterestOrigin.added,
@@ -314,9 +364,34 @@ async function joinProject(tx: Tx, projectId: number, volunteerId: number, invit
   }
   if (existing) {
     await tx.workItemInterest.update({ where: { id: existing.id }, data })
+    // An invite or application waiting on someone is answered by this.
+    await tx.notification.deleteMany({
+      where: { type: { in: ['project_invite', 'new_interest'] }, entityId: existing.id },
+    })
   } else {
     await tx.workItemInterest.create({
       data: { ...data, volunteerId, workItemId: projectId, interestType: 'want_to_contribute' },
     })
+  }
+  return true
+}
+
+/** Tells someone approved from a team's page, as a reviewer's approval would (applications.ts). */
+async function tellApproved(volunteerId: number) {
+  const v = await prisma.volunteer.findUniqueOrThrow({
+    where: { id: volunteerId },
+    select: { name: true, email: true },
+  })
+  await createNotification(
+    volunteerId,
+    'application_approved',
+    'Approved: welcome to Action Hub',
+    'Next: pick a first task.',
+    '/projects',
+  )
+  if (v.email) {
+    sendApplicationApprovedEmail({ to: v.email, name: v.name }).catch((e) =>
+      logger.error(e, '[TEAM_INVITE] approved email failed'),
+    )
   }
 }

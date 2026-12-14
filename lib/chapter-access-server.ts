@@ -97,7 +97,10 @@ export async function chapterStaffIds(chapterId: number): Promise<number[]> {
  */
 export async function chapterCarers(chapterId: number | null): Promise<number[]> {
   const staff = chapterId === null ? [] : await chapterStaffIds(chapterId)
-  if (staff.length) return staff
+  return staff.length ? staff : globalAdminIds()
+}
+
+export async function globalAdminIds(): Promise<number[]> {
   const admins = await prisma.volunteer.findMany({
     where: globalAdminWhere(),
     select: { id: true },
