@@ -63,11 +63,7 @@ const TRACK_RECORD: { when: string; body: React.ReactNode }[] = [
         >
           The Wall Street Journal
         </TextLink>{' '}
-        and{' '}
-        <TextLink href="https://pauseai.uk/#news" target="_blank" rel="noopener noreferrer">
-          others
-        </TextLink>
-        .
+        and others.
       </>
     ),
   },
