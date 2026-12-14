@@ -438,7 +438,7 @@ async function inviterMayInvite(
   const membership = await tx.teamMembership.findUnique({
     where: { teamId_volunteerId: { teamId: team.id, volunteerId: inviter.id } },
   })
-  return canManageTeam(await loadAccess(inviter), team, membership?.role ?? null)
+  return canManageTeam(await loadAccess(inviter, tx), team, membership?.role ?? null)
 }
 
 /**

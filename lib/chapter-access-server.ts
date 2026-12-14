@@ -9,9 +9,12 @@ type AccessSubject = Pick<Volunteer, 'id' | 'email' | 'emailConfirmed' | 'isAdmi
  * A staff role counts only in the chapter the person belongs to; appointing and transferring
  * keep the two together, and a row that has drifted apart grants nothing.
  */
-export async function loadAccess(volunteer: AccessSubject | null): Promise<ChapterAccess> {
+export async function loadAccess(
+  volunteer: AccessSubject | null,
+  db: Pick<typeof prisma, 'volunteer'> = prisma,
+): Promise<ChapterAccess> {
   if (!volunteer) return NO_ACCESS
-  const row = await prisma.volunteer.findUnique({
+  const row = await db.volunteer.findUnique({
     where: { id: volunteer.id },
     select: {
       nationalChapterId: true,
