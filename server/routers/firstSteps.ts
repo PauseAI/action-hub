@@ -7,7 +7,7 @@ import { authedProcedure } from '../procedures'
 
 /**
  * The enabled steps for everyone, for `volunteer`'s country and for their chapter, leaving out
- * those for new volunteers only that were made before they joined.
+ * those for new volunteers only that were made before they signed up.
  */
 function stepsFor(volunteer: {
   country: string | null

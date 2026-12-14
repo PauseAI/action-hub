@@ -9,7 +9,7 @@ import {
   applyToJoinTeam,
   leaveTeam,
   adminAssignMemberDirectly,
-  adminToggleMemberLeader,
+  changeMemberRole,
   adminRemoveMember,
   adminReviewJoinRequest,
 } from '../actions/teams'
@@ -18,7 +18,7 @@ import { adminCreateProjectViaApi } from '../actions/projects'
 interface TeamMemberBody {
   id: number
   name: string
-  role: 'member' | 'leader'
+  role: 'member' | 'leader' | 'deputy'
 }
 interface TeamBody {
   id: number
@@ -240,30 +240,33 @@ test.describe('Teams', () => {
     expect(updated.members.map((m) => m.id)).toContain(recruit.id)
   })
 
-  test('Admin promotes a member to leader and can demote them back', async ({
+  test('Admin makes a member leader, and the leader makes another member a deputy', async ({
     adminPage,
+    volunteer,
     baseUrl,
+    snap,
   }) => {
     const teamName = fake.teamName()
     const team = await createTeamViaApi(baseUrl, teamName)
+    const leaderId = await getMyId(baseUrl, await volunteerToken(baseUrl, volunteer.page))
     const member = await createApprovedVolunteer(baseUrl)
-    await adminApi(baseUrl).teams.assignMember({
-      body: { teamId: team.id, volunteerId: member.id },
-    })
+    for (const volunteerId of [leaderId, member.id]) {
+      await adminApi(baseUrl).teams.assignMember({ body: { teamId: team.id, volunteerId } })
+    }
 
     await navigateToAdminTeamDetail(baseUrl, adminPage, team.id)
-    await adminToggleMemberLeader(adminPage, member.name)
+    await expect(adminPage.getByText('This team has no leader.', { exact: false })).toBeVisible()
+    await changeMemberRole(adminPage, volunteer.name, 'Make leader')
+    await expect(adminPage.getByText('Leader set')).toBeVisible()
 
-    await expect(async () => {
-      const updated = await getTeamByName(baseUrl, teamName)
-      expect(updated.members.find((m) => m.id === member.id)?.role).toBe('leader')
-    }).toPass({ timeout: 10_000 })
-
-    await adminToggleMemberLeader(adminPage, member.name)
-    await expect(async () => {
-      const updated = await getTeamByName(baseUrl, teamName)
-      expect(updated.members.find((m) => m.id === member.id)?.role).toBe('member')
-    }).toPass({ timeout: 10_000 })
+    await navigateToAdminTeamDetail(baseUrl, volunteer.page, team.id)
+    await expect(volunteer.page.getByRole('button', { name: 'Make leader' })).toHaveCount(0)
+    await changeMemberRole(volunteer.page, member.name, 'Make deputy')
+    await expect(volunteer.page.getByText('Made a deputy')).toBeVisible()
+    await snap(volunteer.page, 'leader has appointed a deputy')
+    const updated = await getTeamByName(baseUrl, teamName)
+    expect(updated.members.find((m) => m.id === member.id)?.role).toBe('deputy')
+    expect(updated.members.find((m) => m.id === leaderId)?.role).toBe('leader')
   })
 
   test('Admin removes a member from a team', async ({ adminPage, baseUrl }) => {

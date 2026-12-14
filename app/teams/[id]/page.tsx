@@ -15,6 +15,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import NotFoundCard from '@/components/NotFoundCard'
 import ContactButton from '@/components/ContactButton'
 import PersonName from '@/components/PersonName'
+import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 export default function TeamDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: idParam } = use(params)
@@ -80,6 +81,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   }
 
   const isMember = team.viewerRole !== null
+  const leader = team.runners.find((r) => r.role === 'leader')
 
   return (
     <main className="container py-5 pb-15 max-w-2xl">
@@ -90,13 +92,13 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
       <div className="flex items-start justify-between gap-4 mt-3 mb-2">
         <H1 className="m-0">
           {team.name}
-          {team.viewerRole === 'leader' && (
+          {runsTeam(team.viewerRole) && (
             <span className="text-xs px-2 py-0.5 ml-2 rounded-full font-medium bg-primary/10 text-primary align-middle">
-              Leader
+              {TEAM_ROLE_NAMES[team.viewerRole as TeamRole]}
             </span>
           )}
         </H1>
-        {team.viewerCanAdmin || team.viewerRole === 'leader' ? (
+        {team.viewerCanAdmin || runsTeam(team.viewerRole) ? (
           <Link className="text-primary-text underline" href={`/admin/teams/${team.id}`}>
             <Button size="sm" variant="secondary">
               Manage members
@@ -131,15 +133,16 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
 
       <P className="text-sm text-text-light mb-4">
         {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
-        {team.leaders.length > 0 && ` · Led by ${team.leaders.map((l) => l.name).join(', ')}`}
+        {leader && ` · Led by ${leader.name}`}
       </P>
-      {team.leaders.some((l) => l.id !== user.id) && (
-        <ul aria-label="Leaders" className="list-none p-0 m-0 mb-4 flex flex-col gap-2">
-          {team.leaders
+      {team.runners.some((r) => r.id !== user.id) && (
+        <ul aria-label="Leader and deputies" className="list-none p-0 m-0 mb-4 flex flex-col gap-2">
+          {team.runners
             .filter((l) => l.id !== user.id)
             .map((l) => (
               <li key={l.id} className="flex items-center gap-3 flex-wrap">
                 <PersonName id={l.id} name={l.name} />
+                <span className="text-sm text-text-light">{TEAM_ROLE_NAMES[l.role]}</span>
                 <ContactButton
                   volunteerId={l.id}
                   name={l.name}
@@ -161,11 +164,28 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
             {team.members.map((m) => (
               <li key={m.id}>
                 <PersonName id={m.id} name={m.name} />
-                {m.role === 'leader' && <span className="text-text-light"> (leader)</span>}
+                {runsTeam(m.role) && (
+                  <span className="text-text-light">
+                    {' '}
+                    ({TEAM_ROLE_NAMES[m.role].toLowerCase()})
+                  </span>
+                )}
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {(team.viewerCanAdmin ||
+        (team.viewerRole === 'leader' && team.nationalChapterId === user.access.chapterId)) && (
+        <div className="mb-4">
+          <Button
+            size="sm"
+            href={`${team.viewerCanAdmin ? '/admin/projects/new' : '/suggest/new'}?team=${team.id}`}
+          >
+            New project for this team
+          </Button>
+        </div>
       )}
 
       {team.projects.length > 0 && (

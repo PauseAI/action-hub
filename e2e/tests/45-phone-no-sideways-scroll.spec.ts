@@ -74,7 +74,7 @@ test.describe('Phone layout', () => {
     }
 
     const anon = await browser.newPage({ viewport: PHONE })
-    for (const path of ['/', '/login', '/signup', '/forgot-password']) {
+    for (const path of ['/', '/login', '/signup', '/forgot-password', '/terms']) {
       await expectNoSidewaysScroll(anon, `${baseUrl}${path}`)
     }
     await anon.close()

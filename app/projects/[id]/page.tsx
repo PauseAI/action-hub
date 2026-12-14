@@ -108,6 +108,7 @@ import WorkItemCard from '@/components/WorkItemCard'
 import NewTaskForm, { type NewTask } from '@/components/NewTaskForm'
 import { helperSummary } from '@/lib/helper-summary'
 import { BLEED, SECTION_CARD } from '@/lib/ui-classes'
+import { DEFAULT_PRIORITY, PRIORITIES, PRIORITY_OPTIONS } from '@/lib/project-priority'
 import { TASK_FILTERS, type TaskFilter } from '@/lib/task-list-order'
 import TaskStatusBar, { taskFilterHash } from '@/components/TaskStatusBar'
 import PersonName from '@/components/PersonName'
@@ -803,6 +804,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const [reviewStatus, setReviewStatus] = useState('approved')
   const [reviewMessage, setReviewMessage] = useState('')
   const [reviewDone, setReviewDone] = useState(false)
+  // What the reviewer picks; until then, what the project has.
+  const [reviewUrgency, setReviewUrgency] = useState<string | null>(null)
+  const [reviewTeamId, setReviewTeamId] = useState<string | null>(null)
 
   // Contact owner
   const [showContactModal, setShowContactModal] = useState(false)
@@ -834,6 +838,15 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const project = projectRaw
   const canClaimTasks = project?.canClaimTasks ?? false
   useDocumentTitle(project?.title)
+
+  // The reviewer puts a proposal in one of its chapter's teams.
+  const inReview =
+    project?.status === ProjectStatus.pending_review ||
+    project?.status === ProjectStatus.needs_discussion
+  const { data: teamsData } = useQuery({
+    ...orpc.teams.list.queryOptions(),
+    enabled: Boolean(project?.viewerCanAdmin && inReview),
+  })
 
   // Only loaded once the Timeline tab is opened — it carries the computed schedule and the
   // dependency edges the List view doesn't need.
@@ -1173,6 +1186,11 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   // Org-proposed projects are attributed to the org, not to the admin who filed them.
   const proposer = proposerDisplay(project)
   const isOwnerOrAdmin = isOwner || isAdmin
+  const reviewPriority = reviewUrgency ?? project.urgency ?? DEFAULT_PRIORITY
+  const reviewTeam = reviewTeamId ?? (project.teamId ? String(project.teamId) : '')
+  const reviewTeams = (teamsData?.teams ?? []).filter(
+    (t) => t.nationalChapterId === project.nationalChapterId || String(t.id) === reviewTeam,
+  )
   const isDeputy = project.isDeputy
   // What the server will let the viewer do here (lib/permissions.ts).
   const may = (permission: Permission) => project.permissions.includes(permission)
@@ -1537,6 +1555,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     reviewMutation.mutate({
       id: parseInt(idParam, 10),
       status: reviewStatus as 'approved' | 'needs_discussion',
+      // Only what the reviewer chose: what the project already has may predate these rules.
+      ...(reviewUrgency !== null ? { urgency: reviewUrgency as (typeof PRIORITIES)[number] } : {}),
+      ...(reviewTeamId !== null ? { teamId: reviewTeamId ? Number(reviewTeamId) : null } : {}),
       ...(reviewStatus === 'needs_discussion' ? { comment: reviewMessage } : {}),
     })
   }
@@ -1925,54 +1946,73 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   // Admins review a proposal and record a finished project's outcome above the tab content.
   const adminCards = (
     <>
-      {isAdmin &&
-        (project.status === ProjectStatus.pending_review ||
-          project.status === ProjectStatus.needs_discussion) &&
-        !reviewDone && (
-          <div className={card}>
-            <H2>Review project</H2>
-            <form onSubmit={handleSubmitReview}>
+      {isAdmin && inReview && !reviewDone && (
+        <div className={card}>
+          <H2>Review project</H2>
+          <form onSubmit={handleSubmitReview}>
+            <div className="mb-5">
+              <FormLabel className="flex items-center gap-2 cursor-pointer mb-2 font-normal">
+                <input
+                  type="radio"
+                  name="review_status"
+                  value="approved"
+                  checked={reviewStatus === 'approved'}
+                  onChange={() => setReviewStatus('approved')}
+                />
+                Approve
+              </FormLabel>
+              <FormLabel className="flex items-center gap-2 cursor-pointer font-normal">
+                <input
+                  type="radio"
+                  name="review_status"
+                  value="needs_discussion"
+                  checked={reviewStatus === 'needs_discussion'}
+                  onChange={() => setReviewStatus('needs_discussion')}
+                />
+                Ask for changes
+              </FormLabel>
+            </div>
+            <div className="grid grid-cols-2 gap-5 mb-5 max-[600px]:grid-cols-1">
+              <FilterDropdown
+                id="review-priority"
+                label="Priority"
+                ariaLabel="Select priority"
+                value={reviewPriority}
+                options={PRIORITY_OPTIONS}
+                onChange={setReviewUrgency}
+              />
+              <FilterDropdown
+                id="review-team"
+                label="Team"
+                ariaLabel="Select team"
+                value={reviewTeam}
+                options={[
+                  { value: '', label: 'No team: visible to everyone' },
+                  ...reviewTeams.map((t) => ({ value: String(t.id), label: t.name })),
+                ]}
+                onChange={setReviewTeamId}
+                searchable
+              />
+            </div>
+            {reviewStatus === 'needs_discussion' && (
               <div className="mb-5">
-                <FormLabel className="flex items-center gap-2 cursor-pointer mb-2 font-normal">
-                  <input
-                    type="radio"
-                    name="review_status"
-                    value="approved"
-                    checked={reviewStatus === 'approved'}
-                    onChange={() => setReviewStatus('approved')}
-                  />
-                  Approve
-                </FormLabel>
-                <FormLabel className="flex items-center gap-2 cursor-pointer font-normal">
-                  <input
-                    type="radio"
-                    name="review_status"
-                    value="needs_discussion"
-                    checked={reviewStatus === 'needs_discussion'}
-                    onChange={() => setReviewStatus('needs_discussion')}
-                  />
-                  Ask for changes
-                </FormLabel>
+                <FormLabel htmlFor="review-message">Message to proposer</FormLabel>
+                <Textarea
+                  id="review-message"
+                  aria-label="Message to proposer"
+                  rows={3}
+                  value={reviewMessage}
+                  onChange={(e) => setReviewMessage(e.target.value)}
+                  placeholder="What needs to change before it goes live?"
+                />
               </div>
-              {reviewStatus === 'needs_discussion' && (
-                <div className="mb-5">
-                  <FormLabel htmlFor="review-message">Message to proposer</FormLabel>
-                  <Textarea
-                    id="review-message"
-                    aria-label="Message to proposer"
-                    rows={3}
-                    value={reviewMessage}
-                    onChange={(e) => setReviewMessage(e.target.value)}
-                    placeholder="What needs to change before it goes live?"
-                  />
-                </div>
-              )}
-              <Button type="submit" disabled={reviewMutation.isPending}>
-                {reviewMutation.isPending ? 'Submitting…' : 'Submit review'}
-              </Button>
-            </form>
-          </div>
-        )}
+            )}
+            <Button type="submit" disabled={reviewMutation.isPending}>
+              {reviewMutation.isPending ? 'Submitting…' : 'Submit review'}
+            </Button>
+          </form>
+        </div>
+      )}
 
       {/* Record outcome */}
       {isAdmin && project.status === ProjectStatus.completed && !project.outcome && (

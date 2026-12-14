@@ -15,7 +15,7 @@ describe('concurrent upserts', () => {
     const c = clientAs(admin)
     await Promise.all([
       c.teams.assignMember({ teamId: team.id, volunteerId: vol.id }),
-      c.teams.assignMember({ teamId: team.id, volunteerId: vol.id, role: 'leader' }),
+      c.teams.assignMember({ teamId: team.id, volunteerId: vol.id }),
     ])
     expect(await prisma.teamMembership.count({ where: { teamId: team.id } })).toBe(1)
   })

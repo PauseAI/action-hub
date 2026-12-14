@@ -78,7 +78,8 @@ import { formatDateShort } from '@/lib/format-date'
 import { awaitsOwnerReview } from '@/lib/task-review'
 import { handedIn } from '@/lib/overdue'
 import { canReach } from '@/lib/contact'
-import { assertTeamInChapter, projectLocation } from '@/lib/project-location'
+import { assertLeadsTeam, assertTeamInChapter, projectLocation } from '@/lib/project-location'
+import { DEFAULT_PRIORITY } from '@/lib/project-priority'
 import { chapterCarers, chapterNarrowing, chapterNarrowingSql } from '@/lib/chapter-access-server'
 import { audit } from '@/lib/chapter-roles'
 import { isStaff, pickerChapter, type ChapterAccess } from '@/lib/chapter-access'
@@ -143,6 +144,9 @@ async function canReachProject(
 ): Promise<boolean> {
   return canSeeProjectScope(project, volunteer)
 }
+
+const priorityIsReviewers = () =>
+  new ORPCError('FORBIDDEN', { message: "A project's priority is set by its reviewers" })
 
 /** Throws unless `person` belongs to the project's chapter; a global admin brings in anyone. */
 function assertInProjectChapter(
@@ -1340,6 +1344,14 @@ export const projectsRouter = {
 
     const { chapterChanged: _, ...location } = await projectLocation(context.access, input)
     await assertTeamInChapter(context.access, input.teamId, location.nationalChapterId)
+    const triages = can(viewerOf(context), 'project.triage', {
+      type: 'chapter',
+      chapterId: location.nationalChapterId,
+    })
+    if (!triages) {
+      if ((input.urgency ?? DEFAULT_PRIORITY) !== DEFAULT_PRIORITY) throw priorityIsReviewers()
+      if (input.teamId) await assertLeadsTeam(volunteer.id, input.teamId)
+    }
     const project = await prisma.$transaction(async (tx) => {
       const newProject = await tx.workItem.create({
         data: {
@@ -1354,7 +1366,7 @@ export const projectsRouter = {
           projectType: input.projectType ?? null,
           estimatedDuration: input.estimatedDuration ?? null,
           timeCommitmentHoursPerWeek: input.timeCommitmentHoursPerWeek ?? null,
-          urgency: input.urgency ?? 'medium',
+          urgency: input.urgency ?? DEFAULT_PRIORITY,
           collaborationLink: input.collaborationLink ?? null,
           ...scheduleOnCreate,
           ...location,
@@ -2056,6 +2068,11 @@ export const projectsRouter = {
       // still a draft — the "I want to lead this project" choice from the create form.
       const canReassign = can(viewer, 'project.manage', resource)
 
+      // Its reviewers set the priority, and put a proposal in a team unless its proposer leads one.
+      const triages = can(viewer, 'project.triage', resource)
+      if (body.urgency !== undefined && body.urgency !== project.urgency && !triages) {
+        throw priorityIsReviewers()
+      }
       if (body.teamId !== undefined && body.teamId !== project.teamId) {
         if (!canReassign) {
           throw new ORPCError('FORBIDDEN', {
@@ -2063,6 +2080,11 @@ export const projectsRouter = {
           })
         }
         await assertTeamInChapter(context.access, body.teamId, project.nationalChapterId)
+        if (!triages && UNAPPROVED_STATUSES.includes(project.status)) {
+          for (const team of [project.teamId, body.teamId]) {
+            if (team !== null) await assertLeadsTeam(volunteer.id, team)
+          }
+        }
         data.teamId = body.teamId
       }
 

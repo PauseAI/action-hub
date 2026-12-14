@@ -38,6 +38,10 @@ test.describe('Authentication: Signup & Login', () => {
       await page.getByLabel('Your application').fill(applicationMessage)
       await page.getByLabel('Hours per week').fill('5')
       await expect(page.getByLabel('Show me in the volunteer directory')).toBeChecked()
+      await expect(page.getByRole('link', { name: 'terms of service' })).toHaveAttribute(
+        'href',
+        '/terms',
+      )
       await snap(page, 'application step')
       await page.getByRole('button', { name: 'Submit application' }).click()
       await expect(page).toHaveURL(`${baseUrl}/dashboard`, { timeout: 10_000 })

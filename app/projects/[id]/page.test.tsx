@@ -1417,10 +1417,22 @@ describe('project page — admin', () => {
     await screen.findByText('Changes requested.')
     await waitFor(async () => expect((await row(pending.id)).status).toBe('needs_discussion'))
     cleanup()
+    const team = await createTeam({ nationalChapterId: pending.nationalChapterId })
     await mount(pending.id, admin)
     await screen.findByRole('heading', { name: 'Proposal' })
+    // The reviewer sets its priority and puts it in a team as they approve it.
+    expect(screen.getByRole('button', { name: 'Select priority' })).toHaveTextContent('Medium')
+    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
+    await userEvent.click(screen.getByRole('option', { name: /High/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select team' }))
+    await userEvent.click(await screen.findByRole('option', { name: team.name }))
     fireEvent.submit(screen.getByLabelText(/approve/i).closest('form')!)
     await screen.findByText('Project approved!')
+    expect(await row(pending.id)).toMatchObject({
+      status: 'ready',
+      urgency: 'high',
+      teamId: team.id,
+    })
 
     // The pencil beside the Owner chip opens a search of the directory, ready to type into.
     const ownerSearch = () => screen.queryByRole('searchbox', { name: 'New owner' })

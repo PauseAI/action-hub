@@ -1,0 +1,37 @@
+/**
+ * Who runs a team. It has at most one leader, whom only a global admin sets or removes, and the
+ * leader appoints deputies. The leader and deputies run the team: its details, join requests and
+ * members. Only the leader appoints deputies, and only a global admin changes the leader. The
+ * team's chapter's staff and global admins hold every power the leader does.
+ *
+ * Pure, so the client can make the same decisions the server does.
+ */
+import type { ChapterAccess } from './chapter-access'
+import { canAdminChapter } from './chapter-access'
+
+export type TeamRole = 'member' | 'leader' | 'deputy'
+
+export const TEAM_ROLE_NAMES: Record<TeamRole, string> = {
+  leader: 'Leader',
+  deputy: 'Deputy',
+  member: 'Member',
+}
+
+/** The roles that run a team. */
+export const TEAM_RUNNER_ROLES: TeamRole[] = ['leader', 'deputy']
+
+export const runsTeam = (role: TeamRole | null | undefined) =>
+  role === 'leader' || role === 'deputy'
+
+type Team = { nationalChapterId: number | null }
+
+/** Edit the team, review its join requests, add and remove its members. */
+export function canManageTeam(access: ChapterAccess, team: Team, role: TeamRole | null) {
+  return canAdminChapter(access, team.nationalChapterId) || runsTeam(role)
+}
+
+export function canAppointTeamDeputies(access: ChapterAccess, team: Team, role: TeamRole | null) {
+  return canAdminChapter(access, team.nationalChapterId) || role === 'leader'
+}
+
+export const canSetTeamLeader = (access: ChapterAccess) => access.globalAdmin

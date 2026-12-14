@@ -101,6 +101,10 @@ enum ChapterAuditAction {
   MEMBER_SUSPENDED
   MEMBER_UNSUSPENDED
   TRANSFER_REQUESTED
+  TEAM_LEADER_APPOINTED
+  TEAM_LEADER_REMOVED
+  TEAM_DEPUTY_APPOINTED
+  TEAM_DEPUTY_REMOVED
 }
 
 /// One country's members and the people who run it. A volunteer with no chapter is in the
@@ -986,9 +990,12 @@ enum TeamSuggestionStatus {
   declined
 }
 
+/// A team has at most one leader, whom only a global admin sets (lib/team-roles.ts). The
+/// leader appoints deputies, who run the team alongside them.
 enum TeamMembershipRole {
   member
   leader
+  deputy
 }
 
 enum TeamJoinRequestStatus {

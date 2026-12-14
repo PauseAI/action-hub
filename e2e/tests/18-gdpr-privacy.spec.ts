@@ -249,4 +249,32 @@ test.describe('GDPR & Privacy', () => {
       await ctx2.close()
     }
   })
+
+  test('Visitor reads the terms of service from the footer, and reaches the privacy policy', async ({
+    browser,
+    baseUrl,
+  }) => {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    try {
+      await page.goto(`${baseUrl}/login`)
+      await page.getByRole('contentinfo').getByRole('link', { name: 'Terms' }).click()
+      await expect(page).toHaveURL(`${baseUrl}/terms`)
+      await expect(page.getByRole('heading', { name: 'Terms of service', level: 1 })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Code of Conduct' }).first()).toHaveAttribute(
+        'href',
+        'https://pauseai.info/code-of-conduct',
+      )
+      await page.getByRole('main').getByRole('link', { name: 'privacy policy' }).first().click()
+      await expect(page.getByRole('heading', { name: 'Privacy & data' })).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(page.getByRole('link', { name: 'Terms of service' })).toHaveAttribute(
+        'href',
+        '/terms',
+      )
+    } finally {
+      await context.close()
+    }
+  })
 })

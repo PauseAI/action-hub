@@ -11,6 +11,7 @@ import {
   createTeam,
   createChapter,
   createMember,
+  createChapterLead,
   createLocalGroup,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
@@ -367,6 +368,117 @@ describe('ProjectEditor — new volunteer proposal', () => {
   })
 })
 
+/** Types enough for a new project to save itself, and returns it once it has. */
+async function writeDraft(creatorId: number) {
+  await userEvent.type(screen.getByLabelText('Project title'), 'Team idea')
+  await userEvent.type(screen.getByLabelText('Description'), 'Enough words to save a draft.')
+  return waitFor(() => prisma.workItem.findFirstOrThrow({ where: { creatorId } }), {
+    timeout: 20_000,
+  })
+}
+
+describe('ProjectEditor — priority, type and team on a proposal', () => {
+  it('leaves them to the reviewers when the proposer leads no team', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({ data: { teamId: team.id, volunteerId: me.id } })
+    await mount({ variant: 'volunteer' }, me)
+    await screen.findByLabelText('Project title')
+    // The team list has loaded by the time a draft exists.
+    const draft = await writeDraft(me.id)
+    expect(draft).toMatchObject({ urgency: 'medium', teamId: null })
+    for (const name of ['Select priority', 'Select project type', 'Select team'])
+      expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+
+  it('starts a team leader in the one team they lead, and offers only teams they lead', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const [led, joined] = [
+      await createTeam({ nationalChapterId: chapter.id }),
+      await createTeam({ nationalChapterId: chapter.id }),
+    ]
+    await prisma.teamMembership.createMany({
+      data: [
+        { teamId: led.id, volunteerId: me.id, role: 'leader' },
+        { teamId: joined.id, volunteerId: me.id },
+      ],
+    })
+    await mount({ variant: 'volunteer' }, me)
+    // The team list loads after the form, and the default follows it.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(led.name),
+    )
+    expect(screen.queryByRole('button', { name: 'Select priority' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Select team' }))
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'No team: visible to everyone',
+      led.name,
+    ])
+    await userEvent.keyboard('{Escape}')
+    expect((await writeDraft(me.id)).teamId).toBe(led.id)
+  })
+
+  it('offers no team a leader leads in another chapter, nor moves one a reviewer chose', async () => {
+    const [chapter, other] = [await createChapter(), await createChapter()]
+    const me = await createMember(chapter)
+    const abroad = await createTeam({ nationalChapterId: other.id })
+    const chosen = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({
+      data: { teamId: abroad.id, volunteerId: me.id, role: 'leader' },
+    })
+    await mount({ variant: 'volunteer', teamId: abroad.id }, me)
+    await screen.findByLabelText('Project title')
+    expect((await writeDraft(me.id)).teamId).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+
+    cleanup()
+    const project = await createProject({
+      creatorId: me.id,
+      assigneeId: me.id,
+      status: 'needs_discussion',
+      nationalChapterId: chapter.id,
+      teamId: chosen.id,
+      title: 'Placed',
+    })
+    await mount({ projectId: project.id }, me)
+    await screen.findByDisplayValue('Placed')
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+  })
+
+  it('puts a global admin’s project in the chapter of the team it was opened from', async () => {
+    const admin = await createAdmin()
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await mount({ variant: 'admin', teamId: team.id }, admin)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select chapter' })).toHaveTextContent(
+        chapter.name,
+      ),
+    )
+    expect(await writeDraft(admin.id)).toMatchObject({
+      teamId: team.id,
+      nationalChapterId: chapter.id,
+    })
+  })
+
+  it('starts in the team it was opened from, and lets staff set the priority', async () => {
+    const chapter = await createChapter()
+    const me = await createChapterLead(chapter)
+    await createTeam({ nationalChapterId: chapter.id })
+    const second = await createTeam({ nationalChapterId: chapter.id })
+    await mount({ variant: 'volunteer', teamId: second.id }, me)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(second.name),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
+    await userEvent.click(screen.getByRole('option', { name: /High/ }))
+    expect(screen.getByRole('button', { name: 'Select project type' })).toBeInTheDocument()
+    expect(await writeDraft(me.id)).toMatchObject({ teamId: second.id, urgency: 'high' })
+  })
+})
+
 describe('ProjectEditor — a first task typed while the autosave lands', () => {
   it('keeps what was typed while the new draft loads', async () => {
     const admin = await createAdmin()
@@ -432,7 +544,7 @@ describe('ProjectEditor — editing an existing project', () => {
       country: chapter.country,
       nationalChapterId: chapter.id,
     })
-    const me = await createMember(chapter)
+    const me = await createChapterLead(chapter)
     const team = await createTeam({ nationalChapterId: chapter.id })
     const skill = await createSkill()
     // An org draft has the whole form: it skips review and Planning.
@@ -620,8 +732,8 @@ describe('ProjectEditor — editing an existing project', () => {
       `/projects/${project.id}`,
     )
     // Dropdowns are not disabled, so a change reaches the server and is refused there.
-    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
-    await userEvent.click(screen.getByRole('option', { name: /Low/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select where the project happens' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Remote' }))
     expect(await screen.findByText('Not authorized to edit this project')).toBeInTheDocument()
     await userEvent.click(
       await screen.findByLabelText((await prisma.skill.findFirstOrThrow()).name),

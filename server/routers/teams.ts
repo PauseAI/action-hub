@@ -4,6 +4,14 @@ import { prisma } from '@/lib/prisma'
 import { assertActive, assertActiveById } from '@/lib/suspension'
 import type { Prisma } from '@/generated/prisma/client'
 import { canAdminChapter, inChapter, type ChapterAccess } from '@/lib/chapter-access'
+import {
+  canAppointTeamDeputies,
+  canManageTeam,
+  canSetTeamLeader,
+  runsTeam,
+  type TeamRole,
+} from '@/lib/team-access'
+import { removeTeamMember, setTeamDeputy } from '@/lib/team-roles'
 import { clearNotifications, notifyUser } from '@/lib/notify'
 import { html } from '@/lib/email'
 import { TeamBodySchema } from '@/lib/schemas'
@@ -12,15 +20,17 @@ import { contactRelations, type ContactRelations } from '@/lib/contact'
 import { ADVERTISABLE_STATUSES } from '@/lib/project-status'
 import { TeamMembershipRole, TeamJoinRequestStatus, WorkItemType } from '@/generated/prisma/enums'
 
-const leaderIds = (teams: { members: { volunteerId: number; role: TeamMembershipRole }[] }[]) =>
-  teams.flatMap((t) =>
-    t.members.filter((m) => m.role === TeamMembershipRole.leader).map((m) => m.volunteerId),
-  )
+const runnerIds = (teams: { members: { volunteerId: number; role: TeamMembershipRole }[] }[]) =>
+  teams.flatMap((t) => t.members.filter((m) => runsTeam(m.role)).map((m) => m.volunteerId))
+
+/** The leader first, then the deputies. */
+const RUNNER_ORDER: Record<TeamRole, number> = { leader: 0, deputy: 1, member: 2 }
 
 function serializeTeam(
   team: {
     id: number
     name: string
+    nationalChapterId: number | null
     description: string | null
     lumaUrl: string | null
     docUrl: string | null
@@ -45,15 +55,19 @@ function serializeTeam(
   return {
     id: team.id,
     name: team.name,
+    nationalChapterId: team.nationalChapterId,
     description: team.description,
     lumaUrl: isPrivy ? team.lumaUrl : null,
     docUrl: isPrivy ? team.docUrl : null,
     memberCount: team.members.length,
-    leaders: team.members
-      .filter((m) => m.role === TeamMembershipRole.leader)
+    // Who to ask about the team: its leader and deputies.
+    runners: team.members
+      .filter((m) => runsTeam(m.role))
+      .sort((a, b) => RUNNER_ORDER[a.role] - RUNNER_ORDER[b.role])
       .map((m) => ({
         id: m.volunteer.id,
         name: m.volunteer.name,
+        role: m.role,
         canMessage: m.volunteer.id !== viewerId && relations.reachable.has(m.volunteer.id),
         canRequestContact:
           m.volunteer.id !== viewerId &&
@@ -82,22 +96,25 @@ async function findTeam(teamId: number) {
   return team
 }
 
-/**
- * Team leader (of this team), its chapter's staff or a global admin — who may review join
- * requests and manage membership.
- */
+async function roleIn(teamId: number, volunteerId: number): Promise<TeamRole | null> {
+  const membership = await prisma.teamMembership.findUnique({
+    where: { teamId_volunteerId: { teamId, volunteerId } },
+    select: { role: true },
+  })
+  return membership?.role ?? null
+}
+
+/** Refuses anyone who may not manage the team (canManageTeam); the viewer's role in it otherwise. */
 async function assertCanManageTeam(
   team: { id: number; nationalChapterId: number | null },
   volunteer: { id: number },
   access: ChapterAccess,
 ) {
-  if (canAdminChapter(access, team.nationalChapterId)) return
-  const membership = await prisma.teamMembership.findUnique({
-    where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
-  })
-  if (membership?.role !== TeamMembershipRole.leader) {
-    throw new ORPCError('FORBIDDEN', { message: 'Only a team leader or admin can do this' })
+  const role = await roleIn(team.id, volunteer.id)
+  if (!canManageTeam(access, team, role)) {
+    throw new ORPCError('FORBIDDEN', { message: 'Only a team leader, deputy or admin can do this' })
   }
+  return role
 }
 
 /** A team reaches its chapter's members, and anyone already in it. */
@@ -134,7 +151,7 @@ export const teamsRouter = {
         })
       : []
     const pendingByTeam = new Map(pendingRequests.map((r) => [r.teamId, r.status]))
-    const relations = await contactRelations(context.volunteer, context.access, leaderIds(teams))
+    const relations = await contactRelations(context.volunteer, context.access, runnerIds(teams))
     return {
       teams: teams.map((t) =>
         serializeTeam(
@@ -181,14 +198,14 @@ export const teamsRouter = {
         : null
       return serializeTeam(
         team,
-        await contactRelations(context.volunteer, context.access, leaderIds([team])),
+        await contactRelations(context.volunteer, context.access, runnerIds([team])),
         viewerId,
         pending?.status ?? null,
         canAdminChapter(context.access, team.nationalChapterId),
       )
     }),
 
-  /** Full team detail for management — admin or that team's leader only. */
+  /** Full team detail for whoever may manage it (canManageTeam). */
   getManageable: approvedProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
@@ -199,7 +216,7 @@ export const teamsRouter = {
         },
       })
       if (!team) throw new ORPCError('NOT_FOUND', { message: 'Team not found' })
-      await assertCanManageTeam(team, context.volunteer, context.access)
+      const role = await assertCanManageTeam(team, context.volunteer, context.access)
       return {
         id: team.id,
         name: team.name,
@@ -208,6 +225,9 @@ export const teamsRouter = {
         docUrl: team.docUrl,
         nationalChapterId: team.nationalChapterId,
         viewerCanAdmin: canAdminChapter(context.access, team.nationalChapterId),
+        viewerRole: role,
+        viewerCanAppointDeputies: canAppointTeamDeputies(context.access, team, role),
+        viewerCanSetLeader: canSetTeamLeader(context.access),
         members: team.members.map((m) => ({
           id: m.volunteer.id,
           name: m.volunteer.name,
@@ -217,7 +237,7 @@ export const teamsRouter = {
       }
     }),
 
-  /** Edit team details — admin or that team's leader only. Deleting a team stays admin-only. */
+  /** Edit team details (canManageTeam). Deleting a team stays admin-only. */
   update: approvedProcedure
     .input(z.object({ id: z.number().int() }).merge(TeamBodySchema))
     .handler(async ({ input, context }) => {
@@ -269,11 +289,14 @@ export const teamsRouter = {
         },
       })
 
-      const leaders = await prisma.teamMembership.findMany({
-        where: { teamId: input.id, role: TeamMembershipRole.leader },
+      const runners = await prisma.teamMembership.findMany({
+        where: {
+          teamId: input.id,
+          role: { in: [TeamMembershipRole.leader, TeamMembershipRole.deputy] },
+        },
         select: { volunteerId: true },
       })
-      const recipientIds = leaders.length > 0 ? leaders.map((l) => l.volunteerId) : null
+      const recipientIds = runners.length > 0 ? runners.map((l) => l.volunteerId) : null
       if (recipientIds) {
         const title = `${context.volunteer.name} applied to join ${team.name}`
         await Promise.all(
@@ -367,7 +390,7 @@ export const teamsRouter = {
           : []),
       ])
 
-      // Every leader was told; once one answers, the request leaves each of their inboxes.
+      // The leader and deputies were all told; once one answers, it leaves each of their inboxes.
       await clearNotifications('team_join_request', request.id)
       const team = await prisma.team.findUnique({ where: { id: request.teamId } })
       await notifyUser(
@@ -383,15 +406,9 @@ export const teamsRouter = {
       return { message: `Request ${input.action === 'accept' ? 'accepted' : 'declined'}` }
     }),
 
-  /** Admin or team leader adds a volunteer directly — skips the apply/review flow. */
+  /** Whoever manages the team adds a volunteer directly, skipping the apply/review flow. */
   assignMember: approvedProcedure
-    .input(
-      z.object({
-        teamId: z.number().int(),
-        volunteerId: z.number().int(),
-        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.leader]).optional(),
-      }),
-    )
+    .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int() }))
     .handler(async ({ input, context }) => {
       await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
       const volunteer = await prisma.volunteer.findUnique({ where: { id: input.volunteerId } })
@@ -401,55 +418,38 @@ export const teamsRouter = {
       if (!context.access.globalAdmin && volunteer.nationalChapterId !== team.nationalChapterId) {
         throw new ORPCError('BAD_REQUEST', { message: 'They are in another national chapter' })
       }
-
-      // Prisma only issues a single, race-safe `INSERT … ON CONFLICT` when `update` has
-      // something to set; an empty update falls back to select-then-insert, which two
-      // concurrent requests can both pass.
-      if (input.role) {
-        await prisma.teamMembership.upsert({
-          where: { teamId_volunteerId: { teamId: input.teamId, volunteerId: input.volunteerId } },
-          create: { teamId: input.teamId, volunteerId: input.volunteerId, role: input.role },
-          update: { role: input.role },
-        })
-      } else {
-        await prisma.teamMembership.createMany({
-          data: { teamId: input.teamId, volunteerId: input.volunteerId },
-          skipDuplicates: true,
-        })
-      }
+      await prisma.teamMembership.createMany({
+        data: { teamId: input.teamId, volunteerId: input.volunteerId },
+        skipDuplicates: true,
+      })
       return { message: 'Volunteer added to team' }
     }),
 
+  /** Makes a member a deputy or a deputy a member (canAppointTeamDeputies). */
   setMemberRole: approvedProcedure
     .input(
       z.object({
         teamId: z.number().int(),
         volunteerId: z.number().int(),
-        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.leader]),
+        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.deputy]),
       }),
     )
     .handler(async ({ input, context }) => {
-      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
-      const membership = await prisma.teamMembership.findUnique({
-        where: { teamId_volunteerId: { teamId: input.teamId, volunteerId: input.volunteerId } },
-      })
-      if (!membership) throw new ORPCError('NOT_FOUND', { message: 'Not a team member' })
-      if (input.role === TeamMembershipRole.leader) await assertActiveById(input.volunteerId)
-
-      await prisma.teamMembership.update({
-        where: { id: membership.id },
-        data: { role: input.role },
-      })
+      const actor = { id: context.volunteer.id, access: context.access }
+      const deputy = input.role === TeamMembershipRole.deputy
+      await prisma.$transaction((tx) =>
+        setTeamDeputy(tx, input.teamId, input.volunteerId, deputy, actor),
+      )
       return { message: 'Role updated' }
     }),
 
   removeMember: approvedProcedure
     .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int() }))
     .handler(async ({ input, context }) => {
-      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
-      await prisma.teamMembership.deleteMany({
-        where: { teamId: input.teamId, volunteerId: input.volunteerId },
-      })
+      const actor = { id: context.volunteer.id, access: context.access }
+      await prisma.$transaction((tx) =>
+        removeTeamMember(tx, input.teamId, input.volunteerId, actor),
+      )
       return { message: 'Member removed' }
     }),
 }

@@ -9,6 +9,7 @@ import {
   TASK_RELEASE_AFTER_DAYS,
   TASK_REMINDER_AFTER_DAYS,
 } from '@/lib/staleness'
+import { OPERATOR } from '@/lib/operator'
 import { ExportData, LogInPrompt } from './account-actions'
 
 /** Stichting PauseAI's privacy inbox, a group that reaches the people who handle data requests. */
@@ -225,12 +226,12 @@ export default function PrivacyPage() {
               </li>
             </ul>
             <P className="text-text-light mt-4">
-              <strong>Data Controller:</strong> Stichting PauseAI (PauseAI Global), a Dutch
+              <strong>Data Controller:</strong> {OPERATOR.name} ({OPERATOR.tradingAs}), a Dutch
               foundation
               <br />
-              <strong>KVK number:</strong> 92951031
+              <strong>KVK number:</strong> {OPERATOR.kvk}
               <br />
-              <strong>Address:</strong> Box C5957, Kwikstaartlaan 42, 3704GS Zeist, The Netherlands
+              <strong>Address:</strong> {OPERATOR.address}
               <br />
               <strong>Contact:</strong>{' '}
               <TextLink href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</TextLink>
@@ -238,6 +239,8 @@ export default function PrivacyPage() {
               <TextLink href="https://pauseai.info/legal" target="_blank" rel="noopener noreferrer">
                 Legal information
               </TextLink>
+              <br />
+              <TextLink href="/terms">Terms of service</TextLink>
             </P>
             <P className="text-text-light mt-3">
               If you are not satisfied with how we handle your data, you have the right to lodge a
