@@ -473,7 +473,6 @@ export default function HomePage() {
             chapterName={user.chapter?.name ?? null}
             waiting={data.waiting}
             hasSkills={data.hasSkills}
-            hasBio={data.hasBio}
             needsInfo={user.approvalStatus === ApprovalStatus.needs_info}
           />
         )}

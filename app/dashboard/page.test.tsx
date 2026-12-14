@@ -15,6 +15,7 @@ import {
   createTask,
   createTeam,
 } from '@/test/factories'
+import { PROFILE_STEPS } from '@/lib/first-steps'
 import { renderApp } from '@/test/render'
 import { emails } from '@/test/fakes/email'
 import { navigation } from '@/test/next-navigation'
@@ -113,29 +114,23 @@ describe('home', () => {
     ).toBeInTheDocument()
   })
 
-  it('asks an applicant with nothing open yet to add skills', async () => {
-    const bare = await createMember(await createChapter(), { approvalStatus: 'pending' })
-    await renderApp(<HomePage />, { as: bare, url: '/dashboard' })
-    await screen.findByRole('heading', { name: /Thanks for applying/ })
-    expect(screen.queryByText(/Waiting for you/)).toBeNull()
-    expect(screen.getByRole('link', { name: 'Add your skills' })).toHaveAttribute(
-      'href',
-      '/settings',
-    )
-    expect(screen.queryByRole('link', { name: 'Add a few lines about yourself' })).toBeNull()
-  })
-
-  it('asks an applicant who signed up without a bio to write one', async () => {
+  it('leaves adding skills and a bio to the First steps card', async () => {
     const fresh = await createMember(await createChapter(), {
       approvalStatus: 'pending',
       bio: null,
     })
     await renderApp(<HomePage />, { as: fresh, url: '/dashboard' })
     await screen.findByRole('heading', { name: /Thanks for applying/ })
-    expect(screen.getByRole('link', { name: 'Add a few lines about yourself' })).toHaveAttribute(
+    expect(screen.queryByText(/Waiting for you/)).toBeNull()
+    const card = await screen.findByRole('region', { name: 'First steps' })
+    expect(within(card).getByRole('link', { name: 'Add your skills' })).toHaveAttribute(
       'href',
       '/settings',
     )
+    expect(
+      within(card).getByRole('link', { name: 'Write a few lines about yourself' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'skills and availability' })).toBeNull()
   })
 
   it('spares a member the applicant welcome', async () => {
@@ -592,9 +587,40 @@ describe('home', () => {
 })
 
 describe('first steps on the home page', () => {
+  /** Someone with the built-in profile steps out of the way, so only the admins' steps show. */
+  const pastProfileSteps = { dismissedProfileSteps: [...PROFILE_STEPS.map((p) => p.step)] }
+
+  it('shows the built-in profile steps, ticked once done, and dismisses them for good', async () => {
+    const me = await createMember(await createChapter(), { bio: 'Already written, long enough.' })
+    await renderApp(<HomePage />, { as: me, url: '/dashboard' })
+    const card = await screen.findByRole('region', { name: 'First steps' })
+    const skills = within(card).getByRole('link', { name: 'Add your skills' })
+    // Their own settings, in this tab; ticked by the profile rather than by hand.
+    expect(skills).toHaveAttribute('href', '/settings')
+    expect(skills).not.toHaveAttribute('target')
+    expect(within(card).queryByRole('button', { name: /Mark done/ })).toBeNull()
+    expect(
+      within(card).getByText('Write a few lines about yourself').parentElement,
+    ).toHaveTextContent('(done)')
+    expect(within(card).getByText(/start from your application/)).toBeInTheDocument()
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss: Add your skills' }))
+    await waitFor(() =>
+      expect(within(card).queryByRole('link', { name: 'Add your skills' })).toBeNull(),
+    )
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'Dismiss: Add a profile picture' }),
+    )
+    // The bio is done and the rest dismissed, so the card goes.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'First steps' })).toBeNull())
+    expect(
+      (await prisma.volunteer.findUniqueOrThrow({ where: { id: me.id } })).dismissedProfileSteps,
+    ).toEqual(['SKILLS', 'PHOTO'])
+  })
+
   it('shows the steps for someone, ticks one off, dismisses another, then goes', async () => {
     const chapter = await createChapter()
-    const me = await createMember(chapter)
+    const me = await createMember(chapter, { ...pastProfileSteps })
     for (const [position, title] of ['Meet us', 'Write a letter'].entries()) {
       await prisma.firstStep.create({
         data: {
@@ -624,7 +650,7 @@ describe('first steps on the home page', () => {
 
   it('says so when a step was taken away meanwhile', async () => {
     const chapter = await createChapter()
-    const me = await createMember(chapter)
+    const me = await createMember(chapter, { ...pastProfileSteps })
     const gone = await prisma.firstStep.create({
       data: {
         title: 'Soon gone',

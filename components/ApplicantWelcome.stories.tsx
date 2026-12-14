@@ -9,7 +9,6 @@ const meta: Meta<typeof ApplicantWelcome> = {
     chapterName: 'PauseAI UK',
     waiting: { projects: 12, matching: 3, requests: 5 },
     hasSkills: true,
-    hasBio: true,
   },
 }
 
@@ -18,8 +17,8 @@ type Story = StoryObj<typeof ApplicantWelcome>
 
 export const WorkWaiting: Story = {}
 
-export const JustSignedUp: Story = {
-  args: { waiting: { projects: 4, matching: 0, requests: 0 }, hasSkills: false, hasBio: false },
+export const NoSkillsYet: Story = {
+  args: { waiting: { projects: 4, matching: 0, requests: 0 }, hasSkills: false },
 }
 
 export const NothingOpen: Story = {
