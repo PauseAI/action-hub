@@ -128,7 +128,7 @@ export const SignupSchema = VolunteerSchema.pick({
       .string()
       .min(20, 'Please write at least 20 characters')
       .max(5000, 'Application message must be no more than 5000 characters'),
-    bio: BioSchema,
+    bio: BioSchema.optional(),
     country: z.string().min(1, 'Country is required').max(100),
     availabilityHoursPerWeek: AvailabilitySchema,
   })

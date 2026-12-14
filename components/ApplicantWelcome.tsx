@@ -76,12 +76,15 @@ export default function ApplicantWelcome({
   chapterName,
   waiting,
   hasSkills,
+  hasBio,
   needsInfo = false,
 }: {
   name: string
   chapterName: string | null
   waiting: Waiting
   hasSkills: boolean
+  /** Whether they have written a bio, which signup leaves for afterwards. */
+  hasBio: boolean
   /** The team asked for more before they can review, so the wait is on the applicant. */
   needsInfo?: boolean
 }) {
@@ -146,6 +149,14 @@ export default function ApplicantWelcome({
             </>
           )}
         </P>
+        {!hasBio && (
+          <P className="text-sm text-text-light mt-2 mb-0">
+            <Link className="text-primary-text underline" href="/settings">
+              Add a few lines about yourself
+            </Link>{' '}
+            for other volunteers to read. You can start from your application.
+          </P>
+        )}
         <P className="text-sm text-text-light mt-2 mb-0">
           Questions? Contact{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary-text underline">

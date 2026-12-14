@@ -67,6 +67,8 @@ const DIGEST_EVERY: Record<DigestFrequency, string> = {
 
 const TIME_ZONES = Intl.supportedValuesOf('timeZone')
 
+/** BioSchema's limit in `lib/schemas.ts`. */
+const BIO_MAX = 2000
 const SUBHEADING = 'mt-6 mb-3'
 const HINT =
   'bg-brand-bg border border-brand-border rounded-lg px-4 py-3 mb-3 text-sm text-text-light'
@@ -190,7 +192,8 @@ function SettingsPageContent() {
 
   const { data: myApplication } = useQuery({
     ...orpc.volunteers.myApplication.queryOptions(),
-    enabled: !!user && user.approvalStatus === 'needs_info',
+    // Also read while there is no bio, which can start from the application.
+    enabled: !!user && (user.approvalStatus === 'needs_info' || (!!me && !me.bio)),
   })
   const [applicationMessage, setApplicationMessage] = useState('')
   const [syncedApplicationMessage, setSyncedApplicationMessage] = useState(false)
@@ -546,10 +549,22 @@ function SettingsPageContent() {
               <Textarea
                 id="bio"
                 rows={4}
+                maxLength={BIO_MAX}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Your background and what brings you to PauseAI…"
               />
+              {!bio.trim() && myApplication?.applicationMessage && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => setBio((myApplication.applicationMessage ?? '').slice(0, BIO_MAX))}
+                >
+                  Use my application message
+                </Button>
+              )}
             </div>
 
             <H3 className={SUBHEADING}>Contact information</H3>

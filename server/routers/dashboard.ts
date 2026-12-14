@@ -749,7 +749,7 @@ export const dashboardRouter = {
 
     const me = await prisma.volunteer.findUnique({
       where: { id: volunteer.id },
-      select: { emailConfirmed: true, skills: { select: { skillId: true } } },
+      select: { emailConfirmed: true, bio: true, skills: { select: { skillId: true } } },
     })
     const approvalWelcome = await prisma.notification.findFirst({
       where: { volunteerId: volunteer.id, type: 'application_approved', readAt: null },
@@ -787,6 +787,7 @@ export const dashboardRouter = {
       waiting,
       gettingStarted,
       hasSkills: (me?.skills.length ?? 0) > 0,
+      hasBio: !!me?.bio,
       // Shown once as a welcome dialog; reading the notification dismisses it for good.
       approvalWelcome: approvalWelcome
         ? { notificationId: approvalWelcome.id, emailConfirmed: me?.emailConfirmed ?? false }

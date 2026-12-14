@@ -6,7 +6,7 @@ import {
   rejectVolunteer,
   dismissCookieConsentScript,
 } from '../fixtures'
-import { signup, login } from '../actions/auth'
+import { signup, login, completeApplication } from '../actions/auth'
 import { selectFilterDropdown } from '../actions/ui'
 import { fake } from '../fake'
 import { createApiClient } from '../client'
@@ -15,12 +15,31 @@ test.describe('Authentication: Signup & Login', () => {
   test('Visitor signs up and lands on Home with things to do while they wait', async ({
     browser,
     baseUrl,
+    snap,
   }) => {
     const context = await browser.newContext()
     const page = await context.newPage()
     try {
       const person = fake.person()
-      await signup(baseUrl, page, person.name, person.email, 'testpassword1')
+      const applicationMessage = 'I run a reading group on AI risk and want to help organise.'
+      await page.goto(`${baseUrl}/signup`)
+      await page.getByLabel('Your name').fill(person.name)
+      await page.getByLabel('Email', { exact: true }).fill(person.email)
+      await page.getByLabel('Password', { exact: true }).fill('testpassword1')
+      await page.getByLabel('Confirm password').fill('testpassword1')
+      await snap(page, 'account step')
+      await page.getByRole('button', { name: 'Next: Contact details' }).click()
+      await page.getByLabel('Discord handle').fill('e2e-person')
+      await snap(page, 'contact details step')
+      await page.getByRole('button', { name: 'Next: Location' }).click()
+      await selectFilterDropdown(page, 'Select country', 'United Kingdom')
+      await snap(page, 'location step')
+      await page.getByRole('button', { name: 'Next: Application' }).click()
+      await page.getByLabel('Your application').fill(applicationMessage)
+      await page.getByLabel('Hours per week').fill('5')
+      await expect(page.getByLabel('Show me in the volunteer directory')).toBeChecked()
+      await snap(page, 'application step')
+      await page.getByRole('button', { name: 'Submit application' }).click()
       await expect(page).toHaveURL(`${baseUrl}/dashboard`, { timeout: 10_000 })
       const firstName = person.name.split(' ')[0]
       await expect(
@@ -37,6 +56,21 @@ test.describe('Authentication: Signup & Login', () => {
       await expect(
         page.getByRole('heading', { name: `Thanks for applying, ${firstName}!` }),
       ).toBeVisible({ timeout: 10_000 })
+
+      // Skills and a bio are asked for after signup, and the bio can start from the application.
+      await expect(page.getByRole('link', { name: 'Add your skills' })).toBeVisible()
+      await page.getByRole('link', { name: 'Add a few lines about yourself' }).click()
+      await page.getByRole('button', { name: 'Use my application message' }).click()
+      await expect(page.getByLabel('About you')).toHaveValue(applicationMessage)
+      await page.getByRole('button', { name: 'Save changes' }).click()
+      await expect(page.getByText('Profile updated!')).toBeVisible({ timeout: 10_000 })
+      await page.goto(`${baseUrl}/dashboard`)
+      await expect(
+        page.getByRole('heading', { name: `Thanks for applying, ${firstName}!` }),
+      ).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('link', { name: 'Add a few lines about yourself' })).toHaveCount(
+        0,
+      )
     } finally {
       await context.close()
     }
@@ -92,13 +126,8 @@ test.describe('Authentication: Signup & Login', () => {
       await page.getByLabel('Email', { exact: true }).fill(volunteer.email)
       await page.getByLabel('Password', { exact: true }).fill('testpassword1')
       await page.getByLabel('Confirm password').fill('testpassword1')
-      await page.getByRole('button', { name: 'Next: About you' }).click()
-      await page.getByLabel('Your application').fill('e2e test application message')
-      await page.getByLabel('About you').fill('e2e test bio, at least twenty characters long')
-      await page.getByLabel('Hours per week').fill('5')
-      await selectFilterDropdown(page, 'Select country', 'United Kingdom')
-      await page.getByRole('button', { name: 'Next: Skills and privacy' }).click()
-      await page.getByRole('button', { name: 'Submit application' }).click()
+      await page.getByRole('button', { name: 'Next: Contact details' }).click()
+      await completeApplication(page)
       await expect(getAlert(page)).toContainText('Email already registered', { timeout: 10_000 })
     } finally {
       await context.close()
@@ -122,7 +151,7 @@ test.describe('Authentication: Signup & Login', () => {
       await page.getByLabel('Password', { exact: true }).fill('abc')
       await page.getByLabel('Confirm password').fill('abc')
       // The account step checks the password before moving on.
-      await page.getByRole('button', { name: 'Next: About you' }).click()
+      await page.getByRole('button', { name: 'Next: Contact details' }).click()
       await expect(getAlert(page)).toContainText('at least 8 characters', { timeout: 10_000 })
       await expect(page.getByRole('heading', { level: 2, name: 'Account' })).toBeVisible()
     } finally {
@@ -389,16 +418,13 @@ test.describe('Authentication: Signup & Login', () => {
       await page.getByRole('button', { name: /Sign up with Google/ }).click()
 
       // Google identity verified (no account created yet); application form appears
-      await expect(page.getByLabel('Your application')).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('heading', { name: 'Contact details' })).toBeVisible({
+        timeout: 10_000,
+      })
       await expect(page.getByLabel('Your name')).toHaveValue(googleName)
       await expect(page.getByLabel('Your name')).toBeDisabled()
 
-      await page.getByLabel('Your application').fill(applicationMessage)
-      await page.getByLabel('About you').fill('e2e test bio, at least twenty characters long')
-      await page.getByLabel('Hours per week').fill('5')
-      await selectFilterDropdown(page, 'Select country', 'United Kingdom')
-      await page.getByRole('button', { name: 'Next: Skills and privacy' }).click()
-      await page.getByRole('button', { name: 'Submit application' }).click()
+      await completeApplication(page, applicationMessage)
 
       await expect(page.getByRole('heading', { name: /Thanks for applying/ })).toBeVisible({
         timeout: 10_000,

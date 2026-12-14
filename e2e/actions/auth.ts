@@ -13,12 +13,20 @@ export async function signup(
   await page.getByLabel('Email', { exact: true }).fill(email)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByLabel('Confirm password').fill(password)
-  await page.getByRole('button', { name: 'Next: About you' }).click()
-  await page.getByLabel('Your application').fill('e2e test application message')
-  await page.getByLabel('About you').fill('e2e test bio, at least twenty characters long')
-  await page.getByLabel('Hours per week').fill('5')
+  await page.getByRole('button', { name: 'Next: Contact details' }).click()
+  await completeApplication(page)
+}
+
+/** From the Contact details step, through Location and Application, to submitting. */
+export async function completeApplication(
+  page: Page,
+  applicationMessage = 'e2e test application message',
+): Promise<void> {
+  await page.getByRole('button', { name: 'Next: Location' }).click()
   await selectFilterDropdown(page, 'Select country', 'United Kingdom')
-  await page.getByRole('button', { name: 'Next: Skills and privacy' }).click()
+  await page.getByRole('button', { name: 'Next: Application' }).click()
+  await page.getByLabel('Your application').fill(applicationMessage)
+  await page.getByLabel('Hours per week').fill('5')
   await page.getByRole('button', { name: 'Submit application' }).click()
 }
 
