@@ -206,3 +206,44 @@ describe('applications list', () => {
     )
   })
 })
+
+describe('applications list — team invites', () => {
+  it('shows a reviewer who was invited, and lists who an invite approved', async () => {
+    const sa = await createSuperAdmin()
+    const inviter = await createVolunteer({ name: 'Ivy Inviter' })
+    const team = await prisma.team.create({ data: { name: 'Welcome Team' } })
+    await createVolunteer({
+      name: 'Waiting Invitee',
+      email: 'waiting-invitee@example.org',
+      approvalStatus: 'pending',
+    })
+    await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'waiting-invitee@example.org',
+        invitedById: inviter.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    const used = await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'joined-invitee@example.org',
+        invitedById: inviter.id,
+        status: 'accepted',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await createVolunteer({ name: 'Joined Invitee', approvedViaInviteId: used.id })
+    await renderApp(<ApplicationsPage />, { as: sa })
+    const waiting = (await screen.findByRole('heading', { name: 'Waiting Invitee' })).closest(
+      '[role="article"]',
+    ) as HTMLElement
+    expect(waiting).toHaveTextContent('Invited to Welcome Team by Ivy Inviter')
+    await userEvent.click(screen.getByRole('button', { name: /Approved by a team invite: 1/ }))
+    const joined = (await screen.findAllByRole('heading', { name: 'Joined Invitee' }))[0].closest(
+      '[role="article"]',
+    ) as HTMLElement
+    expect(joined).toHaveTextContent('Invited by Ivy Inviter (Welcome Team)')
+  })
+})

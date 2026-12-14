@@ -26,7 +26,7 @@ import { notifyUser } from '@/lib/notify'
 import { isSuperAdmin, redactVolunteer, revokeAccess } from '@/lib/auth'
 import { sendSuspensionEmail } from '@/lib/email'
 import { checkRateLimit } from '@/lib/rate-limit'
-import { withdrawInvitesBy } from '@/lib/team-invites'
+import { approvedViaInviteSelect, withdrawInvitesBy } from '@/lib/team-invites'
 
 const MAX_DETAIL_ROWS = 100
 
@@ -98,11 +98,7 @@ export const adminVolunteersRouter = {
           },
           duplicateOf: { select: { id: true, name: true, email: true } },
           approvedViaInvite: {
-            select: {
-              createdAt: true,
-              team: { select: { id: true, name: true } },
-              invitedBy: { select: { id: true, name: true } },
-            },
+            select: { createdAt: true, ...approvedViaInviteSelect.select },
           },
           duplicates: {
             where: { deletedAt: null },

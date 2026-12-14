@@ -68,6 +68,36 @@ export function parseInviteEmails(text: string): { emails: string[]; invalid: st
   return { emails: [...emails], invalid }
 }
 
+/** The team and inviter of the invite that approved someone, for staff to see where they came from. */
+export const approvedViaInviteSelect = {
+  select: {
+    team: { select: { id: true, name: true } },
+    invitedBy: { select: { id: true, name: true } },
+  },
+} as const
+
+/**
+ * The newest invite still waiting for each of `emails`, so a reviewer knows an applicant was
+ * invited to a team; keyed by lower-cased address.
+ */
+export async function waitingInvites(emails: (string | null)[]) {
+  const addresses = [...new Set(emails.flatMap((e) => (e ? [e.toLowerCase()] : [])))]
+  const invites = await prisma.teamInvite.findMany({
+    where: {
+      email: { in: addresses },
+      status: TeamInviteStatus.pending,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      email: true,
+      team: { select: { id: true, name: true } },
+      invitedBy: { select: { id: true, name: true } },
+    },
+  })
+  return new Map(invites.map((i) => [i.email, { team: i.team, invitedBy: i.invitedBy }]))
+}
+
 /** The project an invite may name: one of the team's, open to helpers. */
 export async function invitableProject(teamId: number, projectId: number) {
   return prisma.workItem.findFirst({

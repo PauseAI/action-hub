@@ -40,3 +40,19 @@ export const canSetTeamLeader = (access: ChapterAccess) => access.globalAdmin
 export const TEAM_INVITE_DAYS = 30
 /** The most addresses one invite takes. */
 export const TEAM_INVITE_MAX = 50
+
+type InviteRef = { team: { name: string }; invitedBy: { name: string } }
+
+/**
+ * How staff see that someone came in through a team invite rather than applying: the invite that
+ * approved them, or one waiting for them. Null for anyone else.
+ */
+export function inviteOriginLabel(person: {
+  approvedViaInvite: InviteRef | null
+  waitingInvite?: InviteRef | null
+}): string | null {
+  const { approvedViaInvite: approved, waitingInvite: waiting } = person
+  if (approved) return `Invited by ${approved.invitedBy.name} (${approved.team.name})`
+  if (waiting) return `Invited to ${waiting.team.name} by ${waiting.invitedBy.name}`
+  return null
+}

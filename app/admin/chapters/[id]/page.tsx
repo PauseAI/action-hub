@@ -18,6 +18,7 @@ import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import PersonName from '@/components/PersonName'
 import FirstStepEditor from '@/components/FirstStepEditor'
+import { inviteOriginLabel } from '@/lib/team-access'
 
 const ACTION_LABELS: Record<ChapterAuditAction, string> = {
   CHAPTER_CREATED: 'opened the chapter',
@@ -324,6 +325,7 @@ export default function AdminChapterPage({ params }: { params: Promise<{ id: str
                     m.email,
                     m.duplicateOf && `duplicate of ${m.duplicateOf.name}`,
                     m.suspendedAt && 'suspended',
+                    inviteOriginLabel(m),
                   ]}
                 />
               </span>

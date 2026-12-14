@@ -28,6 +28,7 @@ import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import PersonName from '@/components/PersonName'
 import Avatar from '@/components/Avatar'
+import { inviteOriginLabel } from '@/lib/team-access'
 
 type SkillCategory = InferRouterOutputs<AppRouter>['skills']['list'][number]
 type FlatSkill = SkillCategory['skills'][number] & { categoryName: string }
@@ -241,6 +242,9 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
                       Duplicate account of{' '}
                       <PersonName id={v.duplicateOf.id} name={v.duplicateOf.name} />
                     </P>
+                  )}
+                  {v.approvedViaInvite && (
+                    <P className="text-xs text-text-light m-0 mb-2">{inviteOriginLabel(v)}</P>
                   )}
                   {(volunteerLocation(v, countryLabel) || v.availabilityHoursPerWeek) && (
                     <div className="flex items-center gap-3 flex-wrap text-xs text-text-light mb-2">

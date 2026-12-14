@@ -1087,3 +1087,50 @@ describe('how often a team invite reaches someone', () => {
     ).toEqual(first.createdAt)
   })
 })
+
+describe('staff see who came in by invite', () => {
+  it('shows reviewers, chapter staff and the directory how someone came in', async () => {
+    const { team, leader, chapter } = await setup()
+    const staff = clientAs(await createChapterDeputy(chapter))
+    // One applies after being invited; one is approved by an invite.
+    const applicant = await createMember(chapter, {
+      email: 'waiting-applicant@example.com',
+      approvalStatus: 'pending',
+    })
+    await clientAs(leader).teams.invite({
+      teamId: team.id,
+      emails: 'waiting-applicant@example.com new-by-invite@example.com',
+    })
+    const { id } = await anon().auth.signup({
+      ...signupInput('new-by-invite@example.com'),
+      country: chapter.country,
+    })
+    const person = await prisma.volunteer.findUniqueOrThrow({ where: { id } })
+    await clientAs(person).auth.verifyEmail({ token: await tokenFor('new-by-invite@example.com') })
+    const origin = {
+      team: { id: team.id, name: 'Comms' },
+      invitedBy: { id: leader.id, name: 'Lee Leader' },
+    }
+
+    const queue = await staff.admin.applications.list({ filter: 'mine' })
+    expect(queue.find((a) => a.id === applicant.id)).toMatchObject({
+      waitingInvite: origin,
+      approvedViaInvite: null,
+    })
+    expect((await staff.admin.applications.getById({ id: applicant.id })).waitingInvite).toEqual(
+      origin,
+    )
+    const invited = await staff.admin.applications.list({ filter: 'invited' })
+    expect(invited.map((a) => a.id)).toEqual([id])
+    expect(invited[0].approvedViaInvite).toEqual(origin)
+
+    const members = (await staff.admin.chapters.get({ chapterId: chapter.id })).members
+    expect(members.find((m) => m.id === id)?.approvedViaInvite).toEqual(origin)
+
+    const directory = async (c: ReturnType<typeof clientAs>) =>
+      (await c.volunteers.list({ chapter: chapter.id })).volunteers.find((v) => v.id === id)
+    expect((await directory(staff))?.approvedViaInvite).toEqual(origin)
+    // A plain member of the chapter does not see it.
+    expect((await directory(clientAs(await createMember(chapter))))?.approvedViaInvite).toBeNull()
+  })
+})

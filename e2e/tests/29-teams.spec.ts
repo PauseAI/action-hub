@@ -271,6 +271,7 @@ test.describe('Teams', () => {
 
   test('A team leader invites someone by email, who joins the team and project on confirming', async ({
     volunteer,
+    adminPage,
     browser,
     baseUrl,
     snap,
@@ -331,6 +332,13 @@ test.describe('Teams', () => {
     }
     const updated = await getTeamByName(baseUrl, teamName)
     expect(updated.members.map((m) => m.name)).toContain(invitee.name)
+
+    // Staff see they came in by invite, not as an applicant.
+    await adminPage.goto(`${baseUrl}/admin/applications`)
+    await adminPage.getByRole('button', { name: /Approved by a team invite/ }).click()
+    const card = adminPage.getByRole('article').filter({ hasText: invitee.name })
+    await expect(card).toContainText(`Invited by ${volunteer.name} (${teamName})`)
+    await snap(adminPage, 'applications list shows who an invite approved')
   })
 
   test('Someone already on Action Hub accepts a team invite; a leader withdraws another', async ({
