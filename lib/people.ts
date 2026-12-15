@@ -4,7 +4,12 @@ import { canAdminChapter, inChapter, type ChapterAccess } from './chapter-access
 import { contactRelations, projectIdsOf, seesFullProfile } from './contact'
 import { profilePictureUrl } from './profile-picture'
 import { TEAM_RUNNER_ROLES } from './team-access'
-import { InterestStatus, TeamJoinRequestStatus, WorkItemType } from '@/generated/prisma/enums'
+import {
+  ApprovalStatus,
+  InterestStatus,
+  TeamJoinRequestStatus,
+  WorkItemType,
+} from '@/generated/prisma/enums'
 
 /** The interests that still tie a volunteer to a project. */
 const LIVE_INTEREST = {
@@ -28,7 +33,8 @@ const LIVE_INTEREST = {
  *    leader of a team the volunteer is in or has applied to, so they can assess the volunteer's
  *    skills before accepting them
  *  - anyone who may contact them (lib/contact.ts)
- * A suspended account is seen only by its chapter's staff and global admins.
+ * A suspended account, and an applicant not yet approved, is seen only by its chapter's staff
+ * and global admins.
  */
 export async function viewableVolunteers(
   viewer: { id: number },
@@ -46,7 +52,11 @@ export async function viewableVolunteers(
       suspendedAt: true,
     },
   })
-  const rows = found.filter((v) => !v.suspendedAt || canAdminChapter(access, v.nationalChapterId))
+  const rows = found.filter(
+    (v) =>
+      canAdminChapter(access, v.nationalChapterId) ||
+      (!v.suspendedAt && (v.id === viewer.id || v.approvalStatus === ApprovalStatus.approved)),
+  )
   const viewable = new Set<number>()
   const others = rows.filter((v) => {
     if (v.id === viewer.id || seesFullProfile(access, v)) viewable.add(v.id)
