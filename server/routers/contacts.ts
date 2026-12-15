@@ -126,6 +126,11 @@ export const contactsRouter = {
         include: { from: { select: { id: true, name: true } } },
       })
       if (!request) throw new ORPCError('NOT_FOUND', { message: 'Request not found' })
+      if (input.accept && me.approvalStatus !== ApprovalStatus.approved) {
+        throw new ORPCError('FORBIDDEN', {
+          message: 'You can connect with people once your application is approved',
+        })
+      }
       const now = new Date()
       await prisma.contactRequest.update({
         where: { id: request.id },

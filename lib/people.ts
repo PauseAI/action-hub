@@ -33,8 +33,8 @@ const LIVE_INTEREST = {
  *    leader of a team the volunteer is in or has applied to, so they can assess the volunteer's
  *    skills before accepting them
  *  - anyone who may contact them (lib/contact.ts)
- * A suspended account, and an applicant not yet approved, is seen only by its chapter's staff
- * and global admins.
+ * A suspended account is seen only by its chapter's staff and global admins; an applicant not
+ * yet approved, by those and themselves.
  */
 export async function viewableVolunteers(
   viewer: { id: number },

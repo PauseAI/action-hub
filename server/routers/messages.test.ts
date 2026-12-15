@@ -7,6 +7,8 @@ import {
   createTeam,
   connect,
   createChapter,
+  createChapterDeputy,
+  createMember,
   createAdmin,
 } from '@/test/factories'
 import { clientAs } from '@/test/rpc'
@@ -287,5 +289,35 @@ describe('message threads', () => {
       message: 'm',
     })
     expect((await clientAs(admin).messages.thread({ id: fromAdmin.threadId })).canReply).toBe(true)
+  })
+
+  it('closes a conversation with someone sent back to applying, but not to their chapter’s staff', async () => {
+    const chapter = await createChapter()
+    const member = await createMember(chapter)
+    const deputy = await createChapterDeputy(chapter)
+    const applicant = await createMember(chapter, { name: 'Ada Applicant' })
+    await connect(member, applicant)
+    const send = (from: typeof member) =>
+      clientAs(from).messages.send({ recipientId: applicant.id, subject: 's', message: 'm' })
+    const { threadId } = await send(member)
+    const fromStaff = await send(deputy)
+    await prisma.volunteer.update({
+      where: { id: applicant.id },
+      data: { approvalStatus: 'needs_info' },
+    })
+
+    expect((await clientAs(member).messages.thread({ id: threadId })).canReply).toBe(false)
+    await expect(
+      clientAs(member).messages.reply({ threadId, message: 'hi' }),
+    ).rejects.toMatchObject({
+      message: 'You can message Ada Applicant once their application is approved',
+    })
+    await expect(send(member)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'You can message Ada Applicant once their application is approved',
+    })
+    expect((await clientAs(deputy).messages.thread({ id: fromStaff.threadId })).canReply).toBe(true)
+    await clientAs(deputy).messages.reply({ threadId: fromStaff.threadId, message: 'r' })
+    await send(deputy)
   })
 })

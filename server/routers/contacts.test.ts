@@ -273,6 +273,36 @@ describe('contacts.request / respond', () => {
       requestId: request.id,
     })
   })
+
+  it('lets an applicant decline a request from before, but not accept it', async () => {
+    const chapter = await createChapter()
+    const member = await createMember(chapter)
+    const applicant = await createMember(chapter)
+    const ask = async () =>
+      (await clientAs(member).contacts.request({ toVolunteerId: applicant.id, message: note })) &&
+      prisma.contactRequest.findFirstOrThrow({
+        where: { fromVolunteerId: member.id, status: 'pending' },
+      })
+    const first = await ask()
+    await prisma.volunteer.update({
+      where: { id: applicant.id },
+      data: { approvalStatus: 'pending' },
+    })
+    const asApplicant = clientAs(
+      await prisma.volunteer.findUniqueOrThrow({ where: { id: applicant.id } }),
+    )
+    await expect(
+      asApplicant.contacts.respond({ id: first.id, accept: true }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'You can connect with people once your application is approved',
+    })
+    expect(await asApplicant.contacts.respond({ id: first.id, accept: false })).toEqual({
+      message: 'Request declined',
+      threadId: null,
+    })
+    expect(await prisma.message.count({ where: { toVolunteerId: applicant.id } })).toBe(0)
+  })
 })
 
 describe('recent activity', () => {
