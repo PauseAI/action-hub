@@ -93,6 +93,7 @@ export default function SuggestLocalGroupPage() {
                 value={country}
                 options={countries}
                 onChange={setCountry}
+                placeholderLabel="Choose a country"
               />
             </div>
 

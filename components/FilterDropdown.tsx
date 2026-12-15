@@ -55,10 +55,7 @@ interface Props<T extends string = string> {
   // Visually hides the <label> above the trigger (still rendered for a11y) —
   // for use inside a card that already has its own heading for the field.
   hideLabel?: boolean
-  // Shown on the trigger when `value` matches no option, instead of falling back to the
-  // first option's label — for a caller like an add-typeahead whose picks never persist
-  // as `value`, so the trigger should keep reading as an invitation to pick, not as
-  // whichever option happens to be first in the list.
+  /** Shown on the trigger while `value` matches no option; defaults to "Choose…". */
   placeholderLabel?: string
   /** Renders already open, with focus in the search input when searchable. */
   defaultOpen?: boolean
@@ -79,7 +76,7 @@ export default function FilterDropdown<T extends string>({
   triggerClassName,
   renderOption,
   hideLabel,
-  placeholderLabel,
+  placeholderLabel = 'Choose…',
   defaultOpen = false,
   onClose,
 }: Props<T>) {
@@ -142,8 +139,7 @@ export default function FilterDropdown<T extends string>({
     }
   }, [focusedIndex])
 
-  const selectedLabel =
-    options.find((o) => o.value === value)?.label ?? placeholderLabel ?? options[0]?.label
+  const selectedLabel = options.find((o) => o.value === value)?.label ?? placeholderLabel
 
   // A heading stays while anything under it matches, and is never matched itself.
   const matching =

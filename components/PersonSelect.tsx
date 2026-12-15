@@ -105,6 +105,7 @@ export default function PersonSelect({
         onChange(v)
       }}
       onQueryChange={setSearchInput}
+      placeholderLabel={placeholder}
       searchable
       required={required}
       hideLabel={hideLabel}
