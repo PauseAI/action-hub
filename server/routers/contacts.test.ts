@@ -101,6 +101,31 @@ describe('who may reach whom', () => {
       requested: new Set(),
     })
   })
+  it('keeps applicants not yet approved out of reach of all but their chapter’s staff', async () => {
+    const chapter = await createChapter()
+    const member = await createMember(chapter)
+    const deputy = await createChapterDeputy(chapter)
+    const admin = await createAdmin()
+    for (const approvalStatus of ['pending', 'under_review', 'needs_info', 'rejected'] as const) {
+      const applicant = await createMember(chapter, { approvalStatus })
+      // Neither a shared project nor an accepted request opens contact before approval.
+      const p = await createProject({ assigneeId: member.id, status: 'in_progress' })
+      await helps(applicant.id, p.id)
+      await connect(member, applicant)
+
+      expect(await canReach(member, applicant.id)).toBe(false)
+      expect(await canReach(deputy, applicant.id)).toBe(true)
+      expect(await canReach(admin, applicant.id)).toBe(true)
+      expect(await canReach(applicant, member.id)).toBe(true)
+      await expect(
+        clientAs(member).messages.send({
+          recipientId: applicant.id,
+          subject: 'Hi',
+          message: 'Hello there',
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    }
+  })
 })
 
 describe('contacts.request / respond', () => {
@@ -121,6 +146,12 @@ describe('contacts.request / respond', () => {
     await expect(
       c.contacts.request({ toVolunteerId: hidden.id, message: note }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    for (const approvalStatus of ['pending', 'rejected'] as const) {
+      const applicant = await createVolunteer({ approvalStatus })
+      await expect(
+        c.contacts.request({ toVolunteerId: applicant.id, message: note }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    }
     await expect(
       c.contacts.request({ toVolunteerId: them.id, message: 'too short' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
@@ -241,6 +272,36 @@ describe('contacts.request / respond', () => {
       kind: 'contact_request',
       requestId: request.id,
     })
+  })
+
+  it('lets an applicant decline a request from before, but not accept it', async () => {
+    const chapter = await createChapter()
+    const member = await createMember(chapter)
+    const applicant = await createMember(chapter)
+    const ask = async () =>
+      (await clientAs(member).contacts.request({ toVolunteerId: applicant.id, message: note })) &&
+      prisma.contactRequest.findFirstOrThrow({
+        where: { fromVolunteerId: member.id, status: 'pending' },
+      })
+    const first = await ask()
+    await prisma.volunteer.update({
+      where: { id: applicant.id },
+      data: { approvalStatus: 'pending' },
+    })
+    const asApplicant = clientAs(
+      await prisma.volunteer.findUniqueOrThrow({ where: { id: applicant.id } }),
+    )
+    await expect(
+      asApplicant.contacts.respond({ id: first.id, accept: true }),
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'You can connect with people once your application is approved',
+    })
+    expect(await asApplicant.contacts.respond({ id: first.id, accept: false })).toEqual({
+      message: 'Request declined',
+      threadId: null,
+    })
+    expect(await prisma.message.count({ where: { toVolunteerId: applicant.id } })).toBe(0)
   })
 })
 

@@ -14,8 +14,9 @@ import {
  * a project's owner and everyone on it (accepted helpers and task holders), including those
  * helpers with each other. So may two people once one has accepted the other's contact request.
  * A chapter's staff may reach anyone in it, a global admin anyone at all, a coordinator any
- * approved volunteer (seesFullProfile), and everyone sees their own. Anyone else in the viewer's
- * chapter's directory can be sent a contact request instead.
+ * approved volunteer (seesFullProfile), and everyone sees their own. Nobody else reaches an
+ * applicant not yet approved. Anyone else in the viewer's chapter's directory can be sent a
+ * contact request instead.
  */
 
 type Viewer = { id: number }
@@ -115,8 +116,13 @@ export async function contactRelations(
     candidates = candidates.filter((id) => !reachable.has(id))
     if (candidates.length === 0) return { reachable, requested }
   }
+  // Staff reach everyone in their chapter; anyone else only its approved members.
   const sameChapter = await prisma.volunteer.findMany({
-    where: { id: { in: candidates }, nationalChapterId: access.chapterId },
+    where: {
+      id: { in: candidates },
+      nationalChapterId: access.chapterId,
+      ...(isStaff(access) ? {} : { approvalStatus: ApprovalStatus.approved }),
+    },
     select: { id: true },
   })
   const others = sameChapter.map((v) => v.id)

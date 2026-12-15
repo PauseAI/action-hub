@@ -6,7 +6,7 @@ import { html } from '@/lib/email'
 import { canReach } from '@/lib/contact'
 import { chapterFilter } from '@/lib/chapter-access-server'
 import { authedProcedure, confirmedProcedure } from '../procedures'
-import { ContactRequestStatus } from '@/generated/prisma/enums'
+import { ApprovalStatus, ContactRequestStatus } from '@/generated/prisma/enums'
 
 /** New requests one volunteer may send in a day. */
 export const CONTACT_REQUESTS_PER_DAY = 5
@@ -37,6 +37,7 @@ export const contactsRouter = {
           id: input.toVolunteerId,
           deletedAt: null,
           consentMakeProfileVisibleInDirectory: true,
+          approvalStatus: ApprovalStatus.approved,
           nationalChapterId: chapterFilter(context.access),
         },
         select: { id: true, name: true },
@@ -125,6 +126,11 @@ export const contactsRouter = {
         include: { from: { select: { id: true, name: true } } },
       })
       if (!request) throw new ORPCError('NOT_FOUND', { message: 'Request not found' })
+      if (input.accept && me.approvalStatus !== ApprovalStatus.approved) {
+        throw new ORPCError('FORBIDDEN', {
+          message: 'You can connect with people once your application is approved',
+        })
+      }
       const now = new Date()
       await prisma.contactRequest.update({
         where: { id: request.id },

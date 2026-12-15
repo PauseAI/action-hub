@@ -52,6 +52,32 @@ describe('volunteers.lookup', () => {
     })
   })
 
+  it('keeps applicants not yet approved out of sight of all but their chapter’s staff', async () => {
+    const chapter = await createChapter()
+    const member = await createMember(chapter)
+    const deputy = await createChapterDeputy(chapter)
+    const lead = await createChapterLead(chapter)
+    const admin = await createAdmin()
+    for (const approvalStatus of ['pending', 'under_review', 'needs_info', 'rejected'] as const) {
+      const applicant = await createMember(chapter, { approvalStatus })
+      // Neither working together nor an accepted contact request shows them before approval.
+      const project = await createProject({ assigneeId: member.id, nationalChapterId: chapter.id })
+      await createTask(project.id, { assigneeId: applicant.id })
+      await connect(member, applicant)
+
+      expect(await canView(member, [applicant.id])).toEqual({ [applicant.id]: false })
+      await expect(clientAs(member).volunteers.getById({ id: applicant.id })).rejects.toMatchObject(
+        { code: 'NOT_FOUND' },
+      )
+      for (const staff of [deputy, lead, admin]) {
+        expect((await clientAs(staff).volunteers.getById({ id: applicant.id })).id).toBe(
+          applicant.id,
+        )
+      }
+      expect(await canView(applicant, [applicant.id])).toEqual({ [applicant.id]: true })
+    }
+  })
+
   it('shows a profile hidden from the directory to those who must assess it', async () => {
     const chapter = await createChapter()
     const member = await createMember(chapter, { consentMakeProfileVisibleInDirectory: false })
