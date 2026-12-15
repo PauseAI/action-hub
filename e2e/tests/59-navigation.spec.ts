@@ -72,7 +72,8 @@ test.describe('Navigation', () => {
     for (const label of ['Calls for volunteers', 'People']) {
       await expect(nav.getByRole('link', { name: label })).toBeVisible()
     }
-    await expect(nav.getByText('United Kingdom chapter')).toHaveCount(0)
+    await expect(nav.getByText(/Lead & Deputies/)).toHaveCount(0)
+    await expect(nav.getByRole('button', { name: 'See what volunteers see' })).toHaveCount(0)
     await expect(nav.getByText('Platform')).toHaveCount(0)
     if (isPhone(page)) {
       await snap(page, 'more sheet')
@@ -140,7 +141,7 @@ test.describe('Navigation', () => {
       await expect(tabBar(page).getByRole('img', { name: 'Something is waiting' })).toBeVisible()
     }
     const nav = await openNav(page)
-    await expect(nav.getByRole('button', { name: `${COUNTRY} chapter` })).toBeVisible()
+    await expect(nav.getByRole('button', { name: `${COUNTRY} Lead & Deputies` })).toBeVisible()
     await expect(nav.getByRole('link', { name: new RegExp(`^${teamName}`) })).toContainText(
       'Leader',
     )
@@ -164,6 +165,20 @@ test.describe('Navigation', () => {
     await expect(deputyPage.getByRole('heading', { level: 1 })).toContainText(COUNTRY, {
       timeout: 10_000,
     })
+
+    // The boxed staff section offers the volunteer's view, which takes the box away.
+    const staffNav = await openNav(deputyPage)
+    await staffNav.getByRole('button', { name: 'See what volunteers see' }).click()
+    await expect(deputyPage).toHaveURL(`${baseUrl}/dashboard`, { timeout: 10_000 })
+    const volunteerNav = await openNav(deputyPage)
+    await expect(
+      (isPhone(deputyPage) ? volunteerNav : deputyPage.locator('aside')).getByText(
+        'Viewing as a volunteer',
+      ),
+    ).toBeVisible({ timeout: 10_000 })
+    await expect(
+      volunteerNav.getByRole('button', { name: `${COUNTRY} Lead & Deputies` }),
+    ).toHaveCount(0)
     await page.context().close()
     await deputyPage.context().close()
   })
@@ -243,7 +258,7 @@ test.describe('Navigation', () => {
   }) => {
     await home(adminPage, baseUrl)
     let nav = await openNav(adminPage)
-    await expect(nav.getByRole('button', { name: 'All chapters' })).toBeVisible()
+    await expect(nav.getByRole('button', { name: 'Global Admins' })).toBeVisible()
     const platform = nav.getByRole('button', { name: 'Platform' })
     await expect(platform).toHaveAttribute('aria-expanded', 'false')
     await platform.click()

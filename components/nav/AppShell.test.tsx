@@ -198,7 +198,7 @@ describe('AppShell', () => {
     const lead = await createChapterLead(uk, confirmed)
     await createMember(uk, { approvalStatus: 'pending' })
     await mount(lead, '/admin/applications')
-    const section = await screen.findByRole('list', { name: `${uk.name} chapter` })
+    const section = await screen.findByRole('list', { name: `${uk.name} Lead & Deputies` })
     await waitFor(() =>
       expect(within(section).getByRole('link', { name: /^Applications/ })).toHaveTextContent(
         /waiting for you: \d/,
@@ -209,6 +209,50 @@ describe('AppShell', () => {
       `/admin/chapters/${uk.id}`,
     )
     expect(screen.getByRole('button', { name: new RegExp(`${uk.name} lead`) })).toBeInTheDocument()
+  })
+
+  it("boxes a lead's staff-only section and offers what volunteers see from it", async () => {
+    const uk = await chapterFor('UK')
+    await mount(await createChapterLead(uk, confirmed), '/admin/applications')
+    const heading = await within(sidebar()).findByRole('button', {
+      name: `${uk.name} Lead & Deputies`,
+    })
+    expect(heading.parentElement).toHaveClass('bg-staff')
+    expect(
+      within(sidebar()).getByRole('list', { name: 'Your work' }).parentElement,
+    ).not.toHaveClass('bg-staff')
+    const see = within(heading.parentElement!).getByRole('button', {
+      name: 'See what volunteers see',
+    })
+    await userEvent.click(see)
+    expect(see).toBeDisabled()
+    await waitFor(() =>
+      expect(within(sidebar()).queryByRole('button', { name: /Lead & Deputies/ })).toBeNull(),
+    )
+    expect(localStorage.getItem('viewAs')).toBe('volunteer')
+    expect(navigation.push).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('offers what volunteers see from More, and closes it', async () => {
+    const uk = await chapterFor('UK')
+    await mount(await createChapterLead(uk, confirmed), '/dashboard')
+    await userEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Tabs' })).getByRole('button', {
+        name: 'More',
+      }),
+    )
+    const sheet = screen.getByRole('dialog', { name: 'More' })
+    await userEvent.click(within(sheet).getByRole('button', { name: 'See what volunteers see' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull())
+    expect(localStorage.getItem('viewAs')).toBe('volunteer')
+    expect(navigation.push).not.toHaveBeenCalled()
+  })
+
+  it('shows a volunteer no staff-only box', async () => {
+    await mount(await createMember(await chapterFor('UK'), confirmed), '/dashboard')
+    await within(sidebar()).findByRole('link', { name: 'Projects' })
+    expect(sidebar().querySelector('.bg-staff')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'See what volunteers see' })).toBeNull()
   })
 
   it('folds a section away and remembers it, and starts Platform folded for a global admin', async () => {
@@ -223,8 +267,8 @@ describe('AppShell', () => {
       'href',
       '/admin/storybook/view/',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'All chapters' }))
-    expect(screen.queryByRole('list', { name: 'All chapters' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Global Admins' }))
+    expect(screen.queryByRole('list', { name: 'Global Admins' })).toBeNull()
     expect(JSON.parse(localStorage.getItem('navCollapsed')!)).toEqual({
       platform: false,
       chapter: true,
@@ -233,7 +277,7 @@ describe('AppShell', () => {
 
     await mount(admin, '/dashboard')
     expect(await screen.findByRole('list', { name: 'Platform' })).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'All chapters' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Global Admins' })).toBeNull()
   })
 
   it('folds sections for the visit when storage is unreadable or refuses them', async () => {
@@ -373,7 +417,7 @@ describe('AppShell', () => {
     const applicant = await createMember(uk, { approvalStatus: 'pending' })
     await mount(lead, '/dashboard')
     const applications = await within(
-      await screen.findByRole('list', { name: `${uk.name} chapter` }),
+      await screen.findByRole('list', { name: `${uk.name} Lead & Deputies` }),
     ).findByRole('link', { name: /^Applications/ })
     await waitFor(() => expect(applications).toHaveTextContent(/waiting for you/))
     const before = Number(applications.textContent!.replace(/\D+/g, ''))

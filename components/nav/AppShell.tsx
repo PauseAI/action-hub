@@ -121,7 +121,13 @@ function Sidebar({
       </div>
       <RequiredActionButton className="mx-3 mb-2 rounded-lg border-0 bg-primary px-3 py-2 text-left text-sm font-bold text-[#111827] cursor-pointer hover:bg-primary-dark" />
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 pt-2 pb-4">
-        {nav && <NavSections sections={nav.sections} current={current} />}
+        {nav && (
+          <NavSections
+            sections={nav.sections}
+            current={current}
+            canViewAs={nav.account.canViewAs}
+          />
+        )}
       </nav>
       {nav && (
         <div className="border-t border-brand-border p-3">
@@ -271,7 +277,13 @@ function MoreSheet({
           </Button>
         </div>
         <nav aria-label="More" className="flex-1 overflow-y-auto px-3 py-3">
-          <NavSections sections={nav.more} current={current} large />
+          <NavSections
+            sections={nav.more}
+            current={current}
+            large
+            canViewAs={nav.account.canViewAs}
+            onViewAs={onClose}
+          />
         </nav>
         <div className="border-t border-brand-border px-4 py-4">
           <AccountActions

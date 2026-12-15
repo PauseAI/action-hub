@@ -178,7 +178,8 @@ describe('navFor', () => {
       admin: { pendingApplications: 4, pendingTriage: 2, possibleDuplicates: 9, openBugReports: 9 },
     }
     const nav = navFor(ROLES[role], none, counts)
-    expect(titles(nav)).toEqual([null, 'United Kingdom chapter'])
+    expect(titles(nav)).toEqual([null, 'United Kingdom Lead & Deputies'])
+    expect(nav.sections.map((s) => s.staffOnly)).toEqual([false, true])
     expect(labels(nav, 'chapter')).toEqual(CHAPTER_LINKS)
     const links = nav.sections[1].links
     expect(links.find((l) => l.label === 'Members and deputies')?.href).toBe('/admin/chapters/7')
@@ -204,7 +205,8 @@ describe('navFor', () => {
       admin: { pendingApplications: 0, pendingTriage: 0, possibleDuplicates: 1, openBugReports: 5 },
     }
     const nav = navFor(ROLES.globalAdmin, none, counts)
-    expect(titles(nav)).toEqual([null, 'Your teams and groups', 'All chapters', 'Platform'])
+    expect(titles(nav)).toEqual([null, 'Your teams and groups', 'Global Admins', 'Platform'])
+    expect(nav.sections.map((s) => s.staffOnly)).toEqual([false, false, true, true])
     expect(labels(nav, 'teams')).toEqual(['Global Onboarding', 'Calls you sent'])
     expect(nav.sections[1].links[0].note).toBeUndefined()
     expect(labels(nav, 'chapter')).toEqual(
