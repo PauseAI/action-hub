@@ -1,7 +1,10 @@
 import type { NavIcon as Name } from '@/lib/nav'
 
 // Strokes on a 24-unit grid, drawn in the current text colour.
-const PATHS: Record<Name | 'more' | 'sun' | 'moon' | 'eye' | 'signout' | 'flag', string[]> = {
+const PATHS: Record<
+  Name | 'more' | 'sun' | 'moon' | 'eye' | 'signout' | 'flag' | 'lock',
+  string[]
+> = {
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
   inbox: ['M3 7l9 6 9-6', 'M3 6h18v12H3z'],
   tasks: ['M4 4h16v16H4z', 'M8 12l3 3 5-6'],
@@ -67,6 +70,7 @@ const PATHS: Record<Name | 'more' | 'sun' | 'moon' | 'eye' | 'signout' | 'flag',
   eye: ['M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z', 'M12 15a3 3 0 100-6 3 3 0 000 6z'],
   signout: ['M15 4h4v16h-4', 'M10 8l-4 4 4 4', 'M6 12h11'],
   flag: ['M5 21V4', 'M5 4h12l-2 4 2 4H5'],
+  lock: ['M5 11h14v10H5z', 'M8 11V7a4 4 0 018 0v4'],
 }
 
 export type IconName = keyof typeof PATHS

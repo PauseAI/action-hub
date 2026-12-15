@@ -62,6 +62,8 @@ export type NavSection = {
   title: string | null
   /** Collapsed until the person opens it. */
   startsCollapsed: boolean
+  /** Only staff see it, so it is set apart and says so. */
+  staffOnly: boolean
   links: NavLink[]
 }
 
@@ -155,7 +157,7 @@ function workSection(user: NavUser, counts: NavCounts, member: boolean): NavSect
       covers: ['/teams', '/suggest-team', '/suggest-local-group'],
     })
   }
-  return { id: 'work', title: null, startsCollapsed: false, links }
+  return { id: 'work', title: null, startsCollapsed: false, staffOnly: false, links }
 }
 
 function teamsSection(
@@ -201,7 +203,13 @@ function teamsSection(
   }
   if (coordinates) links.push({ href: '/coordinate', label: 'Calls you sent', icon: 'sent' })
   if (links.length === 0) return null
-  return { id: 'teams', title: 'Your teams and groups', startsCollapsed: false, links }
+  return {
+    id: 'teams',
+    title: 'Your teams and groups',
+    startsCollapsed: false,
+    staffOnly: false,
+    links,
+  }
 }
 
 function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
@@ -227,8 +235,9 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
         }
   return {
     id: 'chapter',
-    title: !own || global ? 'All chapters' : `${own.name} chapter`,
+    title: !own || global ? 'Global Admins' : `${own.name} Lead & Deputies`,
     startsCollapsed: false,
+    staffOnly: true,
     links: [
       { href: '/admin', label: 'Overview', icon: 'overview' },
       {
@@ -269,6 +278,7 @@ function platformSection(user: NavUser, counts: NavCounts): NavSection | null {
     id: 'platform',
     title: 'Platform',
     startsCollapsed: true,
+    staffOnly: true,
     links: [
       { href: '/admin/team', label: 'Admins and coordinators', icon: 'shield' },
       {

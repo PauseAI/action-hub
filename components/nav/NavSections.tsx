@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import type { NavLink, NavSection, NavSectionId } from '@/lib/nav'
 import NavIcon from './NavIcon'
+import { useViewAs } from './useViewAs'
 
 const COLLAPSED_KEY = 'navCollapsed'
 
@@ -103,34 +104,73 @@ function Item({
   )
 }
 
-/** The navigation's sections, each after the first under a heading that folds it away. */
+/** Switches a member of staff to the volunteer's view, to check what the boxed sections hide. */
+function ViewAsVolunteer({ onDone }: { onDone?: () => void }) {
+  const viewAs = useViewAs()
+  return (
+    <button
+      type="button"
+      disabled={viewAs.switching}
+      onClick={() => void viewAs.toggle().then(onDone)}
+      className="mt-1 flex w-full items-center gap-2 rounded-lg bg-transparent border-0 px-3 py-1.5 text-left text-sm text-primary-text underline underline-offset-2 cursor-pointer hover:bg-brand-bg disabled:opacity-60"
+    >
+      <NavIcon name="eye" />
+      See what volunteers see
+    </button>
+  )
+}
+
+/**
+ * The navigation's sections, each after the first under a heading that folds it away. Sections
+ * only staff see sit in a tinted box under a lock, and the first offers the volunteer's view.
+ */
 export default function NavSections({
   sections,
   current,
   large,
+  canViewAs,
+  onViewAs,
 }: {
   sections: NavSection[]
   current: string | null
   /** Bigger targets, for a finger in the phone's More sheet. */
   large?: boolean
+  /** Offers the volunteer's view at the foot of the first staff-only section. */
+  canViewAs?: boolean
+  /** After switching to the volunteer's view, so a sheet can close. */
+  onViewAs?: () => void
 }) {
   const { isCollapsed, toggle } = useCollapsed()
+  const viewAsIn = canViewAs ? sections.find((s) => s.staffOnly)?.id : undefined
   return (
     <>
       {sections.map((section) => {
         const folded = section.title !== null && isCollapsed(section)
         const listId = `nav-${section.id}${large ? '-more' : ''}`
+        const staff = section.staffOnly
         return (
-          <div key={section.id} className={section.title ? 'mt-4' : ''}>
+          <div
+            key={section.id}
+            className={`${section.title ? 'mt-4' : ''} ${
+              staff ? 'rounded-lg border border-staff-border bg-staff p-1' : ''
+            }`}
+          >
             {section.title && (
               <button
                 type="button"
                 aria-expanded={!folded}
                 aria-controls={listId}
                 onClick={() => toggle(section, folded)}
-                className="flex w-full items-center justify-between bg-transparent border-0 cursor-pointer px-3 py-1 font-heading text-xs uppercase tracking-wider text-text-light hover:text-brand-text"
+                className={`flex w-full items-center justify-between gap-2 bg-transparent border-0 cursor-pointer px-3 py-1 font-heading text-left hover:text-brand-text ${
+                  staff
+                    ? 'text-sm font-semibold text-brand-text'
+                    : 'text-xs uppercase tracking-wider text-text-light'
+                }`}
               >
-                {section.title}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {staff && <NavIcon name="lock" className="size-3.5 text-primary-text" />}
+                  {section.title}
+                </span>
                 <span aria-hidden="true" className={`text-[0.6rem] ${folded ? '-rotate-90' : ''}`}>
                   ▾
                 </span>
@@ -147,6 +187,7 @@ export default function NavSections({
                 ))}
               </ul>
             )}
+            {!folded && section.id === viewAsIn && <ViewAsVolunteer onDone={onViewAs} />}
           </div>
         )
       })}
