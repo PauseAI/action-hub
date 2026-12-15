@@ -105,14 +105,14 @@ function Item({
 }
 
 /** Switches a member of staff to the volunteer's view, to check what the boxed sections hide. */
-function ViewAsVolunteer({ onDone }: { onDone?: () => void }) {
+function ViewAsVolunteer({ onDone, large }: { onDone?: () => void; large?: boolean }) {
   const viewAs = useViewAs()
   return (
     <button
       type="button"
       disabled={viewAs.switching}
       onClick={() => void viewAs.toggle().then(onDone)}
-      className="mt-1 flex w-full items-center gap-2 rounded-lg bg-transparent border-0 px-3 py-1.5 text-left text-sm text-primary-text underline underline-offset-2 cursor-pointer hover:bg-brand-bg disabled:opacity-60"
+      className={`mt-1 flex w-full items-center gap-2 rounded-lg bg-transparent border-0 px-3 text-left ${large ? 'py-3 text-base' : 'py-1.5 text-sm'} text-primary-text underline underline-offset-2 cursor-pointer hover:bg-brand-bg disabled:opacity-60`}
     >
       <NavIcon name="eye" />
       See what volunteers see
@@ -151,9 +151,13 @@ export default function NavSections({
         return (
           <div
             key={section.id}
-            className={`${section.title ? 'mt-4' : ''} ${
-              staff ? 'rounded-lg border border-staff-border bg-staff p-1' : ''
-            }`}
+            className={[
+              section.title && 'mt-4',
+              // Pulled out by its own padding, so its links line up with those above.
+              staff && '-mx-[5px] rounded-lg border border-staff-border bg-staff p-1',
+            ]
+              .filter(Boolean)
+              .join(' ')}
           >
             {section.title && (
               <button
@@ -187,7 +191,9 @@ export default function NavSections({
                 ))}
               </ul>
             )}
-            {!folded && section.id === viewAsIn && <ViewAsVolunteer onDone={onViewAs} />}
+            {!folded && section.id === viewAsIn && (
+              <ViewAsVolunteer onDone={onViewAs} large={large} />
+            )}
           </div>
         )
       })}
