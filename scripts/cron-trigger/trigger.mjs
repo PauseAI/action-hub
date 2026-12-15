@@ -6,8 +6,8 @@
 //   CRON_SECRET            required; sent as the bearer token
 //   CRON_URL               optional; defaults to production's /api/cron/daily
 //   CRON_URL_REQUIRED      'true' on the standby (render.yaml), which must never call production:
-//                          a CRON_URL that is unset or on production's host makes the run ping
-//                          <healthcheck>/fail and exit 1 without calling anything else
+//                          a CRON_URL that is unset or on one of production's hosts makes the
+//                          run ping <healthcheck>/fail and exit 1 without calling anything else
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
 //                          Once the URL check passes, the run pings <url>/start, then <url> on
 //                          success or <url>/fail otherwise, with the status and response as the
@@ -21,11 +21,19 @@ import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const DEFAULT_URL = 'https://action.pauseai.info/api/cron/daily'
+// Each host Railway serves production on (docs/railway.md).
+const PRODUCTION_HOSTS = ['action.pauseai.info', 'catalyse.up.railway.app']
 // The call waits for every job due this hour.
 const REQUEST_TIMEOUT_MS = 15 * 60_000
 const PING_TIMEOUT_MS = 10_000
 // healthchecks.io keeps the first 100 KB of a ping body; a few KB is enough to read a run.
 const PING_BODY_LIMIT = 4_000
+
+/** Whether `url` points at production; a trailing dot names the same host. */
+function isProduction(url) {
+  if (!URL.canParse(url)) return false
+  return PRODUCTION_HOSTS.includes(new URL(url).hostname.replace(/\.$/, ''))
+}
 
 /** Names of the jobs whose result in the route's JSON is `{ error }` or `{ failed: n > 0 }`. */
 function failedJobs(body) {
@@ -86,10 +94,10 @@ export async function run({
     }
   }
 
-  if (env.CRON_URL_REQUIRED?.trim() === 'true') {
+  if (env.CRON_URL_REQUIRED?.trim().toLowerCase() === 'true') {
     const refusal = !cronUrl
       ? 'CRON_URL is not set'
-      : URL.canParse(cronUrl) && new URL(cronUrl).hostname === new URL(DEFAULT_URL).hostname
+      : isProduction(cronUrl)
         ? 'CRON_URL is production'
         : undefined
     if (refusal) {

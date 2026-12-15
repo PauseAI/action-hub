@@ -110,7 +110,8 @@ Write down the time you start each step; it tells us how long a failover takes.
    alike, and leave it off until the failback's copy (failback step 2) is done. With it on, a push
    to `main` that changes `render.yaml` re-applies it, which empties the database's **PostgreSQL
    Inbound IP Rules** in the middle of a restore or the failback's copy, and recreates whatever
-   teardown has already deleted.
+   teardown has already deleted. If `render.yaml` changes on `main` during a long failover (a new
+   variable, say), run **Manual Sync** on the Blueprint while no IP rule is open.
 
 Render only asks for these values when the Blueprint is created, and doesn't store the ones left
 empty: to set one later, **Edit** the service's **Environment** page and **Add variable**. On a
@@ -172,12 +173,13 @@ it called.
    Hub's, so a wrong URL can't wipe anything. If it fails partway, it empties the standby again
    and can simply be run again. At the end it prints how many volunteers it restored. If there
    are none, the backup is empty: it empties the standby and stops. Don't run it again on the
-   same backup; download an older one from Backblaze and restore it with `--file <dump.age>`.
+   same backup; download an older one (Backblaze web UI, the bucket's **Browse Files**) and
+   restore it with `--file <dump.age>`.
    If it fails with a connection error while counting, run it again: a refusal naming the
    standby's volunteers means the restore worked.
 
    If it refuses the standby itself because it holds volunteers (someone signed up before step
-   2), or says it could not empty it, empty it by hand and run it again:
+   2), or says it could not empty it after the restore, empty it by hand and run it again:
    `psql "<External Database URL>" -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public'`. This
    erases the standby's database: run it only before step 5, and only after checking the URL's
    host is the one on `actionhub-db`'s **Info** page.

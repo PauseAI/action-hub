@@ -223,6 +223,8 @@ describe('cron trigger', () => {
     for (const url of [
       'https://action.pauseai.info/api/cron/daily',
       'https://ACTION.pauseai.info:443/api/cron/daily/',
+      'https://action.pauseai.info./api/cron/daily',
+      'https://catalyse.up.railway.app/api/cron/daily',
     ]) {
       const f = fakeFetch()
       const { log, lines } = fakeLog()
@@ -236,7 +238,14 @@ describe('cron trigger', () => {
     }
   })
 
-  it('takes CRON_URL_REQUIRED as on only when it is true', async () => {
+  it('takes CRON_URL_REQUIRED as on in any case', async () => {
+    const f = fakeFetch()
+    const e = { CRON_SECRET: 's3', CRON_URL_REQUIRED: ' TRUE ' }
+    expect(await run({ env: e, fetch: f.fetch, log: fakeLog().log })).toBe(1)
+    expect(f.urls()).toEqual([])
+  })
+
+  it('takes CRON_URL_REQUIRED as off unless it is true', async () => {
     for (const flag of ['false', '0', 'no', '']) {
       const f = fakeFetch()
       const e = { CRON_SECRET: 's3', CRON_URL_REQUIRED: flag }

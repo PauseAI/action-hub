@@ -107,13 +107,13 @@ async function restoredVolunteers(db: Client): Promise<number> {
   return rows[0].people ? countVolunteers(db) : 0
 }
 
-/** Empties the public schema after a failed restore, logging rather than throwing on failure. */
+/** Empties the public schema after a restore that failed or was refused, logging any failure. */
 async function emptyAfterFailure(dbUrl: string): Promise<void> {
   try {
     await withClient(dbUrl, emptyPublicSchema)
   } catch (cleanup) {
     logger.error(
-      `Could not empty the standby after the failed restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
+      `Could not empty the standby after the restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
     )
   }
 }
