@@ -40,7 +40,7 @@ test.describe('Local Group Suggestions', () => {
     // Country is required at signup, so it's already prefilled from the volunteer's own
     // profile — only the group name is missing at this point.
     await expect(volunteer.page.getByLabel('Select country/group', { exact: true })).not.toHaveText(
-      'Select…',
+      'Choose a country',
     )
     await expect(volunteer.page.getByRole('button', { name: 'Submit suggestion' })).toBeDisabled()
 

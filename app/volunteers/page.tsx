@@ -166,6 +166,7 @@ function VolunteersPageContent({ user }: { user: AuthUser }) {
                 label="Local group"
                 ariaLabel="Local group filter"
                 value={locationFilter || memberGroup?.name || ''}
+                placeholderLabel={locationFilter || memberGroup?.name}
                 options={[
                   { value: '', label: 'All local groups' },
                   ...localGroups.map((g) => ({ value: g.name, label: g.name })),
