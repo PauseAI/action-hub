@@ -5,8 +5,9 @@
 // Environment:
 //   CRON_SECRET            required; sent as the bearer token
 //   CRON_URL               optional; defaults to production's /api/cron/daily
-//   CRON_URL_REQUIRED      set by the standby's render.yaml, which must never call production:
-//                          with no CRON_URL the run pings <healthcheck>/fail and exits 1
+//   CRON_URL_REQUIRED      'true' on the standby (render.yaml), which must never call production:
+//                          a CRON_URL that is unset or on production's host makes the run ping
+//                          <healthcheck>/fail and exit 1 without calling anything else
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
 //                          Once the URL check passes, the run pings <url>/start, then <url> on
 //                          success or <url>/fail otherwise, with the status and response as the
@@ -85,12 +86,17 @@ export async function run({
     }
   }
 
-  if (!cronUrl && env.CRON_URL_REQUIRED) {
-    log.error(
-      '[cron-trigger] CRON_URL is not set; not defaulting to production (CRON_URL_REQUIRED)',
-    )
-    await ping('/fail', 'CRON_URL is not set')
-    return 1
+  if (env.CRON_URL_REQUIRED?.trim() === 'true') {
+    const refusal = !cronUrl
+      ? 'CRON_URL is not set'
+      : URL.canParse(cronUrl) && new URL(cronUrl).hostname === new URL(DEFAULT_URL).hostname
+        ? 'CRON_URL is production'
+        : undefined
+    if (refusal) {
+      log.error(`[cron-trigger] ${refusal}; not calling production (CRON_URL_REQUIRED)`)
+      await ping('/fail', refusal)
+      return 1
+    }
   }
 
   if (!healthcheck) log.log('[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)')

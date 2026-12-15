@@ -97,25 +97,33 @@ async function assertNewStandby(db: Client, name: string): Promise<void> {
 }
 
 /**
- * The number of volunteers the restore left, throwing if there are none: `/api/health` only runs
- * `SELECT 1`, so it answers for an empty database too.
+ * The number of volunteers the restore left, or 0 when it left no volunteers table at all:
+ * `/api/health` only runs `SELECT 1`, so it answers for an empty database too.
  */
 async function restoredVolunteers(db: Client): Promise<number> {
-  const volunteers = await countVolunteers(db)
-  if (volunteers === 0) {
-    throw new Error(
-      "The restore finished but left no volunteers: the backup is empty. Don't go on with this standby.",
+  const { rows } = await db.query<{ people: boolean }>(
+    "SELECT to_regclass('public.volunteers') IS NOT NULL AS people",
+  )
+  return rows[0].people ? countVolunteers(db) : 0
+}
+
+/** Empties the public schema after a failed restore, logging rather than throwing on failure. */
+async function emptyAfterFailure(dbUrl: string): Promise<void> {
+  try {
+    await withClient(dbUrl, emptyPublicSchema)
+  } catch (cleanup) {
+    logger.error(
+      `Could not empty the standby after the failed restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
     )
   }
-  return volunteers
 }
 
 /**
  * Empties the public schema of the database at `dbUrl` (a libpq URL), restores the dump into it
- * and returns the number of volunteers restored (`restoredVolunteers`), refusing first unless it
- * is a new standby (`assertNewStandby`). A failed restore empties the schema again, so the next
- * attempt is not refused over a partial copy; if that fails too, the restore's error is the one
- * thrown.
+ * and returns the number of volunteers restored, refusing first unless it is a new standby
+ * (`assertNewStandby`). A restore that fails, or leaves no volunteers (the backup is empty),
+ * empties the schema again, so the next attempt is not refused over what it left; if that fails
+ * too, the restore's error is the one thrown.
  */
 export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<number> {
   await withClient(dbUrl, async (db) => {
@@ -125,16 +133,17 @@ export async function restoreStandby(dump: Uint8Array, dbUrl: string): Promise<n
   try {
     restoreIntoEmptySchema(dump, dbUrl)
   } catch (err) {
-    try {
-      await withClient(dbUrl, emptyPublicSchema)
-    } catch (cleanup) {
-      logger.error(
-        `Could not empty the standby after the failed restore (${cleanup instanceof Error ? cleanup.message : cleanup}). Empty it by hand before running again (docs/standby-render.md).`,
-      )
-    }
+    await emptyAfterFailure(dbUrl)
     throw err
   }
-  return withClient(dbUrl, restoredVolunteers)
+  const volunteers = await withClient(dbUrl, restoredVolunteers)
+  if (volunteers === 0) {
+    await emptyAfterFailure(dbUrl)
+    throw new Error(
+      "The restore finished but left no volunteers: the backup is empty. Don't go on with this standby.",
+    )
+  }
+  return volunteers
 }
 
 async function main(args: string[]): Promise<void> {

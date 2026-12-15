@@ -106,9 +106,11 @@ Write down the time you start each step; it tells us how long a failover takes.
    uses, and teardown deletes these three by name. If the page shows other names, stop.
 4. **Apply.** Render creates the database, then builds and deploys the web service (about five
    minutes; the build compiles the whole app). Its first start migrates the empty database.
-5. **Rehearsal only:** on the Blueprint's **Settings**, turn **Auto Sync** off. With it on, a push
+5. On the Blueprint's **Settings**, turn **Auto Sync** off, in a rehearsal and a real failover
+   alike, and leave it off until the failback's copy (failback step 2) is done. With it on, a push
    to `main` that changes `render.yaml` re-applies it, which empties the database's **PostgreSQL
-   Inbound IP Rules** in the middle of a restore and recreates whatever teardown has already deleted.
+   Inbound IP Rules** in the middle of a restore or the failback's copy, and recreates whatever
+   teardown has already deleted.
 
 Render only asks for these values when the Blueprint is created, and doesn't store the ones left
 empty: to set one later, **Edit** the service's **Environment** page and **Add variable**. On a
@@ -168,8 +170,10 @@ it called.
    It warns if the backup is more than two days old (the nightly backup has been failing). It
    refuses any database but a new standby's: one holding volunteers, or one that isn't Action
    Hub's, so a wrong URL can't wipe anything. If it fails partway, it empties the standby again
-   and can simply be run again. At the end it prints how many volunteers it restored, and fails if
-   there are none. If it fails only while counting, run it again: a refusal naming the
+   and can simply be run again. At the end it prints how many volunteers it restored. If there
+   are none, the backup is empty: it empties the standby and stops. Don't run it again on the
+   same backup; download an older one from Backblaze and restore it with `--file <dump.age>`.
+   If it fails with a connection error while counting, run it again: a refusal naming the
    standby's volunteers means the restore worked.
 
    If it refuses the standby itself because it holds volunteers (someone signed up before step
@@ -179,9 +183,7 @@ it called.
    host is the one on `actionhub-db`'s **Info** page.
 
 5. On `actionhub-db`, **Networking > PostgreSQL Inbound IP Rules**, remove your IP address and
-   **Save**. Don't count on a
-   Blueprint sync to do it: one runs only when `render.yaml` changes on `main`, and never in a
-   rehearsal, where Auto Sync is off.
+   **Save**. Don't count on a Blueprint sync to do it: Auto Sync is off (step 1.5).
 6. Delete `~/standby.env` and the identity file.
 
 ### 5. Resume the web service and check it
@@ -284,9 +286,9 @@ and at least twice a year. **Read the warning at the top of this page first.**
   **Trigger Run**. Nobody is told the app has moved. The run's log shows, in order:
   - `[cron-trigger] no healthcheck configured (CRON_HEALTHCHECK_URL)`, then
     `[cron-trigger] POST https://<web>.onrender.com/api/cron/daily` with the web service's own
-    URL. If it shows `action.pauseai.info`, or `CRON_URL is not set` in place of both lines,
-    suspend `actionhub-cron` straight away, fix `CRON_URL` (step 3), then resume it and trigger
-    a run again.
+    URL. If it shows `action.pauseai.info`, or `CRON_URL is not set` or `CRON_URL is production`
+    in place of both lines, suspend `actionhub-cron` straight away, fix `CRON_URL` (step 3),
+    then resume it and trigger a run again.
   - `HTTP 200` and a result for each job. No job reports `error`. With no key, a job that
     emails either says `skipped` or reports sends that appear only as
     `[EMAIL NOT CONFIGURED] Would send to ...` lines in the web service's logs: nothing leaves.
@@ -300,6 +302,8 @@ and at least twice a year. **Read the warning at the top of this page first.**
   keep that window short.
 
 - **R3.** Skip steps 6 and 8: don't touch Cloudflare or Railway.
-- **R4.** The same day, delete the standby as in failback step 6. Then delete `~/standby.env` and the identity file. Write
-  down how long each step took and anything in this page that was wrong or unclear, and send it
-  to Harry.
+- **R4.** The same day, delete the standby. On Render, first delete or disconnect the Blueprint
+  (its **Settings**), so a sync can't recreate its resources. Then delete exactly `actionhub-web`,
+  `actionhub-cron` and `actionhub-db`, and check all three are gone; delete nothing else. Then
+  delete `~/standby.env` and the identity file. Write down how long each step took and anything
+  in this page that was wrong or unclear, and send it to Harry.

@@ -194,7 +194,7 @@ describe('cron trigger', () => {
       expect(f.urls()).toEqual([`${HC}/fail`])
       expect(f.calls[0].body).toBe('CRON_URL is not set')
       expect(lines).toContain(
-        '[cron-trigger] CRON_URL is not set; not defaulting to production (CRON_URL_REQUIRED)',
+        '[cron-trigger] CRON_URL is not set; not calling production (CRON_URL_REQUIRED)',
       )
     }
   })
@@ -217,5 +217,31 @@ describe('cron trigger', () => {
     const e = env({ CRON_URL_REQUIRED: 'true' })
     expect(await run({ env: e, fetch: f.fetch, log: fakeLog().log })).toBe(0)
     expect(f.urls()).toEqual([`${HC}/start`, CRON_URL, HC])
+  })
+
+  it('refuses with CRON_URL_REQUIRED and a CRON_URL on production, pinging only /fail', async () => {
+    for (const url of [
+      'https://action.pauseai.info/api/cron/daily',
+      'https://ACTION.pauseai.info:443/api/cron/daily/',
+    ]) {
+      const f = fakeFetch()
+      const { log, lines } = fakeLog()
+      const e = env({ CRON_URL_REQUIRED: 'true', CRON_URL: url })
+      expect(await run({ env: e, fetch: f.fetch, log })).toBe(1)
+      expect(f.urls()).toEqual([`${HC}/fail`])
+      expect(f.calls[0].body).toBe('CRON_URL is production')
+      expect(lines).toContain(
+        '[cron-trigger] CRON_URL is production; not calling production (CRON_URL_REQUIRED)',
+      )
+    }
+  })
+
+  it('takes CRON_URL_REQUIRED as on only when it is true', async () => {
+    for (const flag of ['false', '0', 'no', '']) {
+      const f = fakeFetch()
+      const e = { CRON_SECRET: 's3', CRON_URL_REQUIRED: flag }
+      expect(await run({ env: e, fetch: f.fetch, log: fakeLog().log })).toBe(0)
+      expect(f.urls()).toEqual(['https://action.pauseai.info/api/cron/daily'])
+    }
   })
 })
