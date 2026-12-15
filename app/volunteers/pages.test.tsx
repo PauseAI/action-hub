@@ -124,6 +124,16 @@ describe('volunteer directory', () => {
     expect(screen.queryByText('Members of Members Only Group')).toBeNull()
   })
 
+  it('names a filtered local group that is not in the list', async () => {
+    const uk = await chapterFor('UK')
+    await createLocalGroup({ name: 'Listed Town', nationalChapterId: uk.id })
+    const me = await createMember(uk)
+    await renderApp(<VolunteersPage />, { as: me, url: '/volunteers?group=Gone%20Town' })
+    expect(await screen.findByRole('button', { name: 'Local group filter' })).toHaveTextContent(
+      'Gone Town',
+    )
+  })
+
   it("says when the group asked for can't be shown", async () => {
     const elsewhere = await createLocalGroup({ nationalChapterId: (await createChapter()).id })
     const me = await createMember(await chapterFor('UK'))

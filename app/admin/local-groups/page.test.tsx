@@ -245,7 +245,7 @@ describe('admin local groups', () => {
     await renderApp(<AdminLocalGroupsPage />, { as: lead })
     await userEvent.click(await screen.findByRole('button', { name: 'Add local group' }))
     expect(screen.getByRole('button', { name: 'Select country/group' })).toHaveTextContent(
-      chapter.name,
+      (await prisma.country.findUniqueOrThrow({ where: { code: chapter.country } })).name,
     )
     await userEvent.type(screen.getByLabelText('Group name'), 'Zz Lead Town')
     await userEvent.click(screen.getByRole('button', { name: 'Add group' }))

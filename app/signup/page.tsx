@@ -826,7 +826,6 @@ export default function SignupPage() {
                   value={countryValue}
                   options={countryOptions()}
                   onChange={handleCountryChange}
-                  placeholderLabel="Choose a country"
                   searchable
                   required
                 />
