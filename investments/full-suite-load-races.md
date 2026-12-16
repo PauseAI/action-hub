@@ -56,3 +56,4 @@ A script that reruns one suspect file under the same parallel load (all unit fil
 - 2026-12-14: signup reorder: `check-all` failed e2e `52` (the offline page not shown before the test's 60 s), touching nothing offline; 01, 32 and 52 passed together alone
 - 2026-12-14: same PR's second `check-all` failed e2e `59` (admin view menu timed out); 8/8 alone, CI green
 - 2026-12-14: team deputies' second `check-all` timed out 7 router tests in five unrelated files (interactive transactions past 5 s) at load average ~22; 64/64 alone
+- 2026-12-16: a dependency-only security PR: `check-all` failed e2e `52` again (the offline page not shown within 60 s), its second hit in three days; 8/8 alone
