@@ -172,8 +172,8 @@ npm run fetch-prod-db && npm run migrate
 
 Production is backed up nightly by PauseAI/infra's `backup-image` service: it uploads an age-encrypted `pg_dump` to the `pauseai-actionhub-backups` B2 bucket (see that repo's `backup-image/README.md`). Before each production migration, `migrate` also dumps the database to the web service's volume, kept a week, never uploaded (`scripts/pre-deploy-backup.ts`). `fetch-prod-db` downloads the newest one, decrypts it in memory, **drops and recreates the `public` schema** of the target database, and restores into it. It needs, from the environment or a gitignored env file (`.env.backup` by default, `--env <file>` for another):
 
-- `BACKUP_AGE_IDENTITY_FILE`: path to a file holding Action Hub's age identity, from Psono ("Action Hub - Object Storage (R2, B2, S3) Backup Encryption Key"). Keep it outside the repo, readable only by you. `BACKUP_AGE_IDENTITY` holds an identity's text instead, for an environment that cannot hold a file (the preview base environment, which has its own identity; see `docs/railway.md`).
-- `BACKUP_B2_READ_KEY_ID` and `BACKUP_B2_READ_SECRET`: the bucket's read-only key, "actionhub-backup-read" in Psono. `BACKUP_B2_BUCKET` overrides the bucket.
+- `BACKUP_AGE_IDENTITY_FILE`: path to a file holding Action Hub's age identity, from Psono ("ActionHub - Object Storage (R2, B2, S3) Backup Encryption Key"). Keep it outside the repo, readable only by you. `BACKUP_AGE_IDENTITY` holds an identity's text instead, for an environment that cannot hold a file (the preview base environment, which has its own identity; see `docs/railway.md`).
+- `BACKUP_B2_READ_KEY_ID` and `BACKUP_B2_READ_SECRET`: the bucket's read-only key, "ActionHub - B2 Backup Read Key" in Psono. `BACKUP_B2_BUCKET` overrides the bucket.
 
 `--file <dump.age>` restores a dump already downloaded (from the Backblaze web UI, say) instead, and then only the identity is needed.
 

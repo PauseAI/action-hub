@@ -1,13 +1,18 @@
-// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by the cron service
-// (.railway/railway.ts), which carries only Node and this file, so it imports nothing but Node.
+// Calls /api/cron/daily once and exits non-zero if it fails. Run hourly by Railway's cron service
+// (.railway/railway.ts) and, on the standby, by render.yaml's cron job; each carries only Node and
+// this file, so it imports nothing but Node.
 //
 // Environment:
 //   CRON_SECRET            required; sent as the bearer token
 //   CRON_URL               optional; defaults to production's /api/cron/daily
+//   CRON_URL_REQUIRED      'true' on the standby (render.yaml), which must never call production:
+//                          a CRON_URL that is unset or on one of production's hosts makes the
+//                          run ping <healthcheck>/fail and exit 1 without calling anything else
 //   CRON_HEALTHCHECK_URL   optional; a healthchecks.io ping URL (https://hc-ping.com/<uuid>).
-//                          The run pings <url>/start, then <url> on success or <url>/fail
-//                          otherwise, with the status and response as the body, so a run that
-//                          fails or never starts raises an alert. Unset, nothing is pinged.
+//                          Once the URL check passes, the run pings <url>/start, then <url> on
+//                          success or <url>/fail otherwise, with the status and response as the
+//                          body, so a run that fails or never starts raises an alert. Unset,
+//                          nothing is pinged.
 //
 // A run fails on a non-2xx response, a network error, or any job in the response reporting
 // `{ error }` or `{ failed: n > 0 }`: the route answers 200 when a single job throws
@@ -16,11 +21,19 @@ import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const DEFAULT_URL = 'https://action.pauseai.info/api/cron/daily'
+// Each host Railway serves production on (docs/railway.md).
+const PRODUCTION_HOSTS = ['action.pauseai.info', 'catalyse.up.railway.app']
 // The call waits for every job due this hour.
 const REQUEST_TIMEOUT_MS = 15 * 60_000
 const PING_TIMEOUT_MS = 10_000
 // healthchecks.io keeps the first 100 KB of a ping body; a few KB is enough to read a run.
 const PING_BODY_LIMIT = 4_000
+
+/** Whether `url` points at production; a trailing dot names the same host. */
+function isProduction(url) {
+  if (!URL.canParse(url)) return false
+  return PRODUCTION_HOSTS.includes(new URL(url).hostname.replace(/\.$/, ''))
+}
 
 /** Names of the jobs whose result in the route's JSON is `{ error }` or `{ failed: n > 0 }`. */
 function failedJobs(body) {
@@ -54,7 +67,8 @@ export async function run({
   log = console,
   pingTimeoutMs = PING_TIMEOUT_MS,
 } = {}) {
-  const url = env.CRON_URL?.trim() || DEFAULT_URL
+  const cronUrl = env.CRON_URL?.trim()
+  const url = cronUrl || DEFAULT_URL
   const secret = env.CRON_SECRET
   const healthcheck = env.CRON_HEALTHCHECK_URL?.trim()
   const redact = (text) => (secret ? text.replaceAll(secret, '[redacted]') : text)
@@ -77,6 +91,19 @@ export async function run({
       // Only the message: an invalid-URL error carries the URL, which holds the check's key.
       const cause = err?.cause?.message ? ` (${err.cause.message})` : ''
       log.error(`[cron-trigger] healthcheck ping${suffix} failed: ${err?.message ?? err}${cause}`)
+    }
+  }
+
+  if (env.CRON_URL_REQUIRED?.trim().toLowerCase() === 'true') {
+    const refusal = !cronUrl
+      ? 'CRON_URL is not set'
+      : isProduction(cronUrl)
+        ? 'CRON_URL is production'
+        : undefined
+    if (refusal) {
+      log.error(`[cron-trigger] ${refusal}; not calling production (CRON_URL_REQUIRED)`)
+      await ping('/fail', refusal)
+      return 1
     }
   }
 
