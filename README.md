@@ -205,6 +205,28 @@ Do **not** use `prisma migrate dev` — it checks for schema drift against the l
    npx prisma generate
    ```
 
+## Lifting an email suppression
+
+With `EMAIL_PROVIDER=ses`, someone whose address hard-bounced or who marked our mail as spam gets no more email from the app. Home and Settings tell them so, and point them to tech-support@pauseai.info if the address works again or the report was a mistake. Nothing in the app lifts a suppression yet, so support does it in two places:
+
+1. **The app's list.** Hash the address, lowercased and trimmed, with production's `EMAIL_HASH_SECRET`:
+
+   ```bash
+   printf '%s' 'person@example.com' | openssl dgst -sha256 -hmac "$EMAIL_HASH_SECRET" | awk '{print $NF}'
+   ```
+
+   Then, in production's database:
+
+   ```sql
+   DELETE FROM email_suppressions WHERE email_hash = '<the hash>';
+   ```
+
+2. **SES's account-level list**, which drops the mail even when the app sends it. It needs an AWS admin, because the app's own key can only send. The list is shared with CiviCRM, so this lets CiviCRM mail them again too:
+
+   ```bash
+   aws sesv2 delete-suppressed-destination --region eu-west-1 --email-address person@example.com
+   ```
+
 ## Maintenance mode
 
 Super admins can take the site down from **Admin → Platform Settings → Maintenance mode**. Everyone else then sees a "down for maintenance" page and every API call except signing in or out is refused with a 503. Super admins (emails in `ADMIN_EMAILS`) can still log in at `/login` and use the whole site as normal, with a banner at the top of every page reminding them it is on; switch the toggle off there to bring the site back.

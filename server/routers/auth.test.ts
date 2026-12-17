@@ -385,10 +385,20 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
     const complained = await createVolunteer({ email: 'me-complained@example.com' })
     await suppressAddresses(['ME-Bounced@example.com'], 'bounce', 'Permanent/General')
     await suppressAddresses(['me-complained@example.com'], 'complaint', 'abuse')
+    onTestFinished(async () => {
+      vi.unstubAllEnvs()
+      // deleteAccount's tests count every suppression in the file's database.
+      await prisma.emailSuppression.deleteMany({
+        where: {
+          emailHash: {
+            in: ['me-bounced@example.com', 'me-complained@example.com'].map(suppressionKey),
+          },
+        },
+      })
+    })
     // Only SES sends are held back, so under Resend there is nothing to tell them.
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
     vi.stubEnv('EMAIL_PROVIDER', 'ses')
-    onTestFinished(() => void vi.unstubAllEnvs())
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBe('bounce')
     expect((await clientAs(complained).auth.me()).emailSuppressed).toBe('complaint')
     // A lapsed complaint no longer holds mail back.
@@ -400,15 +410,6 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
     // Without the key there is nothing to look up by, as under Resend.
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
-    vi.unstubAllEnvs()
-    // deleteAccount's tests count every suppression in the file's database.
-    await prisma.emailSuppression.deleteMany({
-      where: {
-        emailHash: {
-          in: ['me-bounced@example.com', 'me-complained@example.com'].map(suppressionKey),
-        },
-      },
-    })
   })
 })
 

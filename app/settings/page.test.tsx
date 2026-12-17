@@ -229,7 +229,7 @@ describe('settings — account tab', () => {
     const notice = await screen.findByRole('status')
     expect(notice).toHaveTextContent(/stopped emailing complained@example\.com/)
     expect(notice).toHaveTextContent(/marked as spam/)
-    expect(notice).toHaveTextContent(/Change your email address below/)
+    expect(notice).toHaveTextContent(/change your email address below/)
     await userEvent.type(screen.getByLabelText('New email address'), 'working@example.com')
     await userEvent.type(screen.getByLabelText('Your password'), TEST_PASSWORD)
     await userEvent.click(screen.getByRole('button', { name: 'Change email' }))
@@ -240,10 +240,9 @@ describe('settings — account tab', () => {
   it('handles a passwordless (Google) account, and reports failures', async () => {
     const vol = await createVolunteer({ passwordHash: null })
     await renderApp(<SettingsPage />, { as: vol, url: '/settings?tab=account' })
-    await userEvent.type(await screen.findByLabelText('New email address'), 'x@example.com')
-    await userEvent.type(screen.getByLabelText('Your password'), 'anything')
-    await userEvent.click(screen.getByRole('button', { name: 'Change email' }))
-    await screen.findByText(/without a password/)
+    // changeEmail needs a password, so there is no form for it until they set one.
+    await screen.findByText(/Changing your email address needs your password/)
+    expect(screen.queryByLabelText('New email address')).toBeNull()
 
     // With no password to give, the account tab offers to email a link that sets one.
     expect(screen.queryByLabelText('Current password')).toBeNull()

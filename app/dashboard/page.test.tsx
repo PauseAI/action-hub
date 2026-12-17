@@ -81,13 +81,12 @@ describe('home', () => {
     await renderApp(<HomePage />, { as: vol, url: '/dashboard' })
     const notice = await screen.findByText(/stopped emailing bounced-home@example\.com/)
     expect(notice.closest('[role="status"]')).toHaveTextContent(/bounced back as undeliverable/)
-    expect(screen.getByRole('link', { name: 'Change your email address' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'change your email address' })).toHaveAttribute(
       'href',
       '/settings?tab=account',
     )
     cleanup()
 
-    // Without a password, changeEmail refuses them, so the notice sends them to an admin.
     const google = await createVolunteer({
       email: 'bounced-google@example.com',
       passwordHash: null,
@@ -97,8 +96,13 @@ describe('home', () => {
     const status = (await screen.findByText(/stopped emailing bounced-google/)).closest(
       '[role="status"]',
     )
-    expect(status).toHaveTextContent(/Ask an admin to change your email address/)
-    expect(screen.queryByRole('link', { name: 'Change your email address' })).toBeNull()
+    // No password: changeEmail refuses them and no reset link can reach them, so only support helps.
+    expect(status).not.toHaveTextContent(/password reset/)
+    expect(screen.queryByRole('link', { name: 'change your email address' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'tech-support@pauseai.info' })).toHaveAttribute(
+      'href',
+      'mailto:tech-support@pauseai.info',
+    )
   })
 
   it('gives an applicant things to do while they wait', async () => {
