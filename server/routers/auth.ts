@@ -1,4 +1,4 @@
-import { liftSuppression } from '@/lib/email-suppression'
+import { liftSuppression, suppressionOf } from '@/lib/email-suppression'
 import { ORPCError } from '@orpc/server'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
@@ -434,7 +434,10 @@ export const authRouter = {
       })),
     })
     const { viewingAsVolunteer, access } = context
+    // Why mail to their address is held back (an SES bounce or complaint), for the app to tell them.
+    const emailSuppressed = env.EMAIL_HASH_SECRET ? await suppressionOf(vol.email) : null
     const chapterInfo = {
+      emailSuppressed,
       chapter: vol.chapter,
       access,
       onboardingRole: vol.onboardingMember?.role ?? null,

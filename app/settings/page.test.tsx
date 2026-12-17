@@ -9,6 +9,7 @@ import { anon } from '@/test/rpc'
 import { emails, linkParam } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
 import { SET_PASSWORD_SUBJECT } from '@/lib/email'
+import { suppressAddresses } from '@/lib/email-suppression'
 import SettingsPage from './page'
 import { dismissToast } from '@/test/toast'
 
@@ -217,6 +218,21 @@ describe('settings — account tab', () => {
     await screen.findByText(/account has been deleted/)
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'))
     expect((await me(vol.id)).deletedAt).not.toBeNull()
+  })
+
+  it('says a spam complaint stopped our mail, until they change to another address', async () => {
+    const vol = await createVolunteer({ email: 'complained@example.com' })
+    await suppressAddresses([vol.email], 'complaint', 'abuse')
+    await renderApp(<SettingsPage />, { as: vol, url: '/settings?tab=account' })
+    const notice = await screen.findByRole('status')
+    expect(notice).toHaveTextContent(/stopped emailing complained@example\.com/)
+    expect(notice).toHaveTextContent(/marked as spam/)
+    expect(notice).toHaveTextContent(/Change your email address below/)
+    await userEvent.type(screen.getByLabelText('New email address'), 'working@example.com')
+    await userEvent.type(screen.getByLabelText('Your password'), TEST_PASSWORD)
+    await userEvent.click(screen.getByRole('button', { name: 'Change email' }))
+    await screen.findByText('working@example.com')
+    expect(screen.queryByText(/stopped emailing/)).toBeNull()
   })
 
   it('handles a passwordless (Google) account, and reports failures', async () => {

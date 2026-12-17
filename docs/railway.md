@@ -31,6 +31,15 @@ Variables set on the service:
 - `DATABASE_URL`: also passed to the build, where `prisma generate` reads it
 - `APP_URL`, `CRON_SECRET`, `RESEND_API_KEY`: the app refuses to start in production without them
 - `FROM_EMAIL`, `REPLY_TO_EMAIL`, `GOOGLE_CLIENT_ID`, `ADMIN_EMAILS`
+- `EMAIL_PROVIDER`: `ses` sends through Amazon SES, `resend` (or unset) through Resend. With
+  `ses` the app refuses to start in production without `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `SES_CONFIGURATION_SET`, `SES_FEEDBACK_TOPIC_ARN`,
+  `EMAIL_HASH_SECRET` and `FROM_EMAIL` (see the README). The AWS and `SES_CONFIGURATION_SET`
+  values come from PauseAI/infra's `ses-app-setup.sh`; `SES_FROM_DOMAIN` is written by it too but
+  the app doesn't read it. `EMAIL_HASH_SECRET` keys the suppression list, so changing it forgets
+  every bounce and complaint. `.railway/railway.ts` declares all of these, so set
+  `EMAIL_PROVIDER`, `SES_FEEDBACK_TOPIC_ARN` and `EMAIL_HASH_SECRET` before the next
+  `railway config plan`
 - `LUMA_API_KEY`: production only. Global Onboarding's calls go on the PauseAI Luma calendar
   (`lib/luma.ts`); a preview with the key copied in still leaves Luma alone
 - `NEXT_PUBLIC_GA_MEASUREMENT_ID`: build time only, inlined into the client bundle

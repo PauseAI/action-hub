@@ -16,6 +16,7 @@ import {
   createTeam,
 } from '@/test/factories'
 import { PROFILE_STEPS } from '@/lib/first-steps'
+import { suppressAddresses } from '@/lib/email-suppression'
 import { renderApp } from '@/test/render'
 import { emails } from '@/test/fakes/email'
 import { navigation } from '@/test/next-navigation'
@@ -70,6 +71,18 @@ describe('home', () => {
     // The wait is on them, so the welcome doesn't promise a review within days.
     expect(await screen.findByText(/Once you've updated your application/)).toBeInTheDocument()
     expect(screen.queryByText(/usually reviews applications within a few days/)).toBeNull()
+  })
+
+  it('tells someone whose address bounced that we have stopped emailing it', async () => {
+    const vol = await createVolunteer({ email: 'bounced-home@example.com' })
+    await suppressAddresses([vol.email], 'bounce', 'Permanent/General')
+    await renderApp(<HomePage />, { as: vol, url: '/dashboard' })
+    const notice = await screen.findByText(/stopped emailing bounced-home@example\.com/)
+    expect(notice.closest('[role="status"]')).toHaveTextContent(/bounced back as undeliverable/)
+    expect(screen.getByRole('link', { name: 'Change your email address' })).toHaveAttribute(
+      'href',
+      '/settings?tab=account',
+    )
   })
 
   it('gives an applicant things to do while they wait', async () => {

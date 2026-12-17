@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
+import EmailDeliveryNotice from '@/components/EmailDeliveryNotice'
 import Radio from '@/components/Radio'
 import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
 import SkillPicker from '@/components/SkillPicker'
@@ -288,6 +289,7 @@ function SettingsPageContent() {
       showToast(data.message, 'success')
       setNewEmail('')
       setEmailPassword('')
+      void refreshUser()
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Email change failed', 'error')
@@ -738,6 +740,7 @@ function SettingsPageContent() {
 
         {activeTab === 'account' && (
           <>
+            <EmailDeliveryNotice email={user.email} reason={user.emailSuppressed} />
             <SectionCard
               title="Change email"
               description={

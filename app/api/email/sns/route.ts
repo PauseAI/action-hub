@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { suppressAddresses } from '@/lib/email-suppression'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
-import { isSnsMessage, isSnsUrl, snsGateway, verifySnsMessage, type SnsMessage } from '@/lib/sns'
+import {
+  isSnsMessage,
+  isSnsUrl,
+  snsGateway,
+  topicRegion,
+  verifySnsMessage,
+  type SnsMessage,
+} from '@/lib/sns'
 
 // SNS caps a message at 256 KB.
 const MAX_BODY_BYTES = 262_144
@@ -103,7 +110,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   if (message.Type === 'SubscriptionConfirmation') {
-    if (!isSnsUrl(message.SubscribeURL)) return status(403)
+    if (!isSnsUrl(message.SubscribeURL, topicRegion(message.TopicArn))) return status(403)
     await snsGateway().confirm(message.SubscribeURL)
     logger.info({ topic: message.TopicArn }, '[EMAIL SNS] Confirmed subscription')
     return status(200)

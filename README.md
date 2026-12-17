@@ -83,7 +83,9 @@ Key variables:
   - `SES_FEEDBACK_TOPIC_ARN` — the SNS topic (`ses-<app>-feedback`) whose bounce and complaint
     notifications `POST /api/email/sns` accepts. Permanent bounces and complaints go on
     `email_suppressions` and get no more mail (a complaint for a year, a bounce until lifted);
-    deleting a row, or the confirmed account, lifts it. Only SHA-256 signatures are accepted, so
+    deleting a row, or the confirmed account, lifts it. A volunteer whose address is held back
+    sees a notice on Home and in Settings asking them to change it. The signing certificate and
+    `SubscribeURL` must be on SNS in the topic's own region. Only SHA-256 signatures are accepted, so
     set the topic to sign with them:
 
     ```bash

@@ -36,16 +36,31 @@ const SIGNATURE_VERSION = '2'
 export const MAX_MESSAGE_AGE_MS = 60 * 60 * 1000
 const CLOCK_SKEW_MS = 5 * 60 * 1000
 
-// Certificates and SubscribeURLs are only ever fetched from SNS itself, and a certificate only
-// from the path SNS publishes them at, so a forged message cannot send us fetching elsewhere.
-const SNS_HOST = /^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/
+// Certificates and SubscribeURLs are only ever fetched from SNS itself, in the topic's own
+// region, and a certificate only from the path SNS publishes them at, so a forged message cannot
+// send us fetching elsewhere.
 const CERTIFICATE_PATH = /^\/SimpleNotificationService-[0-9a-f]+\.pem$/
 
-export function isSnsUrl(value: string | undefined, path?: RegExp): value is string {
+/** The region of a topic ARN, `arn:aws:sns:<region>:<account>:<name>`. */
+export function topicRegion(topicArn: string): string | undefined {
+  const region = topicArn.split(':')[3]
+  return region && /^[a-z0-9-]+$/.test(region) ? region : undefined
+}
+
+/** True when `value` is an HTTPS URL on SNS in `region`, and on `path` when one is given. */
+export function isSnsUrl(
+  value: string | undefined,
+  region: string | undefined,
+  path?: RegExp,
+): value is string {
   try {
     const url = new URL(value ?? '')
+    const hosts = [`sns.${region}.amazonaws.com`, `sns.${region}.amazonaws.com.cn`]
     return (
-      url.protocol === 'https:' && SNS_HOST.test(url.hostname) && (!path || path.test(url.pathname))
+      url.protocol === 'https:' &&
+      region !== undefined &&
+      hosts.includes(url.hostname) &&
+      (!path || path.test(url.pathname))
     )
   } catch {
     return false
@@ -150,7 +165,7 @@ export type SnsVerdict = { ok: true } | { ok: false; reason: string; retry?: boo
 /**
  * Whether `message` really came from SNS on a topic this app subscribed to, recently: the topic
  * is SES_FEEDBACK_TOPIC_ARN, it was signed with version 2 within the last hour, the certificate
- * is served by SNS, and the signature over the signed fields checks out against it. Everything
+ * is served by SNS in the topic's region, and the signature over the signed fields checks out against it. Everything
  * but the signature is checked first, so a forged message costs no fetch.
  */
 export async function verifySnsMessage(message: SnsMessage): Promise<SnsVerdict> {
@@ -167,8 +182,8 @@ export async function verifySnsMessage(message: SnsMessage): Promise<SnsVerdict>
   if (typeof message.Signature !== 'string' || !message.Signature) {
     return { ok: false, reason: 'unsigned' }
   }
-  if (!isSnsUrl(message.SigningCertURL, CERTIFICATE_PATH)) {
-    return { ok: false, reason: 'certificate not on an SNS host' }
+  if (!isSnsUrl(message.SigningCertURL, topicRegion(message.TopicArn), CERTIFICATE_PATH)) {
+    return { ok: false, reason: "certificate not on the topic region's SNS host" }
   }
   let certificate: string
   try {

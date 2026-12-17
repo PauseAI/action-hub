@@ -186,6 +186,8 @@ describe('SNS email events', () => {
       'https://sns.eu-west-1.amazonaws.com/cert.pem',
       'https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-abc.pem/../x',
       'https://sns.eu-west-1.amazonaws.com/cert.txt',
+      // A real SNS host, but not the region the trusted topic lives in.
+      CERT_URL.replace('eu-west-1', 'us-east-1'),
       'not a url',
     ]) {
       const res = await post(
@@ -223,8 +225,13 @@ describe('SNS email events', () => {
   })
 
   it('refuses a SubscribeURL that is not an SNS endpoint', async () => {
-    const message = sns.subscriptionConfirmation({ SubscribeURL: 'https://evil.example.com/hook' })
-    expect((await post(message)).status).toBe(403)
+    for (const SubscribeURL of [
+      'https://evil.example.com/hook',
+      'https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=t',
+    ]) {
+      const message = sns.subscriptionConfirmation({ SubscribeURL })
+      expect((await post(message)).status, SubscribeURL).toBe(403)
+    }
     expect(sns.confirmed).toEqual([])
   })
 

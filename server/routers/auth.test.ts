@@ -375,8 +375,35 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
     expect(me.email).toBe(vol.email)
     expect(me.skills?.[0].id).toBe(skill.id)
     expect(me.endorsements?.[0].skillName).toBe(skill.name)
+    expect(me.emailSuppressed).toBeNull()
     await prisma.volunteer.delete({ where: { id: vol.id } })
     await expect(clientAs(vol).auth.me()).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('me says when mail to their address is held back by a bounce or complaint', async () => {
+    const bounced = await createVolunteer()
+    const complained = await createVolunteer()
+    await suppressAddresses([bounced.email.toUpperCase()], 'bounce', 'Permanent/General')
+    await suppressAddresses([complained.email], 'complaint', 'abuse')
+    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBe('bounce')
+    expect((await clientAs(complained).auth.me()).emailSuppressed).toBe('complaint')
+    // A lapsed complaint no longer holds mail back.
+    await prisma.emailSuppression.updateMany({
+      where: { emailHash: suppressionKey(complained.email) },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    })
+    expect((await clientAs(complained).auth.me()).emailSuppressed).toBeNull()
+    // Without the key there is nothing to look up by, as under Resend.
+    vi.stubEnv('EMAIL_HASH_SECRET', '')
+    try {
+      expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    // deleteAccount's tests count every suppression in the file's database.
+    await prisma.emailSuppression.deleteMany({
+      where: { emailHash: { in: [bounced.email, complained.email].map(suppressionKey) } },
+    })
   })
 })
 
