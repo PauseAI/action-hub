@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import { screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -221,8 +221,10 @@ describe('settings — account tab', () => {
   })
 
   it('says a spam complaint stopped our mail, until they change to another address', async () => {
+    vi.stubEnv('EMAIL_PROVIDER', 'ses')
+    onTestFinished(() => void vi.unstubAllEnvs())
     const vol = await createVolunteer({ email: 'complained@example.com' })
-    await suppressAddresses([vol.email], 'complaint', 'abuse')
+    await suppressAddresses(['complained@example.com'], 'complaint', 'abuse')
     await renderApp(<SettingsPage />, { as: vol, url: '/settings?tab=account' })
     const notice = await screen.findByRole('status')
     expect(notice).toHaveTextContent(/stopped emailing complained@example\.com/)

@@ -740,7 +740,11 @@ function SettingsPageContent() {
 
         {activeTab === 'account' && (
           <>
-            <EmailDeliveryNotice email={user.email} reason={user.emailSuppressed} />
+            <EmailDeliveryNotice
+              email={user.email}
+              reason={user.emailSuppressed}
+              hasPassword={user.hasPassword}
+            />
             <SectionCard
               title="Change email"
               description={

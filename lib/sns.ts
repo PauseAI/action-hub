@@ -165,8 +165,8 @@ export type SnsVerdict = { ok: true } | { ok: false; reason: string; retry?: boo
 /**
  * Whether `message` really came from SNS on a topic this app subscribed to, recently: the topic
  * is SES_FEEDBACK_TOPIC_ARN, it was signed with version 2 within the last hour, the certificate
- * is served by SNS in the topic's region, and the signature over the signed fields checks out against it. Everything
- * but the signature is checked first, so a forged message costs no fetch.
+ * is served by SNS in the topic's region, and the signature over the signed fields checks out
+ * against it. Everything but the signature is checked first, so a forged message costs no fetch.
  */
 export async function verifySnsMessage(message: SnsMessage): Promise<SnsVerdict> {
   if (!env.SES_FEEDBACK_TOPIC_ARN || message.TopicArn !== env.SES_FEEDBACK_TOPIC_ARN) {

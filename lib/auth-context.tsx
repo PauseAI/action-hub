@@ -22,7 +22,7 @@ interface User {
   onboardingRole?: 'LEAD' | 'DEPUTY' | 'MEMBER' | null
   approvalStatus: string
   emailConfirmed: boolean
-  /** Why mail to their address is held back after a bounce or spam complaint; null when it is not. */
+  /** Why SES mail to their address is held back after a bounce or spam complaint; null when it is not. */
   emailSuppressed?: 'bounce' | 'complaint' | null
   hasPassword: boolean
   emailDigest: string | null

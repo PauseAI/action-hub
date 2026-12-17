@@ -1,5 +1,5 @@
 import { suppressAddresses, suppressionKey } from '@/lib/email-suppression'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
 import { logger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { MERGED_ACCOUNT_MESSAGE, mergeAccounts } from '@/lib/account-merge'
@@ -381,28 +381,33 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
   })
 
   it('me says when mail to their address is held back by a bounce or complaint', async () => {
-    const bounced = await createVolunteer()
-    const complained = await createVolunteer()
-    await suppressAddresses([bounced.email.toUpperCase()], 'bounce', 'Permanent/General')
-    await suppressAddresses([complained.email], 'complaint', 'abuse')
+    const bounced = await createVolunteer({ email: 'me-bounced@example.com' })
+    const complained = await createVolunteer({ email: 'me-complained@example.com' })
+    await suppressAddresses(['ME-Bounced@example.com'], 'bounce', 'Permanent/General')
+    await suppressAddresses(['me-complained@example.com'], 'complaint', 'abuse')
+    // Only SES sends are held back, so under Resend there is nothing to tell them.
+    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
+    vi.stubEnv('EMAIL_PROVIDER', 'ses')
+    onTestFinished(() => void vi.unstubAllEnvs())
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBe('bounce')
     expect((await clientAs(complained).auth.me()).emailSuppressed).toBe('complaint')
     // A lapsed complaint no longer holds mail back.
     await prisma.emailSuppression.updateMany({
-      where: { emailHash: suppressionKey(complained.email) },
+      where: { emailHash: suppressionKey('me-complained@example.com') },
       data: { expiresAt: new Date(Date.now() - 1000) },
     })
     expect((await clientAs(complained).auth.me()).emailSuppressed).toBeNull()
     // Without the key there is nothing to look up by, as under Resend.
     vi.stubEnv('EMAIL_HASH_SECRET', '')
-    try {
-      expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
-    } finally {
-      vi.unstubAllEnvs()
-    }
+    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
+    vi.unstubAllEnvs()
     // deleteAccount's tests count every suppression in the file's database.
     await prisma.emailSuppression.deleteMany({
-      where: { emailHash: { in: [bounced.email, complained.email].map(suppressionKey) } },
+      where: {
+        emailHash: {
+          in: ['me-bounced@example.com', 'me-complained@example.com'].map(suppressionKey),
+        },
+      },
     })
   })
 })

@@ -99,6 +99,25 @@ describe('SNS email events', () => {
     expect(await prisma.emailSuppression.count()).toBe(0)
   })
 
+  it("suppresses mail SES dropped for an address on the account's suppression list", async () => {
+    // SES reports the drop as a bounce or a complaint, after why the address was listed.
+    const bounce = sesBounce(['a@example.com']) as { bounce: object }
+    bounce.bounce = { ...bounce.bounce, bounceSubType: 'OnAccountSuppressionList' }
+    const complaint = {
+      eventType: 'Complaint',
+      complaint: {
+        complainedRecipients: [{ emailAddress: 'b@example.com' }],
+        complaintSubType: 'OnAccountSuppressionList',
+      },
+    }
+    expect((await post(sns.notification(bounce))).status).toBe(200)
+    expect((await post(sns.notification(complaint))).status).toBe(200)
+    expect(await suppressed()).toEqual([
+      { email: 'a@example.com', reason: 'bounce', detail: 'Permanent/OnAccountSuppressionList' },
+      { email: 'b@example.com', reason: 'complaint', detail: 'OnAccountSuppressionList' },
+    ])
+  })
+
   it('accepts a message with a Subject, but only SignatureVersion 2', async () => {
     const subject = { Subject: 'Amazon SES Email Event Notification' }
     const v1 = sns.notification(sesBounce(['v1@example.com']), {

@@ -25,7 +25,12 @@ type SesEvent = {
     bounceSubType?: string
     bouncedRecipients?: Recipient[]
   }
-  complaint?: { complainedRecipients?: Recipient[]; complaintFeedbackType?: string }
+  complaint?: {
+    complainedRecipients?: Recipient[]
+    complaintFeedbackType?: string
+    /** `OnAccountSuppressionList` when SES dropped the mail for an address already listed. */
+    complaintSubType?: string | null
+  }
 }
 
 function addresses(recipients: Recipient[] | undefined): string[] {
@@ -56,8 +61,12 @@ async function handleSesEvent(event: SesEvent): Promise<void> {
     await suppress(bouncedRecipients, 'bounce', `${bounceType}/${bounceSubType}`)
   } else if (type === 'Complaint' && event.complaint?.complaintFeedbackType !== 'not-spam') {
     // A "not-spam" report is the recipient rescuing our mail from their spam folder.
-    const { complainedRecipients, complaintFeedbackType } = event.complaint ?? {}
-    await suppress(complainedRecipients, 'complaint', complaintFeedbackType ?? null)
+    const { complainedRecipients, complaintFeedbackType, complaintSubType } = event.complaint ?? {}
+    await suppress(
+      complainedRecipients,
+      'complaint',
+      complaintSubType ?? complaintFeedbackType ?? null,
+    )
   }
 }
 

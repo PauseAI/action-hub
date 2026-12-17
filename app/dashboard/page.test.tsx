@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import { screen, waitFor, act, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -74,8 +74,10 @@ describe('home', () => {
   })
 
   it('tells someone whose address bounced that we have stopped emailing it', async () => {
+    vi.stubEnv('EMAIL_PROVIDER', 'ses')
+    onTestFinished(() => void vi.unstubAllEnvs())
     const vol = await createVolunteer({ email: 'bounced-home@example.com' })
-    await suppressAddresses([vol.email], 'bounce', 'Permanent/General')
+    await suppressAddresses(['bounced-home@example.com'], 'bounce', 'Permanent/General')
     await renderApp(<HomePage />, { as: vol, url: '/dashboard' })
     const notice = await screen.findByText(/stopped emailing bounced-home@example\.com/)
     expect(notice.closest('[role="status"]')).toHaveTextContent(/bounced back as undeliverable/)
@@ -83,6 +85,20 @@ describe('home', () => {
       'href',
       '/settings?tab=account',
     )
+    cleanup()
+
+    // Without a password, changeEmail refuses them, so the notice sends them to an admin.
+    const google = await createVolunteer({
+      email: 'bounced-google@example.com',
+      passwordHash: null,
+    })
+    await suppressAddresses(['bounced-google@example.com'], 'bounce', 'Permanent/General')
+    await renderApp(<HomePage />, { as: google, url: '/dashboard' })
+    const status = (await screen.findByText(/stopped emailing bounced-google/)).closest(
+      '[role="status"]',
+    )
+    expect(status).toHaveTextContent(/Ask an admin to change your email address/)
+    expect(screen.queryByRole('link', { name: 'Change your email address' })).toBeNull()
   })
 
   it('gives an applicant things to do while they wait', async () => {

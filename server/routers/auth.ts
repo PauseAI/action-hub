@@ -434,8 +434,11 @@ export const authRouter = {
       })),
     })
     const { viewingAsVolunteer, access } = context
-    // Why mail to their address is held back (an SES bounce or complaint), for the app to tell them.
-    const emailSuppressed = env.EMAIL_HASH_SECRET ? await suppressionOf(vol.email) : null
+    // Only SES sends check the suppression list (createEmailTransport).
+    const emailSuppressed =
+      env.EMAIL_PROVIDER === 'ses' && env.EMAIL_HASH_SECRET && vol.email
+        ? await suppressionOf(vol.email)
+        : null
     const chapterInfo = {
       emailSuppressed,
       chapter: vol.chapter,

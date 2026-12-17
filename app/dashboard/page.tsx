@@ -441,6 +441,7 @@ export default function HomePage() {
         <EmailDeliveryNotice
           email={user.email}
           reason={user.emailSuppressed}
+          hasPassword={user.hasPassword}
           changeHref="/settings?tab=account"
         />
 

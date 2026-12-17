@@ -38,8 +38,8 @@ Variables set on the service:
   values come from PauseAI/infra's `ses-app-setup.sh`; `SES_FROM_DOMAIN` is written by it too but
   the app doesn't read it. `EMAIL_HASH_SECRET` keys the suppression list, so changing it forgets
   every bounce and complaint. `.railway/railway.ts` declares all of these, so set
-  `EMAIL_PROVIDER`, `SES_FEEDBACK_TOPIC_ARN` and `EMAIL_HASH_SECRET` before the next
-  `railway config plan`
+  `SES_FEEDBACK_TOPIC_ARN`, `EMAIL_HASH_SECRET` and `EMAIL_PROVIDER=resend` before the next
+  `railway config plan`; `ses` only once every other variable here is set
 - `LUMA_API_KEY`: production only. Global Onboarding's calls go on the PauseAI Luma calendar
   (`lib/luma.ts`); a preview with the key copied in still leaves Luma alone
 - `NEXT_PUBLIC_GA_MEASUREMENT_ID`: build time only, inlined into the client bundle
