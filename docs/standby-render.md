@@ -14,8 +14,8 @@ joins for the failback.
 > - leave `RESEND_API_KEY` **empty**, and set `RAILWAY_ENVIRONMENT_NAME` to `rehearsal`, which
 >   lets the app start without an email key. With no key the app logs each email as
 >   `[EMAIL NOT CONFIGURED] Would send to ...` and drops it;
-> - never add `EMAIL_PROVIDER`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or any other email
->   setting to the Render services;
+> - leave `EMAIL_PROVIDER`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and every other email
+>   setting **empty** on the Render services;
 > - leave `CRON_HEALTHCHECK_URL` empty, so production's healthcheck never hears from it;
 > - don't touch DNS;
 > - delete everything on Render the same day (step R4).
@@ -62,20 +62,21 @@ You need:
 
 The values to enter, from Psono:
 
-| Variable                        | Service | Failover                                                          | Rehearsal                                                |
-| ------------------------------- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
-| `RAILWAY_ENVIRONMENT_NAME`      | web     | `production`                                                      | `rehearsal`                                              |
-| `APP_URL`                       | web     | `https://action.pauseai.info`                                     | the web service's `onrender.com` URL (step 3)            |
-| `RESEND_API_KEY`                | web     | production's Resend key                                           | **empty**                                                |
-| `FROM_EMAIL`                    | web     | production's                                                      | production's                                             |
-| `REPLY_TO_EMAIL`                | web     | production's                                                      | production's                                             |
-| `GOOGLE_CLIENT_ID`              | web     | production's                                                      | production's (Google sign-in won't work on onrender.com) |
-| `ADMIN_EMAILS`                  | web     | production's                                                      | production's                                             |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | web     | production's                                                      | **empty**, so the rehearsal isn't counted                |
-| `SENTRY_DSN`                    | web     | production's                                                      | **empty**, so the rehearsal reports nothing to Sentry    |
-| `SENTRY_AUTH_TOKEN`             | web     | production's                                                      | **empty**                                                |
-| `CRON_URL`                      | cron    | the web service's `onrender.com` URL + `/api/cron/daily` (step 3) | the same                                                 |
-| `CRON_HEALTHCHECK_URL`          | cron    | production's healthchecks.io ping URL (step 3)                    | **empty**                                                |
+| Variable                                                | Service | Failover                                                          | Rehearsal                                                |
+| ------------------------------------------------------- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
+| `RAILWAY_ENVIRONMENT_NAME`                              | web     | `production`                                                      | `rehearsal`                                              |
+| `APP_URL`                                               | web     | `https://action.pauseai.info`                                     | the web service's `onrender.com` URL (step 3)            |
+| `RESEND_API_KEY`                                        | web     | production's Resend key                                           | **empty**                                                |
+| `EMAIL_PROVIDER`, `AWS_*`, `SES_*`, `EMAIL_HASH_SECRET` | web     | production's                                                      | **empty**                                                |
+| `FROM_EMAIL`                                            | web     | production's                                                      | production's                                             |
+| `REPLY_TO_EMAIL`                                        | web     | production's                                                      | production's                                             |
+| `GOOGLE_CLIENT_ID`                                      | web     | production's                                                      | production's (Google sign-in won't work on onrender.com) |
+| `ADMIN_EMAILS`                                          | web     | production's                                                      | production's                                             |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`                         | web     | production's                                                      | **empty**, so the rehearsal isn't counted                |
+| `SENTRY_DSN`                                            | web     | production's                                                      | **empty**, so the rehearsal reports nothing to Sentry    |
+| `SENTRY_AUTH_TOKEN`                                     | web     | production's                                                      | **empty**                                                |
+| `CRON_URL`                                              | cron    | the web service's `onrender.com` URL + `/api/cron/daily` (step 3) | the same                                                 |
+| `CRON_HEALTHCHECK_URL`                                  | cron    | production's healthchecks.io ping URL (step 3)                    | **empty**                                                |
 
 `RAILWAY_ENVIRONMENT_NAME` is what the app reads to know it is the live deployment. Set to
 `production`, the app refuses to start without its email key and the other production settings,

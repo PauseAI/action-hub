@@ -47,8 +47,13 @@ describe('.railway/railway.ts', () => {
     expect(names('service.web')).toEqual([
       'ADMIN_EMAILS',
       'APP_URL',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_REGION',
+      'AWS_SECRET_ACCESS_KEY',
       'CRON_SECRET',
       'DATABASE_URL',
+      'EMAIL_HASH_SECRET',
+      'EMAIL_PROVIDER',
       'FROM_EMAIL',
       'GOOGLE_CLIENT_ID',
       'LUMA_API_KEY',
@@ -57,6 +62,9 @@ describe('.railway/railway.ts', () => {
       'RESEND_API_KEY',
       'SENTRY_AUTH_TOKEN',
       'SENTRY_DSN',
+      'SES_CONFIGURATION_SET',
+      'SES_FEEDBACK_TOPIC_ARN',
+      'SES_FROM_DOMAIN',
     ])
     expect(names('service.Cron for digest')).toEqual(['CRON_HEALTHCHECK_URL', 'CRON_SECRET'])
     expect(names('service.backup')).toEqual([

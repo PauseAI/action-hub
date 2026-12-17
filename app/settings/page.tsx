@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
+import EmailDeliveryNotice from '@/components/EmailDeliveryNotice'
 import Radio from '@/components/Radio'
 import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
 import SkillPicker from '@/components/SkillPicker'
@@ -288,6 +289,7 @@ function SettingsPageContent() {
       showToast(data.message, 'success')
       setNewEmail('')
       setEmailPassword('')
+      void refreshUser()
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Email change failed', 'error')
@@ -738,6 +740,11 @@ function SettingsPageContent() {
 
         {activeTab === 'account' && (
           <>
+            <EmailDeliveryNotice
+              email={user.email}
+              reason={user.emailSuppressed}
+              hasPassword={user.hasPassword}
+            />
             <SectionCard
               title="Change email"
               description={
@@ -746,31 +753,37 @@ function SettingsPageContent() {
                 </>
               }
             >
-              <form method="post" onSubmit={handleChangeEmail}>
-                <div className="mb-5">
-                  <FormLabel htmlFor="newEmail">New email address</FormLabel>
-                  <Input
-                    type="email"
-                    id="newEmail"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="mb-5">
-                  <FormLabel htmlFor="email_password">Your password</FormLabel>
-                  <Input
-                    type="password"
-                    id="email_password"
-                    value={emailPassword}
-                    onChange={(e) => setEmailPassword(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button type="submit" disabled={changeEmailMutation.isPending}>
-                  {changeEmailMutation.isPending ? 'Changing…' : 'Change email'}
-                </Button>
-              </form>
+              {user.hasPassword ? (
+                <form method="post" onSubmit={handleChangeEmail}>
+                  <div className="mb-5">
+                    <FormLabel htmlFor="newEmail">New email address</FormLabel>
+                    <Input
+                      type="email"
+                      id="newEmail"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="mb-5">
+                    <FormLabel htmlFor="email_password">Your password</FormLabel>
+                    <Input
+                      type="password"
+                      id="email_password"
+                      value={emailPassword}
+                      onChange={(e) => setEmailPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" disabled={changeEmailMutation.isPending}>
+                    {changeEmailMutation.isPending ? 'Changing…' : 'Change email'}
+                  </Button>
+                </form>
+              ) : (
+                <P className="m-0 text-sm text-text-light">
+                  Changing your email address needs your password. Set one below first.
+                </P>
+              )}
             </SectionCard>
 
             {user.hasPassword ? (

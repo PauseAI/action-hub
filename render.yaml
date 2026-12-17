@@ -49,6 +49,23 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      # Amazon SES (docs/railway.md). Left empty in a rehearsal, like RESEND_API_KEY.
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: SES_CONFIGURATION_SET
+        sync: false
+      - key: SES_FEEDBACK_TOPIC_ARN
+        sync: false
+      - key: SES_FROM_DOMAIN
+        sync: false
+      - key: EMAIL_HASH_SECRET
+        sync: false
       - key: FROM_EMAIL
         sync: false
       - key: REPLY_TO_EMAIL
