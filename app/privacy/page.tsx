@@ -124,6 +124,13 @@ export default function PrivacyPage() {
                 Data may be processed in the United States.
               </li>
               <li>
+                <strong>Amazon Web Services</strong> (email delivery, through Amazon SES): sends the
+                same emails as Resend, from AWS&apos;s EU (Ireland) region. Amazon SES processes
+                your email address and name for delivery purposes only. If an email to you bounces
+                or is marked as spam, SES tells us, and we stop emailing that address; we keep only
+                a keyed hash of the address for this, never the address itself.
+              </li>
+              <li>
                 <strong>Backblaze B2</strong> (encrypted backups): daily encrypted backups of the
                 database are stored in Backblaze&apos;s EU data centre (Amsterdam). Each backup is
                 locked against deletion for 30 days and then automatically deleted a day later.
