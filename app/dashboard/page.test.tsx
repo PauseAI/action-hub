@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import { screen, waitFor, act, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -16,6 +16,7 @@ import {
   createTeam,
 } from '@/test/factories'
 import { PROFILE_STEPS } from '@/lib/first-steps'
+import { suppressAddresses } from '@/lib/email-suppression'
 import { renderApp } from '@/test/render'
 import { emails } from '@/test/fakes/email'
 import { navigation } from '@/test/next-navigation'
@@ -70,6 +71,38 @@ describe('home', () => {
     // The wait is on them, so the welcome doesn't promise a review within days.
     expect(await screen.findByText(/Once you've updated your application/)).toBeInTheDocument()
     expect(screen.queryByText(/usually reviews applications within a few days/)).toBeNull()
+  })
+
+  it('tells someone whose address bounced that we have stopped emailing it', async () => {
+    vi.stubEnv('EMAIL_PROVIDER', 'ses')
+    onTestFinished(() => void vi.unstubAllEnvs())
+    const vol = await createVolunteer({ email: 'bounced-home@example.com' })
+    await suppressAddresses(['bounced-home@example.com'], 'bounce', 'Permanent/General')
+    await renderApp(<HomePage />, { as: vol, url: '/dashboard' })
+    const notice = await screen.findByText(/stopped emailing bounced-home@example\.com/)
+    expect(notice.closest('[role="status"]')).toHaveTextContent(/bounced back as undeliverable/)
+    expect(screen.getByRole('link', { name: 'change your email address' })).toHaveAttribute(
+      'href',
+      '/settings?tab=account',
+    )
+    cleanup()
+
+    const google = await createVolunteer({
+      email: 'bounced-google@example.com',
+      passwordHash: null,
+    })
+    await suppressAddresses(['bounced-google@example.com'], 'bounce', 'Permanent/General')
+    await renderApp(<HomePage />, { as: google, url: '/dashboard' })
+    const status = (await screen.findByText(/stopped emailing bounced-google/)).closest(
+      '[role="status"]',
+    )
+    // No password: changeEmail refuses them and no reset link can reach them, so only support helps.
+    expect(status).not.toHaveTextContent(/password reset/)
+    expect(screen.queryByRole('link', { name: 'change your email address' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'tech-support@pauseai.info' })).toHaveAttribute(
+      'href',
+      'mailto:tech-support@pauseai.info',
+    )
   })
 
   it('gives an applicant things to do while they wait', async () => {

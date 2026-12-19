@@ -1,4 +1,4 @@
-import { liftSuppression } from '@/lib/email-suppression'
+import { liftSuppression, suppressionOf } from '@/lib/email-suppression'
 import { ORPCError } from '@orpc/server'
 import { randomBytes } from 'crypto'
 import { z } from 'zod'
@@ -434,7 +434,13 @@ export const authRouter = {
       })),
     })
     const { viewingAsVolunteer, access } = context
+    // Only SES sends check the suppression list (createEmailTransport).
+    const emailSuppressed =
+      env.EMAIL_PROVIDER === 'ses' && env.EMAIL_HASH_SECRET && vol.email
+        ? await suppressionOf(vol.email)
+        : null
     const chapterInfo = {
+      emailSuppressed,
       chapter: vol.chapter,
       access,
       onboardingRole: vol.onboardingMember?.role ?? null,

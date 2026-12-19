@@ -11,6 +11,7 @@ import { orpc } from '@/lib/orpc'
 import Button from '@/components/Button'
 import Count from '@/components/Count'
 import DashboardCalls from '@/components/DashboardCalls'
+import EmailDeliveryNotice from '@/components/EmailDeliveryNotice'
 import FirstSteps from '@/components/FirstSteps'
 import { DueChip, ProjectStatusBadge, WorkStatusBadge } from '@/components/StatusBadges'
 import { handedIn } from '@/lib/overdue'
@@ -436,6 +437,13 @@ export default function HomePage() {
           </H1>
           {isMember && <Button href="/suggest">Propose a project</Button>}
         </div>
+
+        <EmailDeliveryNotice
+          email={user.email}
+          reason={user.emailSuppressed}
+          hasPassword={user.hasPassword}
+          changeHref="/settings?tab=account"
+        />
 
         {user.approvalStatus === ApprovalStatus.needs_info && (
           <div className="flex items-center justify-between gap-3 p-4 rounded-lg mb-5 bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800">

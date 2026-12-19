@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { suppressAddresses } from '@/lib/email-suppression'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
-import { isSnsMessage, isSnsUrl, snsGateway, verifySnsMessage, type SnsMessage } from '@/lib/sns'
+import {
+  isSnsMessage,
+  isSnsUrl,
+  snsGateway,
+  topicRegion,
+  verifySnsMessage,
+  type SnsMessage,
+} from '@/lib/sns'
 
 // SNS caps a message at 256 KB.
 const MAX_BODY_BYTES = 262_144
@@ -18,7 +25,12 @@ type SesEvent = {
     bounceSubType?: string
     bouncedRecipients?: Recipient[]
   }
-  complaint?: { complainedRecipients?: Recipient[]; complaintFeedbackType?: string }
+  complaint?: {
+    complainedRecipients?: Recipient[]
+    complaintFeedbackType?: string
+    /** `OnAccountSuppressionList` when SES dropped the mail for an address already listed. */
+    complaintSubType?: string | null
+  }
 }
 
 function addresses(recipients: Recipient[] | undefined): string[] {
@@ -49,8 +61,12 @@ async function handleSesEvent(event: SesEvent): Promise<void> {
     await suppress(bouncedRecipients, 'bounce', `${bounceType}/${bounceSubType}`)
   } else if (type === 'Complaint' && event.complaint?.complaintFeedbackType !== 'not-spam') {
     // A "not-spam" report is the recipient rescuing our mail from their spam folder.
-    const { complainedRecipients, complaintFeedbackType } = event.complaint ?? {}
-    await suppress(complainedRecipients, 'complaint', complaintFeedbackType ?? null)
+    const { complainedRecipients, complaintFeedbackType, complaintSubType } = event.complaint ?? {}
+    await suppress(
+      complainedRecipients,
+      'complaint',
+      complaintSubType ?? complaintFeedbackType ?? null,
+    )
   }
 }
 
@@ -103,7 +119,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   if (message.Type === 'SubscriptionConfirmation') {
-    if (!isSnsUrl(message.SubscribeURL)) return status(403)
+    if (!isSnsUrl(message.SubscribeURL, topicRegion(message.TopicArn))) return status(403)
     await snsGateway().confirm(message.SubscribeURL)
     logger.info({ topic: message.TopicArn }, '[EMAIL SNS] Confirmed subscription')
     return status(200)

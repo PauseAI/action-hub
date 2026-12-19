@@ -48,8 +48,13 @@ export default defineRailway((ctx) => {
     env: {
       ADMIN_EMAILS: preserve(),
       APP_URL: preserve(),
+      AWS_ACCESS_KEY_ID: preserve(),
+      AWS_REGION: preserve(),
+      AWS_SECRET_ACCESS_KEY: preserve(),
       CRON_SECRET: preserve(),
       DATABASE_URL: preserve(),
+      EMAIL_HASH_SECRET: preserve(),
+      EMAIL_PROVIDER: preserve(),
       FROM_EMAIL: preserve(),
       GOOGLE_CLIENT_ID: preserve(),
       LUMA_API_KEY: preserve(),
@@ -58,6 +63,9 @@ export default defineRailway((ctx) => {
       RESEND_API_KEY: preserve(),
       SENTRY_AUTH_TOKEN: preserve(),
       SENTRY_DSN: preserve(),
+      SES_CONFIGURATION_SET: preserve(),
+      SES_FEEDBACK_TOPIC_ARN: preserve(),
+      SES_FROM_DOMAIN: preserve(),
     },
   })
 
