@@ -8,8 +8,8 @@ PauseAI built (Action Hub and PauseBot), and a command per backed-up database th
 everyone on the log again after a restore.
 
 Requests will be rare, a few a year, so the aim is one consistent manual flow with a record at
-the end, not automation. The cross-service steps are in the playbook in PauseAI/infra, `docs/gdpr-erasure-playbook.md` (branch
-`gdpr-erasure-playbook`), and this spec covers only Action Hub's part and the interfaces it
+the end, not automation. The cross-service steps are in the [playbook](https://github.com/PauseAI/infra/blob/gdpr-erasure-playbook/docs/gdpr-erasure-playbook.md) in PauseAI/infra
+(`gdpr-erasure-playbook`, #221), and this spec covers only Action Hub's part and the interfaces it
 asks of PauseBot and CiviCRM.
 
 ## What Action Hub already has
@@ -121,8 +121,10 @@ model ErasureResult {
 
 `ERASURE_SERVICES` in `lib/erasure-services.ts` lists every service a request goes through: its
 label, whether it has a panel (`action_hub`, `pausebot`) or is a manual step, and the anchor of its
-section in the playbook. The request page renders one row per entry, so adding a service to the
-playbook means adding one line here.
+section in the playbook. It mirrors the playbook's sections: CiviCRM, Airtable, the mailing
+lists, Substack, Luma, the payment and shop services, Google Workspace and its groups, ClickUp,
+Notion, the email senders, Sentry and PostHog. The request page renders one row per entry, so
+adding a service to the playbook means adding one line here.
 
 The suppression list is every `ErasureIdentifier` row. There is no separate suppression table.
 
@@ -292,7 +294,8 @@ them.
 ## CiviCRM
 
 CiviCRM is a third-party product, so it gets no panel: the playbook covers finding and erasing a
-contact. It is backed up by PauseAI, though, so it needs a re-apply command, built in the
+contact. A contact with contributions is anonymised rather than deleted, because the financial
+record must be kept; the re-apply command does the same. It is backed up by PauseAI, though, so it needs a re-apply command, built in the
 `pauseai-civicrm` repo to the interface below.
 
 ## Re-apply after a restore
@@ -337,8 +340,9 @@ for the restore and deleted after, never committed.
 - Hashes every identifier the database holds (normalised as above) and erases each record whose
   hash is on the list and which was created on or before the entry's `erasedAt`. A record with no
   creation time is erased.
-- Applies the same treatment as the panel, so it is the same code path, not a second
-  implementation.
+- Applies the same treatment as the panel or playbook step, so it is the same code path, not a
+  second implementation. That treatment may be to anonymise rather than delete (CiviCRM contacts
+  with contributions, Action Hub's tombstone).
 - Idempotent: a second run erases nothing.
 - Prints counts per table and nothing else; never an identifier, hash or name.
 - `--dry-run` prints the counts without changing anything.
@@ -433,7 +437,14 @@ goes from the mailbox the request came to, by hand, following the playbook.
 ## Plan
 
 Small PRs, each usable on its own. The current request (received 20 Dec 2026, due 20 Jan 2027)
-can be handled by hand from the playbook while they land, and logged once PR 1 is in.
+is handled by hand from the playbook while they land.
+
+Until PR 1 is merged, the interim record is the request's thread in the mailbox it came to, plus a
+note kept in that thread (an unsent draft) with the received date, the
+due date, each service's outcome with any kept reason and period, and the reply date. It names no
+one beyond what the thread already holds. Once PR 1 is in, the handler enters it as a request
+(the address is hashed on entry) and records the same outcomes, which makes the log complete from
+the first request.
 
 | PR  | Repo            | What                                                                                                                                                                                                     | Risk                 |
 | --- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
@@ -463,3 +474,10 @@ in PR 1 is merged.
 4. **Shared text**: detach (recommended) or also redact comments and descriptions they wrote?
 5. **List outside the database**: accept the up-to-a-day gap after an Action Hub restore, or
    mirror the list to the backup bucket?
+6. **Provider suppression lists**: SES and MailerSend keep a suppressed address for good, in
+   plain text, and Action Hub's own `EmailSuppression` keeps it as a keyed hash. Keeping an entry
+   is what stops us emailing the person again, so it is justified when they have also asked not
+   to be contacted, and not otherwise. Suggest: the reply asks, or the request says so; the
+   handler then keeps all three (recorded as `kept`, reason "stops further email at their
+   request", period "indefinite") or removes them all. Action Hub's `delete` for
+   `EmailSuppression` above becomes conditional on that answer.
