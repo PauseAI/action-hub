@@ -259,6 +259,9 @@ server message for 30 days), `log_posts` (the bot's mod-log posts quoting delete
 Discord), and `server_snapshots` (daily server structure, kept 30 days, including each member's id,
 nickname and roles, bans, and per-member permission overwrites). It already prunes messages, snapshots and log posts after
 30 days (`db.prune`, `RETENTION_DAYS`).
+`discord_members` has no retention and keeps a row after the member leaves. Its nightly backups
+(`pausebot-backup`) sit in B2 under Object Lock for 30 days, so they can't be erased early: the
+reply says so, and a restore in that window is followed by re-apply.
 
 So the PauseBot panel works from a Discord user id, not an address. The handler gets it from
 the person (Discord shows it under Copy User ID), from the person's Action Hub
