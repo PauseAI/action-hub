@@ -28,6 +28,8 @@ Do **not** run `prisma migrate dev` — it checks for schema drift and will fail
 
 Run `npm run check-all` when work is complete and before raising a PR, to verify typecheck, lint, formatting, and tests all pass. This takes several minutes — lint is ~3s cached (~70s cold), tests are ~2.5–3 min. Do not abort early.
 
+A stack of PRs that merges into main as one combined PR is verified on its top branch only: run `check-all` there, and don't treat the lower PRs' missing test runs or CI as open items.
+
 ## Signing in to the dev server
 
 To check a change in a browser as a particular user, never type a password. Every seeded dev account has a session token, `dev-` plus its email's local part, and signs in on its own localhost subdomain of the same name:
