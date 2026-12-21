@@ -91,15 +91,19 @@ follows it.
   `nothing held`, `kept` or `not checked`.
 - **`Found`**: whether any account or row matched.
 - **`Done`**: short labels from a fixed list in code, one per treatment group that touched
-  something, such as "account anonymised" or "messages removed". Each label is at most 80
+  something, such as "account anonymised" or "messages removed". A `not checked` entry gives its
+  reason as a `Done` label from the same kind of list, such as "no Discord account linked in
+  CiviCRM". Each label is at most 80
   characters and never about the person. The validator refuses any string containing `@`.
 - **`Kept`** (only with `kept`): `What`, `Ground` (an Article 17(3) ground) and `Until`. `What`
-  and `Ground` are picked from fixed lists in code, not typed, as is the reason for `not checked`
-  (whatever field the schema gives it). The validator applies the `@` and length checks to every
+  and `Ground` are picked from fixed lists in code, not typed. The validator applies the `@` and length checks to every
   string in the object, not only `Done`.
 - **`Erased at`**: when the erasure transaction committed. It is the replay cutoff.
-- **`Confirmed`**: the handler's tick that the requester's identity was confirmed in the request
-  thread. The panel won't erase without it. See [Access](#access).
+- **`Confirmed`**: the outcome is confirmed, as on CRM rows: the erasure completed and was
+  checked. After the erasure commits, the panel looks the addresses up again; `Confirmed` is true
+  only when that finds no account and no row left under them. For `nothing held` it is true once
+  the lookup has run. For a manual erasure the handler ticks that they checked it. The identity
+  check is not recorded here; see [Access](#access).
 - **`Identifiers`**: only on an `erased` entry, one per address entered; other outcomes have none,
   as there is nothing to replay and nothing to block. `Hash` is `suppressionKey(address)`. `Legacy hash` is
   the unkeyed `hashEmail(address)`, which `AnonymisedEmail` and `RejectedApplication` are keyed by,
@@ -168,8 +172,9 @@ not be a global admin.
 
 **Identity check.** Erasure can't be undone, and anyone can email a request naming someone else's
 address. The check itself happens in the request thread, usually by writing to the address and
-getting a reply from it, as the playbook says. The panel's **Erase** stays disabled until the
-handler ticks that it was done, and that tick is the entry's `Confirmed`.
+getting a reply from it, as the playbook says, and it is recorded there, not in Action Hub or the
+register. The panel's **Erase** stays disabled until the handler ticks that it was done; the tick
+is a guard only and is never written.
 
 ## Audit
 
@@ -243,7 +248,7 @@ side effects, as for self-service deletion minus the name: leads are told "a mem
 was erased" and which tasks need a new assignee; their chapter or coordinator role ends; their
 invites are withdrawn; open calls close. Replay sends no email and writes no notification.
 
-Every account under the address is erased, confirmed or not, but only once `Confirmed` is ticked.
+Every account under the address is erased, confirmed or not, but only once the identity-check tick is given.
 
 Outside the database, and so written into the reply rather than erased:
 
@@ -283,8 +288,9 @@ and log neither the id nor the username.
 
 - `/gdpr_lookup user_id:<id>` answers with counts per table and the member's current username, so
   the handler can confirm it is the right person.
-- `/gdpr_erase reference:<ERA-ref> user_id:<id> confirmed:true` runs the erasure. Without
-  `confirmed:true` it refuses and changes nothing; `user_id` is required.
+- `/gdpr_erase reference:<ERA-ref> user_id:<id> identity_checked:true` runs the erasure. Without
+  `identity_checked:true` (a guard, never written) it refuses and changes nothing; `user_id` is
+  required. It sets `Confirmed` only when a lookup after the commit finds nothing left.
   - In one transaction, it deletes the member row, their logged messages and edits, and their
     entries in the snapshots' member lists, bans and overwrites.
   - After the commit, it deletes the bot's log posts that quote them in Discord. A post that fails
@@ -292,8 +298,8 @@ and log neither the id nor the username.
   - It writes PauseBot's register entry, with `System: "pausebot"`, the `Done` labels, `Erased at`,
     and one `discord_id` identifier.
 - `/gdpr_record reference:<ERA-ref> outcome:<not checked|nothing held>` writes an entry with no
-  identifiers and touches no data: `not checked` when CiviCRM has no Discord link, `nothing held`
-  when the lookup found nothing. Like Action Hub, it never replaces an `erased` entry.
+  identifiers and touches no data: `not checked` (with `Done` "no Discord account linked in
+  CiviCRM") when CiviCRM has no Discord link, `nothing held` when the lookup found nothing. Like Action Hub, it never replaces an `erased` entry.
 
 Where PauseBot differs from Action Hub:
 
@@ -435,9 +441,11 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
   - Recording a reference again replaces the object and adds an audit event, but an `erased`
     entry is never replaced by another outcome.
   - Only an `erased` entry carries identifiers.
+  - `Confirmed` is true only when the lookup after the erasure finds nothing left; the identity
+    tick is never written.
 - **Access**: a chapter lead, a deputy, a coordinator, an admin viewing as a volunteer and an
   unauthenticated caller are each refused by every procedure.
-- **Panel guard**: Erase is refused without `Confirmed`, and when the two copies of an address
+- **Panel guard**: Erase is refused without the identity-check tick, and when the two copies of an address
   differ.
 - **Replay**: erase someone, then insert the pre-erasure rows back, including a
   `RejectedApplication` and an `AnonymisedEmail`, and run the command.
@@ -456,7 +464,7 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
   A fresh sign-up lifts the block.
 - **PauseBot side** (its repo, pytest):
   - every command is refused without Administrator and under `DEVELOPER_MODE`, and `/gdpr_erase`
-    without `confirmed:true` or `user_id`;
+    without `identity_checked:true` or `user_id`;
   - `/gdpr_record` never replaces an `erased` entry;
   - lookup and erase counts are right, and snapshot entries are removed;
   - nothing is logged;
