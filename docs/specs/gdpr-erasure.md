@@ -378,20 +378,20 @@ Both write:
 ```json
 {
   "version": 1,
-  "generatedAt": "2026-12-21T10:00:00Z",
+  "generatedAt": "2027-03-01T10:00:00Z",
   "entries": [
     {
       "kind": "email",
       "keyId": "1a2b3c4d",
       "hash": "<64 hex>",
       "legacyHash": "<64 hex>",
-      "erasedAt": { "action_hub": "2026-12-22T09:00:00Z", "civicrm": "2026-12-24T15:00:00Z" }
+      "erasedAt": { "action_hub": "2027-02-10T09:00:00Z", "civicrm": "2027-02-12T15:00:00Z" }
     },
     {
       "kind": "discord_id",
       "keyId": "1a2b3c4d",
       "hash": "<64 hex>",
-      "erasedAt": { "pausebot": "2026-12-22T09:05:00Z" }
+      "erasedAt": { "pausebot": "2027-02-10T09:05:00Z" }
     }
   ]
 }
@@ -537,15 +537,14 @@ goes from the mailbox the request came to, by hand, following the playbook.
 
 ## Plan
 
-Small PRs, each usable on its own. The current request (received 20 Dec 2026, due 20 Jan 2027)
-is handled by hand from the playbook while they land.
+Small PRs, each usable on its own. Requests that arrive before PR 1 lands are handled by hand
+from the playbook.
 
-Until PR 1 is merged, the interim record is the request's thread in the mailbox it came to, plus a
-note kept in that thread (an unsent draft) with the received date, the
-due date, each service's outcome with any kept reason and period, and the reply date. It names no
-one beyond what the thread already holds. Once PR 1 is in, the handler enters it as a request
-(the address is hashed on entry) and records the same outcomes, which makes the log complete from
-the first request.
+For those, the interim record is the request's thread in the mailbox it came to, plus a note kept
+in that thread (an unsent draft) with the received date, the due date, each service's outcome with
+any kept reason and period, and the reply date. It names no one beyond what the thread already
+holds. Once PR 1 is in, the handler enters each as a request (the address is hashed on entry) and
+records the same outcomes, so the log is complete.
 
 | PR  | Repo            | What                                                                                                                                                                                                                                                                                     | Risk                 |
 | --- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
@@ -562,7 +561,7 @@ PR 1 is merged.
 
 ## Decisions
 
-Settled by Harry on 21 Dec 2026:
+Settled by Harry:
 
 1. **Access**: `adminProcedure` (`ADMIN_EMAILS`). A GDPR handler role only if a separate handler
    appears.
