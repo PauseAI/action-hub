@@ -93,18 +93,31 @@ follows it.
 - **`Done`**: short labels from a fixed list in code, one per treatment group that touched
   something, such as "account anonymised" or "messages removed". Each label is at most 80
   characters and never about the person. The validator refuses any string containing `@`.
-- **`Kept`** (only with `kept`): `What`, `Ground` (an Article 17(3) ground) and `Until`, chosen
-  by the handler.
+- **`Kept`** (only with `kept`): `What`, `Ground` (an Article 17(3) ground) and `Until`. `What`
+  and `Ground` are picked from fixed lists in code, not typed, as is the reason for `not checked`
+  (whatever field the schema gives it). The validator applies the `@` and length checks to every
+  string in the object, not only `Done`.
 - **`Erased at`**: when the erasure transaction committed. It is the replay cutoff.
 - **`Confirmed`**: the handler's tick that the requester's identity was confirmed in the request
   thread. The panel won't erase without it. See [Access](#access).
-- **`Identifiers`**: one per address entered. `Hash` is `suppressionKey(address)`. `Legacy hash` is
+- **`Identifiers`**: only on an `erased` entry, one per address entered; other outcomes have none,
+  as there is nothing to replay and nothing to block. `Hash` is `suppressionKey(address)`. `Legacy hash` is
   the unkeyed `hashEmail(address)`, which `AnonymisedEmail` and `RejectedApplication` are keyed by,
   so replay can find those rows. `Clear after` is 31 days after `Erased at`, when the last backup
   from before the erasure has expired.
 
 The whole object is written each time. Recording a reference again replaces Action Hub's earlier
-entry; [Audit](#audit) keeps who wrote what. No plain address, name or free text about the person
+entry, with one exception: an `erased` entry is never replaced by another outcome, because that
+would drop it from replay. Only `erasure-housekeeping` rewrites it, to clear `Identifiers`.
+[Audit](#audit) keeps who wrote what.
+
+**Never an erasure without its entry.** The finished entry (hashes, `Done`, `Erased at`) is built
+inside the erasure's own transaction and saved there as a row of a small outbox table,
+`ErasureRegisterPending` (reference, entry JSON, created at). After the commit it is written to R2
+and the row deleted. If the write fails, the row stays: the page shows it as pending with **Write
+again**, and `erasure-housekeeping` retries it daily. So a failed write, a closed tab or a crash
+can't leave an erasure that replay doesn't know about. The row holds only what the entry holds,
+and exists only until the write succeeds. No plain address, name or free text about the person
 is ever written to the bucket.
 
 **Credentials**: an R2 API token scoped to this one bucket (read and write), held by `web` as
@@ -116,15 +129,17 @@ four new variables:
 - `ERASURE_REGISTER_SECRET_ACCESS_KEY`
 
 They are new because Action Hub holds no storage credentials today: its backups are written by a
-separate service. The token is also kept in Psono for the restore operator. Without the variables,
-the page and the replay command refuse to run.
+separate service. The restore operator gets a second, read-only token for the same bucket, kept in
+Psono, as replay never writes. Without the variables, the page and the replay command refuse to
+run.
 
 ## Hash key
 
 - **Key**: `EMAIL_HASH_SECRET`, the key email suppression uses. Hashing is the same as
   `suppressionKey`: HMAC-SHA256 over the trimmed, lower-cased address, hex.
-- **`Key id`**: the first 8 hex characters of HMAC(key, `"erasure-key-id"`). Replay refuses a key
-  whose id matches none of the entries, rather than silently matching nothing.
+- **`Key id`**: the first 8 hex characters of HMAC(key, `"erasure-key-id"`). Replay refuses to run
+  if any entry it would replay has a `Key id` other than the supplied key's, naming those
+  references, so no entry is ever silently skipped.
 - **Where it lives**: a Railway variable on `web` only (`cron` only triggers jobs that run in
   `web`), and Psono, where the restore operator reads it for replay.
   - `lib/env.ts` requires it only when `EMAIL_PROVIDER=ses`, and `docs/railway.md` still lists it
@@ -133,8 +148,11 @@ the page and the replay command refuse to run.
     gains.
 - **Never on a command line**: replay reads it from an env file or standard input, never from an
   argument, so it stays out of shell history and the process list.
-- **Rotation**: only if the key is thought to have leaked. Identifiers live at most 31 days, so a
-  rotation only has to wait out the entries written under the old key. Rotating also orphans
+- **Rotation**: only if the key is thought to have leaked. If identifiers live at most 31 days
+  (option (a) of the [open question](#email-block)), a rotation only has to wait out the entries
+  written under the old key, and replay's refusal above covers the overlap. If hashes are kept
+  longer (option (b)), replay and the block need the old key for matching too, and that is built
+  when the question is settled. Rotating also orphans
   every `email_suppressions` row, which needs its own plan at that time.
 
 ## Access
@@ -160,7 +178,9 @@ Each register write adds a `ChapterAuditEvent` with a new action, `ERASURE_RECOR
 - the admin who wrote it is the actor;
 - `details` holds the reference and the outcome;
 - there is no target volunteer, since linking the reference to the tombstone's id would tie the
-  register to the person's shared work.
+  register to the person's shared work. The role-end events an erasure writes (chapter role,
+  coordinator) are written without a target too. A global admin reading the log could still pair
+  events by time and actor; the log is visible only to admins, who can already see the register.
 
 This is Action Hub's record of who did what, alongside the register's own record.
 
@@ -257,19 +277,23 @@ Discord account they linked when they joined. If CiviCRM doesn't know them, Paus
 `not checked`, and nothing in this design links their Discord account to their address. There is
 no lookup by Action Hub's `discordHandle`, and we don't ask the person for their Discord id.
 
-**Two admin-only slash commands**, limited to Discord's Administrator permission (not
-`ALLOWED_EXPORT_ROLE_ID`). Both are refused while `DEVELOPER_MODE` is on, answer only the caller,
+**Three admin-only slash commands**, limited to Discord's Administrator permission (not
+`ALLOWED_EXPORT_ROLE_ID`). All are refused while `DEVELOPER_MODE` is on, answer only the caller,
 and log neither the id nor the username.
 
 - `/gdpr_lookup user_id:<id>` answers with counts per table and the member's current username, so
   the handler can confirm it is the right person.
-- `/gdpr_erase reference:<ERA-ref> user_id:<id> confirmed:<true|false>` runs the erasure:
+- `/gdpr_erase reference:<ERA-ref> user_id:<id> confirmed:true` runs the erasure. Without
+  `confirmed:true` it refuses and changes nothing; `user_id` is required.
   - In one transaction, it deletes the member row, their logged messages and edits, and their
     entries in the snapshots' member lists, bans and overwrites.
   - After the commit, it deletes the bot's log posts that quote them in Discord. A post that fails
     to delete is counted; it expires with the 30-day prune.
   - It writes PauseBot's register entry, with `System: "pausebot"`, the `Done` labels, `Erased at`,
     and one `discord_id` identifier.
+- `/gdpr_record reference:<ERA-ref> outcome:<not checked|nothing held>` writes an entry with no
+  identifiers and touches no data: `not checked` when CiviCRM has no Discord link, `nothing held`
+  when the lookup found nothing. Like Action Hub, it never replaces an `erased` entry.
 
 Where PauseBot differs from Action Hub:
 
@@ -278,11 +302,8 @@ Where PauseBot differs from Action Hub:
   separate from Action Hub's because PauseBot never needs to hash an address.
 - **New variables**: the key, and the four R2 variables for its bucket. They are new because
   PauseBot holds no storage credentials and no hashing key today.
-- **Same rules**: the schema copy, the validation and the 31-day `Clear after` all work as in
-  Action Hub.
-
-With no CiviCRM link, the handler records `not checked` by running `/gdpr_erase` with no
-`user_id`. That writes the entry with no identifiers and touches no data.
+- **Same rules**: the schema copy, the validation, the outbox (a `register_pending` table, retried
+  by the daily loop) and the 31-day `Clear after` all work as in Action Hub.
 
 Messages in Discord itself, and the member's Discord account, are Discord's: the playbook covers
 them.
@@ -306,7 +327,8 @@ outside the databases it describes, so a restore can't roll it back.
   point at. With no target it refuses.
 - **What it reads**: it lists its own bucket and refuses an object whose `Format` it doesn't know.
 - **Which entries**: those whose `Outcome` is `erased` or `anonymised`, with `Erased at` set and
-  identifiers not yet cleared.
+  identifiers not yet cleared. It refuses to run if any of them has another key's `Key id` (see
+  [Hash key](#hash-key)).
 - **Matching**: it matches each identifier against the restored database: `Hash` for addresses (or
   ids), and `Legacy hash` for `AnonymisedEmail` and `RejectedApplication`. It erases each matching
   record created on or before `Erased at`. A record with no creation time is erased.
@@ -338,11 +360,15 @@ the entries in SES's and MailerSend's suppression lists (a playbook step) and Ac
 `EmailSuppression` rows.
 
 The address must also not be added back for email. In Action Hub, an admin invite, a team invite,
-a chapter transfer invite or any import to an address matching an entry's `Hash` is refused, with
+a chapter transfer invite or any import to an address matching an `erased` entry's `Hash` is refused, with
 a message that doesn't say why. A fresh sign-up with explicit consent is allowed, and lifts the
 block: an account under the address created after `Erased at` means invites and mail may reach it.
-Action Hub reads its entries through a process-wide cache that is refreshed every ten minutes. If
-R2 can't be read, invites are refused rather than sent.
+Action Hub reads its entries through a process-wide cache, refreshed every ten minutes and
+updated at once by every write Action Hub makes itself, so its own erasures block immediately.
+If a refresh fails, the last good copy stays in use. Only when no copy has ever loaded (a cold
+start during an R2 outage) does the check fail open: the invite goes ahead and an error is logged.
+Failing closed would stop every invite across Action Hub for the length of an outage, to guard
+against the rare case of someone inviting an erased address in that window.
 
 **Open question: the block and `Clear after` conflict.** The block matches on `Hash`, and
 `Hash` is cleared 31 days after the erasure. So, as the register stands, the block lasts 31 days,
@@ -368,20 +394,24 @@ One page, `/admin/gdpr`, linked from the admin sidebar's staff-only section.
 1. **Entries**: Action Hub's register entries, read from the bucket: reference, outcome, `Checked
 at`, `Erased at`, and whether identifiers are still held. Nothing about the person.
 2. **Record a request**:
-   - The handler enters the reference (`ERA-<year>-<nnn>`, checked for shape) and one or more
-     addresses, and ticks that identity was confirmed in the thread. The addresses are never
-     stored.
-   - **Look up** shows the matching accounts (id, created date, `[Deleted User]` already or not,
-     never the name) and counts per link, grouped by treatment (delete, scrub, detach). It also
+   - The handler enters the reference (`ERA-<year>-<nnn>`, checked for shape) and each address
+     twice; the page refuses when the two differ. They tick that identity was confirmed in the
+     thread. The addresses are never stored.
+   - **Look up** shows the matching accounts (id, created date, display name and a masked
+     address, `[Deleted User]` already or not) and counts per link, grouped by treatment (delete,
+     scrub, detach). The name and masked address are shown so the handler can check them against
+     the thread before erasing; they are never written anywhere. It also
      counts the rows mentioning the name, if the handler types one.
    - **Erase** asks the handler to type `ERASE`. It runs the database treatment in one
-     transaction and the side effects after the commit, then writes the `erased` entry.
+     transaction (with the entry saved to the outbox) and the side effects after the commit, then
+     writes the `erased` entry.
    - When nothing matches, **Record nothing held** writes `nothing held`.
    - **Keep** and **Not checked** write those outcomes, with the `Kept` fields or the reason.
 
-The register write happens after the erasure commits. If it fails, the page says so and offers
-**Write entry again**, which rebuilds the entry from the same inputs. The erasure itself isn't
-repeated, and the audit event records the failed attempt.
+   - **Record a manual erasure**: for an erasure done by hand before Erase existed. The handler
+     enters the address twice and the time it was done, and the page writes an `erased` entry
+     with identifiers and that `Erased at`, so replay covers it.
+   - **Pending writes**: entries in the outbox not yet written, each with **Write again**.
 
 No email is sent by any of this. The reply goes from the privacy mailbox, by hand.
 
@@ -400,25 +430,34 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
   - Every written object passes the schema copy.
   - A `Done` label with `@` or over 80 characters, an unknown outcome, or a missing field is
     refused, and nothing is written.
-  - A failed write after an erasure can be retried.
-  - Recording a reference again replaces the object and adds an audit event.
+  - A failed write after an erasure leaves the outbox row, which **Write again** and
+    `erasure-housekeeping` both write; a crash between commit and write loses nothing.
+  - Recording a reference again replaces the object and adds an audit event, but an `erased`
+    entry is never replaced by another outcome.
+  - Only an `erased` entry carries identifiers.
 - **Access**: a chapter lead, a deputy, a coordinator, an admin viewing as a volunteer and an
-  unauthenticated caller are each refused by every procedure. Erase is refused without
-  `Confirmed`.
+  unauthenticated caller are each refused by every procedure.
+- **Panel guard**: Erase is refused without `Confirmed`, and when the two copies of an address
+  differ.
 - **Replay**: erase someone, then insert the pre-erasure rows back, including a
   `RejectedApplication` and an `AnonymisedEmail`, and run the command.
   - No trace is left, and a second run reports zero.
   - No email or notification is sent.
   - A record created after `Erased at` under the same address survives.
-  - It refuses an entry in an unknown `Format`, a key whose id matches nothing, and a run without
+  - It refuses an entry in an unknown `Format`, an entry under another key's `Key id`, and a run
+    without
     `RESTORE_DATABASE_URL` even when `DATABASE_URL` is set.
   - `--dry-run` changes nothing.
 - **Housekeeping**: `erasure-housekeeping` clears `Identifiers` after `Clear after` and not
   before, leaving every other field.
-- **Email block** (PR 5): an invite to a blocked address is refused, also when R2 can't be read. A
-  fresh sign-up lifts the block.
+- **Email block** (PR 5): an invite to an address with an `erased` entry is refused, and allowed
+  for other outcomes. An erasure blocks at once, without waiting for the cache. A failed refresh
+  keeps the last good copy; a cold start with R2 down lets the invite through and logs an error.
+  A fresh sign-up lifts the block.
 - **PauseBot side** (its repo, pytest):
-  - both commands are refused without Administrator and under `DEVELOPER_MODE`;
+  - every command is refused without Administrator and under `DEVELOPER_MODE`, and `/gdpr_erase`
+    without `confirmed:true` or `user_id`;
+  - `/gdpr_record` never replaces an `erased` entry;
   - lookup and erase counts are right, and snapshot entries are removed;
   - nothing is logged;
   - the entry validates;
@@ -432,17 +471,18 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
 ## Plan
 
 Small PRs, each usable on its own. Requests that arrive before PR 3 lands are handled by hand from
-the playbook and recorded in the register on the CRM side.
+the playbook. Once PR 1 lands, each one handled by hand in Action Hub is recorded with **Record a
+manual erasure**, so replay covers it.
 
-| PR  | Repo       | What                                                                                                                                                                                                                                                        | Risk                 |
-| --- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| 0   | action-hub | Self-service deletion: stop storing `DeletionRequest.volunteerEmail` (and null the existing ones in the migration), leave the name out of the impact notification, scrub the Volunteer columns it misses                                                    | high (personal data) |
-| 1   | action-hub | Register client (`@aws-sdk/client-s3`), the Format 2 schema copy, the fake, the four variables, the `/admin/gdpr` page listing entries and recording `nothing held`, `kept` and `not checked`. Needs the bucket, its token and `EMAIL_HASH_SECRET` on `web` | medium               |
-| 2   | action-hub | `ERASURE` classification and its test; `eraseVolunteerData` and `eraseVolunteer` in `lib/` with the no-trace test; self-service deletion and the rejected-application job call them where they overlap                                                      | high                 |
-| 3   | action-hub | Look up and Erase on the page, writing the `erased` entry; the `ERASURE_RECORDED` audit action                                                                                                                                                              | high                 |
-| 4   | action-hub | `erasure-replay`, `erasure-housekeeping`, runbook step in `docs/standby-render.md`                                                                                                                                                                          | high                 |
-| 5   | action-hub | Email block on invites and imports, once the [open question](#email-block) is settled                                                                                                                                                                       | medium               |
-| 6   | PauseBot   | `/gdpr_lookup`, `/gdpr_erase` writing its entry, `jobs/erasure_replay`, clearing in the daily loop, runbook step                                                                                                                                            | high                 |
+| PR  | Repo       | What                                                                                                                                                                                                                                                                                                              | Risk                 |
+| --- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| 0   | action-hub | Self-service deletion: stop storing `DeletionRequest.volunteerEmail` (and null the existing ones in the migration), leave the name out of the impact notification, scrub the Volunteer columns it misses                                                                                                          | high (personal data) |
+| 1   | action-hub | Register client (`@aws-sdk/client-s3`), the Format 2 schema copy, the fake, the four variables, the `ErasureRegisterPending` outbox, the `/admin/gdpr` page listing entries and recording `nothing held`, `kept`, `not checked` and manual erasures. Needs the bucket, its token and `EMAIL_HASH_SECRET` on `web` | medium               |
+| 2   | action-hub | `ERASURE` classification and its test; `eraseVolunteerData` and `eraseVolunteer` in `lib/` with the no-trace test; self-service deletion and the rejected-application job call them where they overlap                                                                                                            | high                 |
+| 3   | action-hub | Look up and Erase on the page, writing the `erased` entry; the `ERASURE_RECORDED` audit action                                                                                                                                                                                                                    | high                 |
+| 4   | action-hub | `erasure-replay`, `erasure-housekeeping`, runbook step in `docs/standby-render.md`                                                                                                                                                                                                                                | high                 |
+| 5   | action-hub | Email block on invites and imports, once the [open question](#email-block) is settled                                                                                                                                                                                                                             | medium               |
+| 6   | PauseBot   | `/gdpr_lookup`, `/gdpr_erase` and `/gdpr_record` writing its entry, `jobs/erasure_replay`, clearing in the daily loop, runbook step                                                                                                                                                                               | high                 |
 
 PRs 0, 1 and 6 can go in parallel. PR 2 comes before 3 and 4.
 
@@ -455,7 +495,8 @@ Settled by Harry:
 2. **PauseBot**: an admin-only slash command inside PauseBot. The Discord id comes only from
    CiviCRM.
 3. **Record**: the erasure register, one bucket per system. No request log or suppression table
-   in Action Hub; request-level facts stay in the privacy thread.
+   in Action Hub; request-level facts stay in the privacy thread. Action Hub keeps only a
+   short-lived outbox, so an erasure never lacks its entry.
 4. **Shared text**: detached, not redacted.
 5. **Restores**: each system replays its own entries from its bucket.
 6. **Email**: erasure includes the marketing preference. Provider and Action Hub suppression
