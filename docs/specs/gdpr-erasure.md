@@ -1,10 +1,11 @@
 # GDPR erasure tooling (spec)
 
-Status: draft for review. Nothing here is built yet.
+Status: reviewed; the six open decisions are settled (see [Decisions](#decisions)). Nothing here
+is built yet.
 
 Action Hub gets a log of erasure requests (GDPR Article 17), a page per request that walks the
-handler through every service, panels that find and erase a person's data in the two tools
-PauseAI built (Action Hub and PauseBot), and a command per backed-up database that erases
+handler through every service, a panel that finds and erases a person's data in Action Hub, an
+admin-only slash command that does the same in PauseBot, and a command per backed-up database that erases
 everyone on the log again after a restore.
 
 Requests will be rare, a few a year, so the aim is one consistent manual flow with a record at
@@ -73,7 +74,7 @@ model ErasureRequest {
 
 enum IdentityCheck {
   reply_from_address   // we wrote to the address and the requester answered from it
-  signed_in            // asked from inside their Action Hub account, or Discord DM from that id
+  signed_in            // asked from inside their Action Hub account
   other                // described in the identity_checked event, without personal data
 }
 
@@ -82,8 +83,8 @@ enum ErasureIdentifierKind {
   discord_id
 }
 
-/// One identifier a request covers, as a keyed hash. Every row is on the suppression list
-/// that the re-apply commands erase after a restore.
+/// One identifier a request covers, as a keyed hash. Every row is on the suppression list:
+/// the re-apply commands erase it after a restore, and Action Hub sends it no email.
 model ErasureIdentifier {
   id        Int                   @id @default(autoincrement())
   requestId Int                   @map("request_id")
@@ -95,6 +96,9 @@ model ErasureIdentifier {
   /// `RejectedApplication` are keyed by. Null for a Discord id, and cleared once Action Hub's
   /// backups from before its erasure have expired (see Re-apply).
   legacyHash String?              @map("legacy_hash")
+  /// Set when the person signs up again with this address, giving fresh consent; email may go
+  /// to it again. Re-apply still erases records from before the erasure.
+  liftedAt  DateTime?             @map("lifted_at")
   request   ErasureRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@unique([requestId, kind, hash])
@@ -152,7 +156,7 @@ model ErasureEvent {
 ```
 
 `ERASURE_SERVICES` in `lib/erasure-services.ts` lists every service a request goes through: its
-label, whether it has a panel (`action_hub`, `pausebot`) or is a manual step, and the anchor of its
+label, whether it has a panel (only `action_hub`) or is a manual step (PauseBot among them), and the anchor of its
 section in the playbook. It mirrors the playbook's sections: CiviCRM, Airtable, the mailing
 lists, Substack, Luma, the payment and shop services, Google Workspace and its groups, ClickUp,
 Notion, the email senders, Sentry and PostHog. The request page renders one row per entry, so
@@ -163,12 +167,29 @@ The suppression list is every `ErasureIdentifier` row. There is no separate supp
 Free-text fields (`extensionReason`, `refusalReason`, `keptReason`, `keptFor`) carry a hint in
 the form that they must not name the person or quote what they wrote.
 
-The request row is the record of compliance and is kept after the reply. How long is an open
-question (see [Decisions for Harry](#decisions-for-harry)).
+The request row is the record of compliance and is kept for six years after the reply (the UK
+limitation period; the Netherlands' is five). The `erasure-housekeeping` daily job then deletes
+the request with its identifiers, results and events.
 
-Erasure is not an objection to future processing: someone who later signs up again with the same
-address is a new member, and nothing on the suppression list stops it. Each service's
-`ErasureResult.erasedAt` is what keeps that service's re-apply command off their new records.
+**Erasure includes the marketing preference.** Every plain-text copy of the address goes,
+including the entries in SES's and MailerSend's suppression lists (a playbook step) and Action
+Hub's own `EmailSuppression` rows. What stays is the keyed hash on this list, which is needed for
+restores anyway, and it also stops the address being added back for email:
+
+- Action Hub sends nothing to an address on the list (`suppressionOf` checks it alongside
+  `EmailSuppression`), so an admin or team invite to it, or any later import, can't reach it.
+- Other systems that import or sync addresses check the list before adding one; CiviCRM's
+  command (PR 7) has a check mode for the operator to run before a manual import.
+- A fresh sign-up to Action Hub with the same address, with explicit consent, sets `liftedAt` on
+  its identifier and lifts the block. The re-apply commands still erase records from before
+  the erasure: each service's `ErasureResult.erasedAt` keeps them off the new ones.
+
+The reply to the person says, in words to this effect: "We have erased your personal data. We
+keep one record that can't be read back as your address: a coded form of it, which lets us make
+sure your data stays erased if we ever restore a backup, and stops your address being added to
+our mailing lists again. If you sign up again yourself in the future, that block is lifted. We
+keep this record for six years, as proof that we handled your request." The playbook holds the
+full reply.
 
 ## Hash key
 
@@ -202,17 +223,11 @@ hashed addresses of the same sensitivity, and the same few people hold Psono acc
 
 ## Access
 
-The pages and procedures are for Harry and anyone named as a GDPR handler, nobody else.
+The pages and procedures use `adminProcedure`: global admins, who are the confirmed addresses in
+`ADMIN_EMAILS`. A separate GDPR handler role (a `GDPR_HANDLER_EMAILS` subset) is added only if
+there is ever a handler who should not be a global admin.
 
-Action Hub's existing top role, global admin, is held by the confirmed addresses in
-`ADMIN_EMAILS`. If that list is only Harry, it fits as it is: the procedures use
-`adminProcedure`. If it holds people who should not handle erasures, add
-`GDPR_HANDLER_EMAILS` (a subset of `ADMIN_EMAILS`, checked the same way as `isSuperAdmin`) and a
-`gdprHandlerProcedure` on top of `adminProcedure`. An env var rather than a column, because
-granting erasure power should need Railway access, not just an admin's click. Which of the two
-is a [decision for Harry](#decisions-for-harry).
-
-Either way:
+Also:
 
 - Chapter leads, deputies and coordinators never see the pages or the sidebar link.
 - "Viewing as a volunteer" mode is refused, as `adminProcedure` already does.
@@ -220,10 +235,10 @@ Either way:
   `server/mcp.ts` with named scopes, and no erasure scope is added.
 
 **Identity check.** Erasure can't be undone, and anyone can email a request naming someone
-else's address. Before either panel's **Erase** is enabled, the handler records how they
-confirmed the requester controls each identifier (`identityCheck`): usually by writing to the
-address and getting a reply from it, or a request made while signed in to that account or by
-Discord DM from that id. The playbook says how to ask. A request without one can still be
+else's address. Before the Action Hub panel's **Erase** is enabled, or any service is
+recorded as erased, the handler records how they confirmed the requester controls the address
+(`identityCheck`): usually by writing to the address and getting a reply from it, or a request
+made while signed in to that account. The playbook says how to ask. A request without one can still be
 logged, looked up and refused; it can't erase.
 
 ## What "erase" means in Action Hub
@@ -258,7 +273,7 @@ How the main groups are treated:
 | Their account (`Volunteer`)                                                                                                                                                                         | scrub every personal column, set `deletedAt`               | tombstone; keeps foreign keys valid                                                             |
 | Any other account under the same address (merged-away, earlier deleted)                                                                                                                             | the same                                                   | same person                                                                                     |
 | Sessions, API tokens, password and verification tokens, notification preferences, notifications and digests addressed to them, skills, endorsements of them, profile picture, onboarding membership | delete                                                     | only theirs                                                                                     |
-| Admin notes about them, their application and its notes, `RejectedApplication`, `AnonymisedEmail`, `EmailSuppression` under their address                                                           | delete                                                     | about them                                                                                      |
+| Admin notes about them, their application and its notes, `RejectedApplication`, `AnonymisedEmail`, `EmailSuppression` under their address (the erasure list takes over blocking email)              | delete                                                     | about them                                                                                      |
 | Invites sent to their address (`AdminInvite.email`, `TeamInvite.email`), contact requests, call responses and dismissals, interest in work items, team join requests, chapter transfer requests     | delete                                                     | about them, of no use to others once they are gone                                              |
 | `ExperimentalOutreachParticipant` and `ExperimentalJournalist` rows under the address                                                                                                               | delete                                                     | the outreach tool's own record of them; a journalist can make a request too                     |
 | Direct messages they sent                                                                                                                                                                           | scrub `subject` and `message` to `[removed]`, keep the row | the thread stays readable for the other person; their words go                                  |
@@ -312,35 +327,32 @@ nickname and roles, bans, and per-member permission overwrites). It already prun
 (`pausebot-backup`) sit in B2 under Object Lock for 30 days, so they can't be erased early: the
 reply says so, and a restore in that window is followed by re-apply.
 
-So the PauseBot panel works from a Discord user id, not an address. The handler gets it from
-the person (Discord shows it under Copy User ID), from the person's Action Hub
-`discordHandle`, or from CiviCRM's link to their Discord account, and adds it to the request as a
-`discord_id` identifier.
+**Finding the Discord id.** Only through the person's CiviCRM member record, which holds the
+Discord account they linked when they joined. If CiviCRM doesn't know them, their Discord account
+is not connected to their address, PauseBot's result is `not_checked` ("no Discord account linked
+in CiviCRM"), and nothing in this design creates that link: no lookup by Action Hub's
+`discordHandle`, no asking the person for their Discord id.
 
-**Recommendation: Action Hub calls two new PauseBot endpoints**, rather than a panel inside
-PauseBot.
+When CiviCRM does hold the link, the handler adds the id to the request as a `discord_id`
+identifier, before CiviCRM's own erasure removes the link. Holding it next to the address's hash
+would keep a link CiviCRM has erased, so it is kept only as long as PauseBot's backups from before
+the erasure exist: `erasure-housekeeping` deletes `discord_id` identifiers 31 days after
+PauseBot's result's `erasedAt` (its backups are locked for 30). After that a PauseBot restore can't
+bring the person back.
 
-- `POST /gdpr/lookup` `{ "user_id": "<id>" }` returns counts per table, plus the member's
-  current username for the handler to confirm it is the right person.
-- `POST /gdpr/erase` `{ "user_id": "<id>", "before": "<iso time>" }` deletes the member row,
-  their logged messages and edits, the bot's log posts that quote them (in Discord), and removes
-  their entries from snapshots' member list, bans and overwrites. Returns counts. The database
-  changes run in one transaction; the Discord log posts are deleted only after it commits, and a
-  post that fails to delete is reported in the counts (it expires with the 30-day prune anyway).
-- Both take a bearer token, `GDPR_SECRET`, new on both sides (in Action Hub as
-  `PAUSEBOT_GDPR_SECRET`, alongside the bot's URL as `PAUSEBOT_URL`). PauseBot already keeps one
-  secret per power (`WEBHOOK_SECRET` grants roles, `STATS_SECRET` reads stats), so erasure gets
-  its own rather than reusing either.
-- Neither logs the user id. Both refuse when `DEVELOPER_MODE` is on, as the role webhook does.
+**An admin-only slash command in PauseBot**, as nothing connects Action Hub and PauseBot today:
 
-Why this over a slash command in PauseBot: the brief's one pattern (enter, see matches, erase,
-record) stays on one page, the result lands on the request row without retyping, and the
-Discord side needs no new staff-only command with its own permission model. The cost is a new
-destructive endpoint on the bot's public port and two new variables. A leaked secret could erase
-member records and the message log, which the bot rebuilds from Discord (`/sync_recent`) and which
-expire in 30 days anyway, so the damage is bounded. If Harry prefers no new endpoint, the
-fallback is a `/gdpr_erase` slash command limited to named Discord user ids, with the handler
-recording the counts on the request by hand.
+- `/gdpr_lookup user_id:<id>` answers, visible only to the caller, with counts per table and
+  the member's current username, so the handler can confirm it is the right person.
+- `/gdpr_erase user_id:<id>` deletes the member row, their logged messages and edits, and their
+  entries in snapshots' member list, bans and overwrites, in one transaction; then deletes the
+  bot's log posts that quote them in Discord. It answers with the counts and the time, visible
+  only to the caller. A post that fails to delete is counted (it expires with the 30-day prune).
+- Both are limited to Discord's Administrator permission (not `ALLOWED_EXPORT_ROLE_ID`), are
+  refused while `DEVELOPER_MODE` is on, and log neither the id nor the username.
+
+The handler then records the PauseBot result on the request by hand, as for a third-party service:
+`erased` with the time the command gave and the counts, or `nothing_held`.
 
 Messages in Discord itself, and the member's Discord account, are Discord's: the playbook covers
 them.
@@ -445,7 +457,7 @@ also restores an older list. Two cases:
 That gap is up to a day, for something that happens a few times a year, and every erasure is
 already in the mailbox thread. A copy of the list outside the database (an object in the backup
 bucket written on each erasure) would close it, at the cost of giving the web service write access
-to the bucket. Not proposed unless Harry wants it.
+to the bucket. Decided: accept the gap.
 
 ## UI flow
 
@@ -457,7 +469,8 @@ only.
    below. A search box takes an address, which the server hashes to find the requests that hold
    it; nothing typed is stored.
 2. **New request** (`/admin/gdpr/new`): received date (defaults to today; the due date is shown
-   as it will be stored), one or more email addresses, and optionally Discord user ids. On save
+   as it will be stored), one or more email addresses. A Discord id is added later, only from
+   CiviCRM (see [PauseBot](#pausebot)). On save
    the server hashes them and drops the plain values. The form says why: "Addresses are stored
    only as keyed hashes; keep the correspondence in the mailbox it came to."
 3. **Request page** (`/admin/gdpr/[id]`): a row per service in `ERASURE_SERVICES`.
@@ -469,8 +482,8 @@ only.
      is recorded; it asks the handler to type `ERASE`, runs the database treatment in one
      transaction and the side effects after it commits, and records an `erased` result with the
      counts and `erasedAt`. When nothing matches, **Record nothing held** records `nothing_held`.
-   - **PauseBot panel**: the same steps with a Discord user id, via `/gdpr/lookup` and
-     `/gdpr/erase`. If PauseBot can't be reached, the panel says so and nothing is recorded.
+   - **PauseBot**: a manual row like the third-party services, with the Discord id field
+     (hashed on save) and a pointer to the slash commands.
    - **Every other service**: a link to its playbook section and an outcome picker (erased,
      nothing held, kept, not checked); erased asks when it was done (default now, which becomes
      the service's `erasedAt`), kept and not checked require a reason and a period.
@@ -496,7 +509,7 @@ goes from the mailbox the request came to, by hand, following the playbook.
   stored.
 - **Others untouched**: in the same seed, another volunteer's project, comments and messages to
   the erased person survive, pointing at the tombstone.
-- **Access**: a global admin who is not a handler (if `GDPR_HANDLER_EMAILS` is chosen), a chapter
+- **Access**: a chapter
   lead, a deputy, a coordinator, an admin viewing as a volunteer, and an unauthenticated caller
   are each refused by every procedure.
 - **Panel guard**: an address that doesn't match the request's identifiers erases nothing, and
@@ -510,11 +523,13 @@ goes from the mailbox the request came to, by hand, following the playbook.
   `RESTORE_DATABASE_URL` even when `DATABASE_URL` is set. `--dry-run` changes nothing.
 - **Legacy hash expiry**: `erasure-housekeeping` clears `legacyHash` 31 days after the Action Hub
   erasure and not before.
-- **PauseBot client**: an explicit seam (`setPauseBotClient`) with `test/fakes/pausebot.ts`;
-  tests assert the request the client was given and cover unreachable, refused and wrong-member
-  answers. The real client is tested against a local HTTP server.
-- **PauseBot side** (its repo, pytest): auth on both endpoints, `DEVELOPER_MODE` refusal, lookup
-  and erase counts, snapshot entries removed, the re-apply job.
+- **Email block**: no email goes to an address on the list, an invite to it included; a fresh
+  sign-up sets `liftedAt` and mail flows again; re-apply still erases the pre-erasure records.
+- **Housekeeping**: `erasure-housekeeping` deletes `discord_id` identifiers 31 days after
+  PauseBot's erasure, and requests six years after the reply, and not before.
+- **PauseBot side** (its repo, pytest): both commands refused without Administrator and under
+  `DEVELOPER_MODE`, lookup and erase counts, snapshot entries removed, nothing logged, the
+  re-apply job.
 - **e2e** (`e2e/tests/NN-gdpr-erasure.spec.ts`): a handler logs a request, erases a seeded
   volunteer through the Action Hub panel, records a manual service and the reply date, and the
   request closes; a non-handler is turned away from `/admin/gdpr`. Snapshots of the request page
@@ -532,38 +547,31 @@ one beyond what the thread already holds. Once PR 1 is in, the handler enters it
 (the address is hashed on entry) and records the same outcomes, which makes the log complete from
 the first request.
 
-| PR  | Repo            | What                                                                                                                                                                                                                                                                | Risk                 |
-| --- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| 0   | action-hub      | Self-service deletion: stop storing `DeletionRequest.volunteerEmail` (and null the existing ones in the migration), leave the name out of the impact notification, scrub the Volunteer columns it misses                                                            | high (personal data) |
-| 1   | action-hub      | Schema, access, identity check, request log pages and history, manual service rows, reply date, suppression list download. No erasure yet. Needs `EMAIL_HASH_SECRET` set on `web` first                                                                             | medium               |
-| 2   | action-hub      | `ERASURE` classification and its test; `eraseVolunteerData` and `eraseVolunteer` in `lib/` with the no-trace test; self-service deletion and the rejected-application job call them where they overlap; `legacyHash` expiry as the `erasure-housekeeping` daily job | high                 |
-| 3   | action-hub      | Action Hub panel on the request page                                                                                                                                                                                                                                | high                 |
-| 4   | action-hub      | `erasure-list` and `erasure-reapply` commands, runbook step in `docs/standby-render.md`                                                                                                                                                                             | high                 |
-| 5   | PauseBot        | `/gdpr/lookup`, `/gdpr/erase`, `jobs/erasure_reapply`, runbook step                                                                                                                                                                                                 | high                 |
-| 6   | action-hub      | PauseBot panel, `PAUSEBOT_URL` and `PAUSEBOT_GDPR_SECRET`                                                                                                                                                                                                           | medium               |
-| 7   | pauseai-civicrm | Re-apply command to the interface above, runbook step                                                                                                                                                                                                               | high                 |
+| PR  | Repo            | What                                                                                                                                                                                                                                                                                     | Risk                 |
+| --- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| 0   | action-hub      | Self-service deletion: stop storing `DeletionRequest.volunteerEmail` (and null the existing ones in the migration), leave the name out of the impact notification, scrub the Volunteer columns it misses                                                                                 | high (personal data) |
+| 1   | action-hub      | Schema, access, identity check, request log pages and history, manual service rows, reply date, suppression list download. Email block (`suppressionOf` checks the list; sign-up lifts it). No erasure yet. Needs `EMAIL_HASH_SECRET` set on `web` first                                 | medium               |
+| 2   | action-hub      | `ERASURE` classification and its test; `eraseVolunteerData` and `eraseVolunteer` in `lib/` with the no-trace test; self-service deletion and the rejected-application job call them where they overlap; `erasure-housekeeping` daily job (legacy hashes, Discord ids, six-year requests) | high                 |
+| 3   | action-hub      | Action Hub panel on the request page                                                                                                                                                                                                                                                     | high                 |
+| 4   | action-hub      | `erasure-list` and `erasure-reapply` commands, runbook step in `docs/standby-render.md`                                                                                                                                                                                                  | high                 |
+| 5   | PauseBot        | `/gdpr_lookup` and `/gdpr_erase` slash commands, `jobs/erasure_reapply`, runbook step                                                                                                                                                                                                    | high                 |
+| 6   | pauseai-civicrm | Re-apply command to the interface above with an import check mode, runbook step                                                                                                                                                                                                          | high                 |
 
-PRs 0 and 1 can go in parallel; 2 before 3 and 4; 5 before 6; 7 any time after the list format
-in PR 1 is merged.
+PRs 0 and 1 can go in parallel; 2 before 3 and 4; 5 and 6 any time after the list format in
+PR 1 is merged.
 
-## Decisions for Harry
+## Decisions
 
-1. **Access**: is `ADMIN_EMAILS` only you (use `adminProcedure`), or should handlers be a
-   separate `GDPR_HANDLER_EMAILS` list?
-2. **PauseBot**: endpoints called from Action Hub (recommended), or a slash command inside
-   PauseBot?
-3. **How long request rows are kept**: they are the compliance record. Suggest six years (the UK
-   limitation period for claims), after which `erasure-housekeeping` deletes the request, its identifiers
-   and results. Identifiers could instead be dropped once the longest backup retention has passed
-   (31 days for Action Hub), keeping only the counts and outcomes, which is less data but means an
-   address can no longer be looked up against the log.
-4. **Shared text**: detach (recommended) or also redact comments and descriptions they wrote?
-5. **List outside the database**: accept the up-to-a-day gap after an Action Hub restore, or
-   mirror the list to the backup bucket?
-6. **Provider suppression lists**: SES and MailerSend keep a suppressed address for good, in
-   plain text, and Action Hub's own `EmailSuppression` keeps it as a keyed hash. Keeping an entry
-   is what stops us emailing the person again, so it is justified when they have also asked not
-   to be contacted, and not otherwise. Suggest: the reply asks, or the request says so; the
-   handler then keeps all three (recorded as `kept`, reason "stops further email at their
-   request", period "indefinite") or removes them all. Action Hub's `delete` for
-   `EmailSuppression` above becomes conditional on that answer.
+Settled by Harry on 21 Dec 2026:
+
+1. **Access**: `adminProcedure` (`ADMIN_EMAILS`). A GDPR handler role only if a separate handler
+   appears.
+2. **PauseBot**: an admin-only slash command inside PauseBot; the result is a manual row on the
+   request. The Discord id comes only from CiviCRM.
+3. **Request rows**: kept six years, then deleted by `erasure-housekeeping`.
+4. **Shared text**: detached, not redacted.
+5. **List outside the database**: not built; the up-to-a-day gap after an Action Hub restore is
+   accepted.
+6. **Suppression lists**: erasure includes the marketing preference. Provider and Action Hub
+   suppression entries go; the keyed hash on the erasure list blocks email and re-imports until a
+   fresh sign-up with consent.
