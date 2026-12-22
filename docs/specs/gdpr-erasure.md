@@ -107,8 +107,11 @@ follows it.
 - **`Identifiers`**: only on an `erased` entry, one per address entered; other outcomes have none,
   as there is nothing to replay and nothing to block. `Hash` is `suppressionKey(address)`. `Legacy hash` is
   the unkeyed `hashEmail(address)`, which `AnonymisedEmail` and `RejectedApplication` are keyed by,
-  so replay can find those rows. `Clear after` is 31 days after `Erased at`, when the last backup
-  from before the erasure has expired.
+  so replay can find those rows. `Legacy hash` and any identifier needed only for restores have
+  `Clear after` 31 days after `Erased at`, when the last backup from before the erasure has
+  expired. The email `Hash` also serves as the do-not-email block, which has no end date, so it
+  stays after that: its `Clear after` is null, or whatever shape pauseai-civicrm #1709 settles on
+  for a block identifier, which the schema copy follows. See [Email block](#email-block).
 
 The whole object is written each time. Recording a reference again replaces Action Hub's earlier
 entry, with one exception: an `erased` entry is never replaced by another outcome, because that
@@ -152,12 +155,11 @@ run.
     gains.
 - **Never on a command line**: replay reads it from an env file or standard input, never from an
   argument, so it stays out of shell history and the process list.
-- **Rotation**: only if the key is thought to have leaked. If identifiers live at most 31 days
-  (option (a) of the [open question](#email-block)), a rotation only has to wait out the entries
-  written under the old key, and replay's refusal above covers the overlap. If hashes are kept
-  longer (option (b)), replay and the block need the old key for matching too, and that is built
-  when the question is settled. Rotating also orphans
-  every `email_suppressions` row, which needs its own plan at that time.
+- **Rotation**: only if the key is thought to have leaked. Block hashes have no end date, so after
+  a rotation the old key is still needed to match them: it is kept, for matching only, in a
+  variable added at that time (`EMAIL_HASH_SECRET_RETIRED`), and both the block and replay try
+  each key whose `Key id` appears on an entry. Rotating also orphans every `email_suppressions`
+  row, which needs its own plan at that time.
 
 ## Access
 
@@ -333,7 +335,8 @@ outside the databases it describes, so a restore can't roll it back.
   point at. With no target it refuses.
 - **What it reads**: it lists its own bucket and refuses an object whose `Format` it doesn't know.
 - **Which entries**: those whose `Outcome` is `erased` or `anonymised`, with `Erased at` set and
-  identifiers not yet cleared. It refuses to run if any of them has another key's `Key id` (see
+  identifiers still held. Block hashes stay indefinitely, so old entries keep matching; that is
+  harmless, as their records are long gone from every backup. It refuses to run if any of them has another key's `Key id` (see
   [Hash key](#hash-key)).
 - **Matching**: it matches each identifier against the restored database: `Hash` for addresses (or
   ids), and `Legacy hash` for `AnonymisedEmail` and `RejectedApplication`. It erases each matching
@@ -351,13 +354,13 @@ The runbook steps go after the restore in Action Hub's `docs/standby-render.md` 
 
 ## Clearing identifiers
 
-`Identifiers` exist only for replay, and replay only matters while a backup from before the
-erasure exists. `erasure-housekeeping`, a daily job in Action Hub's existing cron runner, lists
-the bucket. It rewrites each entry whose `Clear after` has passed without `Identifiers`, keeping
-every other field. PauseBot's daily loop (`daily_snapshot_and_prune`) does the same for its bucket.
-
-For a PauseBot entry, clearing also removes the only trace of the person's Discord id, 31 days
-after its erasure. Its backups are locked for 30.
+Restore-only identifiers exist only for replay, and replay only matters while a backup from before
+the erasure exists. `erasure-housekeeping`, a daily job in Action Hub's existing cron runner,
+lists the bucket. It rewrites each entry whose identifiers have a `Clear after` that has passed,
+removing those identifiers and `Legacy hash` and keeping every other field, the block `Hash`
+included. PauseBot's daily loop (`daily_snapshot_and_prune`) does the same for its bucket. A
+Discord id is never a block identifier, so clearing removes the only trace of the person's Discord
+id 31 days after its erasure. PauseBot's backups are locked for 30.
 
 ## Email block
 
@@ -365,40 +368,32 @@ Erasure includes the marketing preference. Every plain-text copy of the address 
 the entries in SES's and MailerSend's suppression lists (a playbook step) and Action Hub's own
 `EmailSuppression` rows.
 
-The address must also not be added back for email. In Action Hub, an admin invite, a team invite,
-a chapter transfer invite or any import to an address matching an `erased` entry's `Hash` is refused, with
-a message that doesn't say why. A fresh sign-up with explicit consent is allowed, and lifts the
-block: an account under the address created after `Erased at` means invites and mail may reach it.
-Action Hub reads its entries through a process-wide cache, refreshed every ten minutes and
-updated at once by every write Action Hub makes itself, so its own erasures block immediately.
-If a refresh fails, the last good copy stays in use. Only when no copy has ever loaded (a cold
-start during an R2 outage) does the check fail open: the invite goes ahead and an error is logged.
-Failing closed would stop every invite across Action Hub for the length of an outage, to guard
-against the rare case of someone inviting an erased address in that window.
+The address must also not be added back for email, with no end date. Action Hub keeps the keyed
+email `Hash` on its `erased` entry indefinitely as a do-not-email block:
 
-**Open question: the block and `Clear after` conflict.** The block matches on `Hash`, and
-`Hash` is cleared 31 days after the erasure. So, as the register stands, the block lasts 31 days,
-not until the person signs up again. Either:
+- An admin invite, a team invite, a chapter transfer invite or any import to an address matching a
+  block `Hash` is refused, with a message that doesn't say why.
+- A fresh sign-up with explicit consent is allowed, and lifts the block. Sign-up rewrites the entry
+  without the block: the identifier's `Clear after` becomes 31 days after `Erased at` if that is
+  still to come, so a restore in that window is still replayed, and otherwise the identifier is
+  removed at once. The new account is created after `Erased at`, so replay leaves it alone.
+- Action Hub reads its entries through a process-wide cache, refreshed every ten minutes and
+  updated at once by every write Action Hub makes itself, so its own erasures and lifts take
+  effect immediately.
+- If a refresh fails, the last good copy stays in use. Only when no copy has ever loaded (a cold
+  start during an R2 outage) does the check fail open: the invite goes ahead and an error is
+  logged. Failing closed would stop every invite across Action Hub for the length of an outage, to
+  guard against the rare case of someone inviting an erased address in that window.
 
-- **(a)** accept a 31-day block, after which the erased record still can't come back through a
-  restore, but a later invite could reach the address; or
-- **(b)** the register keeps `Hash` for the block and clears only `Legacy hash` at `Clear after`.
-  That is a change to the register's format (pauseai-civicrm), and it keeps a keyed hash for as
-  long as the register keeps the entry.
-
-PR 5 waits on this. The reply wording waits on it too. With (b), the reply says something like:
-"We have erased your personal data. We keep one record that can't be read back as your address: a
-coded form of it. It makes sure your data stays erased if we ever restore a backup, and stops your
-address being added to our mailing lists again. If you sign up again yourself, that block is
-lifted." With (a), the reply leaves out the block and says the coded form is deleted after 31
-days.
+The reply to the person says: "We've kept only a scrambled form of your email address, so we never
+add you again by mistake. If you sign up again yourself, it's removed."
 
 ## UI flow
 
 One page, `/admin/gdpr`, linked from the admin sidebar's staff-only section.
 
 1. **Entries**: Action Hub's register entries, read from the bucket: reference, outcome, `Checked
-at`, `Erased at`, and whether identifiers are still held. Nothing about the person.
+at`, `Erased at`, whether restore identifiers are still held, and whether a block is in place. Nothing about the person.
 2. **Record a request**:
    - The handler enters the reference (`ERA-<year>-<nnn>`, checked for shape) and each address
      twice; the page refuses when the two differ. They tick that identity was confirmed in the
@@ -456,12 +451,13 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
     without
     `RESTORE_DATABASE_URL` even when `DATABASE_URL` is set.
   - `--dry-run` changes nothing.
-- **Housekeeping**: `erasure-housekeeping` clears `Identifiers` after `Clear after` and not
-  before, leaving every other field.
+- **Housekeeping**: `erasure-housekeeping` clears `Legacy hash` and restore-only identifiers
+  after `Clear after` and not before, leaving every other field and the block `Hash`.
 - **Email block** (PR 5): an invite to an address with an `erased` entry is refused, and allowed
   for other outcomes. An erasure blocks at once, without waiting for the cache. A failed refresh
   keeps the last good copy; a cold start with R2 down lets the invite through and logs an error.
-  A fresh sign-up lifts the block.
+  The block has no end date. A fresh sign-up rewrites the entry without it: invites then go
+  through, and a restore within 31 days of the erasure is still replayed.
 - **PauseBot side** (its repo, pytest):
   - every command is refused without Administrator and under `DEVELOPER_MODE`, and `/gdpr_erase`
     without `identity_checked:true` or `user_id`;
@@ -489,7 +485,7 @@ manual erasure**, so replay covers it.
 | 2   | action-hub | `ERASURE` classification and its test; `eraseVolunteerData` and `eraseVolunteer` in `lib/` with the no-trace test; self-service deletion and the rejected-application job call them where they overlap                                                                                                            | high                 |
 | 3   | action-hub | Look up and Erase on the page, writing the `erased` entry; the `ERASURE_RECORDED` audit action                                                                                                                                                                                                                    | high                 |
 | 4   | action-hub | `erasure-replay`, `erasure-housekeeping`, runbook step in `docs/standby-render.md`                                                                                                                                                                                                                                | high                 |
-| 5   | action-hub | Email block on invites and imports, once the [open question](#email-block) is settled                                                                                                                                                                                                                             | medium               |
+| 5   | action-hub | Email block on invites and imports with no end date; sign-up with consent lifts it by rewriting the entry. Waits on the block-identifier shape in pauseai-civicrm #1709                                                                                                                                           | medium               |
 | 6   | PauseBot   | `/gdpr_lookup`, `/gdpr_erase` and `/gdpr_record` writing its entry, `jobs/erasure_replay`, clearing in the daily loop, runbook step                                                                                                                                                                               | high                 |
 
 PRs 0, 1 and 6 can go in parallel. PR 2 comes before 3 and 4.
@@ -508,5 +504,5 @@ Settled by Harry:
 4. **Shared text**: detached, not redacted.
 5. **Restores**: each system replays its own entries from its bucket.
 6. **Email**: erasure includes the marketing preference. Provider and Action Hub suppression
-   entries go, and the register's hash blocks the address being added back until a fresh sign-up
-   (see the [open question](#email-block)).
+   entries go. The register entry's keyed email hash blocks the address being added back, with
+   no end date, until a fresh sign-up with consent.
