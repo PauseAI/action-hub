@@ -116,9 +116,9 @@ follows it.
   replay and nothing to block. Each address entered gets two, both `Kind: "email"` (the register
   allows `email` only on action-hub entries) with `Hash` = `suppressionKey(address)`:
   - `Purpose: "restore"`, for replay, with `Legacy hash`, the unkeyed `hashEmail(address)` that
-    `AnonymisedEmail` and `RejectedApplication` are keyed by. `Clear after` is 31 days after
-    `Erased at`, when the last backup from before the erasure has expired; `Legacy hash` goes with
-    it.
+    `AnonymisedEmail` and `RejectedApplication` are keyed by. `Clear after` is 35 days after
+    `Erased at` (the register enforces it as `RESTORE_KEEP_DAYS`): past Action Hub's 31-day
+    backups and CiviCRM's, which can live about 33. `Legacy hash` goes with it.
   - `Purpose: "block"`, the do-not-email block: the `Hash` alone, `Clear after: null`, kept until
     a fresh sign-up with consent rewrites the entry without it. See [Email block](#email-block).
 
@@ -168,7 +168,7 @@ run.
     gains.
 - **Never on a command line**: replay reads it from an env file or standard input, never from an
   argument, so it stays out of shell history and the process list.
-- **Rotation**: only if the key is thought to have leaked. Replay keeps its rule above: for 31
+- **Rotation**: only if the key is thought to have leaked. Replay keeps its rule above: for 35
   days after a rotation its env file also carries the retired key, as `restore` identifiers under
   it may still be live, and it refuses any entry matching neither key. Only the block needs the
   old key beyond that, because `block` identifiers have no end date. The old key is kept for
@@ -316,7 +316,7 @@ and log neither the id nor the username.
   - After the commit, it deletes the bot's log posts that quote them in Discord. A post that fails
     to delete is counted; it expires with the 30-day prune.
   - It writes PauseBot's register entry, with `System: "pausebot"`, the `Done` labels, `Erased at`,
-    and one identifier: `Kind: "discord_id"`, `Purpose: "restore"`, `Clear after` 31 days
+    and one identifier: `Kind: "discord_id"`, `Purpose: "restore"`, `Clear after` 35 days
     after `Erased at`. PauseBot writes no `block` identifier.
 - `/gdpr_record reference:<ERA-ref> outcome:<not checked|nothing held>` writes an entry with no
   identifiers and touches no data: `not checked` (with `Done` "no Discord account linked in
@@ -330,7 +330,7 @@ Where PauseBot differs from Action Hub:
 - **New variables**: the key, and the four R2 variables for its bucket. They are new because
   PauseBot holds no storage credentials and no hashing key today.
 - **Same rules**: the schema copy, the validation, the outbox (a `register_pending` table, retried
-  by the daily loop) and the 31-day `Clear after` all work as in Action Hub.
+  by the daily loop) and the 35-day `Clear after` all work as in Action Hub.
 
 Messages in Discord itself, and the member's Discord account, are Discord's: the playbook covers
 them.
@@ -378,7 +378,8 @@ lists the bucket. It rewrites each entry that has a `restore` identifier whose `
 passed, removing that identifier (and with it `Legacy hash`) and keeping every other field, the
 `block` identifier included. PauseBot's daily loop (`daily_snapshot_and_prune`) does the same for
 its bucket. PauseBot's entries carry only `Kind: "discord_id"`, `Purpose: "restore"` identifiers, so clearing removes the only trace of the person's Discord
-id 31 days after its erasure. PauseBot's backups are locked for 30.
+id 35 days after its erasure, the register's fixed `RESTORE_KEEP_DAYS`. PauseBot's backups are
+locked for 30.
 
 ## Email block
 
@@ -396,7 +397,7 @@ keeps a `block` identifier for that:
   sign up with someone else's address, and an unconfirmed sign-up must not lift a block. On
   confirmation, Action Hub removes every `block` identifier whose `Hash` matches that address,
   across all its entries, and leaves other addresses' blocks alone.
-  - The `restore` identifier stays until its own `Clear after`, so a restore within 31 days of the
+  - The `restore` identifier stays until its own `Clear after`, so a restore within 35 days of the
     erasure is still replayed; the new account is created after `Erased at`, so replay leaves it
     alone.
   - The lift goes through the same outbox as an erasure (`ErasureRegisterPending`, retried by
@@ -417,10 +418,10 @@ keeps a `block` identifier for that:
 The reply to the person says (Harry's wording): "We've kept only a scrambled form of your email
 address, so we never add you again by mistake. If you sign up again yourself, it's removed."
 
-That is true from day 31. Before then the `restore` identifier also holds the unkeyed
+That is true from day 35. Before then the `restore` identifier also holds the unkeyed
 `Legacy hash`, and the backups still hold the plain address; signing up again removes only the
 block. A suggested second sentence for Harry to approve: "A second scrambled copy, used only to
-keep your data erased if we ever restore a backup, is deleted after 31 days, together with those
+keep your data erased if we ever restore a backup, is deleted after 35 days, together with those
 backups."
 
 ## UI flow
@@ -501,7 +502,7 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
     and logs an error.
   - An unconfirmed sign-up leaves the block in place. Confirming the address removes the matching
     `block` identifiers in every entry and no others, and the `restore` identifier still replays a
-    restore within 31 days.
+    restore within 35 days.
   - A lift that fails to write stays in the outbox and is written later.
   - Matching a block under a retired key re-keys it.
 - **PauseBot side** (its repo, pytest):
