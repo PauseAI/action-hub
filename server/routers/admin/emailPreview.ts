@@ -34,7 +34,13 @@ import {
   buildTaskSurrenderedOwnerHtml,
   buildTaskSurrenderedAssigneeHtml,
   buildDailySummaryHtml,
+  buildTestEmailHtml,
+  sendTestEmail,
+  TEST_EMAIL_SUBJECT,
 } from '@/lib/email'
+import { DELIVERY_FAILURES } from '@/lib/email-delivery'
+import { prisma } from '@/lib/prisma'
+import { checkRateLimit } from '@/lib/rate-limit'
 import { summarySections, summarySubject, type SummaryLine } from '@/lib/daily-summary'
 import { adminProcedure } from '../../procedures'
 import { env } from '@/lib/env'
@@ -114,6 +120,10 @@ const SAMPLE_PROJECTS = [
 ]
 
 const EMAIL_PREVIEW_REGISTRY: Record<string, { subject: string; build: () => Promise<string> }> = {
+  'test-email': {
+    subject: TEST_EMAIL_SUBJECT,
+    build: () => buildTestEmailHtml('Alex'),
+  },
   'welcome-google': {
     subject: 'Welcome to Action Hub!',
     build: () => buildWelcomeHtml('Alex', env.APP_URL),
@@ -332,5 +342,36 @@ export const adminEmailPreviewRouter = {
     const entry = EMAIL_PREVIEW_REGISTRY[input.type]
     if (!entry) throw new ORPCError('NOT_FOUND', { message: 'Unknown email type' })
     return { subject: entry.subject, html: await entry.build() }
+  }),
+
+  /**
+   * Sends a test email to the caller's own confirmed address and says whether the provider
+   * took it. Takes no input, so nothing in a request can choose who it goes to or what it says.
+   */
+  sendTest: adminProcedure.handler(async ({ context }) => {
+    const { id } = context.volunteer
+    const own = await prisma.volunteer.findFirst({
+      where: { id, emailConfirmed: true, deletedAt: null },
+      select: { email: true, name: true },
+    })
+    if (!own?.email) {
+      throw new ORPCError('FORBIDDEN', { message: 'Confirm your email address first' })
+    }
+    // Below the hourly limit per address that this shares with password resets, so testing
+    // never uses up the admin's own.
+    const { allowed, retryAfterMs } = checkRateLimit(context.request, `test-email:${id}`, {
+      limit: 3,
+      windowMs: 60 * 60 * 1000,
+    })
+    if (!allowed) {
+      const minutes = Math.ceil(retryAfterMs / 60_000)
+      throw new ORPCError('TOO_MANY_REQUESTS', {
+        message: `Too many test emails. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
+      })
+    }
+    const delivery = await sendTestEmail({ to: own.email, name: own.name })
+    return delivery.accepted
+      ? delivery
+      : { ...delivery, reason: DELIVERY_FAILURES[delivery.reason] }
   }),
 }

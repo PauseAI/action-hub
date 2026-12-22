@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -17,6 +17,11 @@ import AdminProjectsPage from './projects/page'
 import AdminRolesPage from './roles/page'
 
 import { cronJobs } from '@/test/fakes/cron-jobs'
+import { emails } from '@/test/fakes/email'
+import { rateLimit } from '@/test/fakes/rate-limit'
+import { FakeSes } from '@/test/fakes/ses'
+import { setEmailTransport, UnconfiguredTransport } from '@/lib/email-transport'
+import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 
 describe('platform settings', () => {
   it('toggles application approval and reports a failed save', async () => {
@@ -169,6 +174,73 @@ describe('email preview', () => {
     fireEvent.load(frames[0])
     await userEvent.click(screen.getAllByRole('button', { name: /Open in new tab/ })[0])
     expect(open).toHaveBeenCalledWith(expect.stringMatching(/^blob:/), '_blank')
+  })
+})
+
+describe('test email', () => {
+  afterEach(() => void setEmailTransport(emails))
+
+  const openPage = async () => {
+    const admin = await createAdmin()
+    await renderApp(<EmailPreviewPage />, { as: admin })
+    const section = within(await screen.findByRole('region', { name: 'Send a test email' }))
+    return { admin, section, button: section.getByRole('button', { name: 'Send test email' }) }
+  }
+
+  it("sends to the admin's own address and shows the provider and message ID", async () => {
+    const ses = new FakeSes()
+    setEmailTransport(ses.transport())
+    const { admin, section, button } = await openPage()
+    expect(section.getByText(admin.email!)).toBeInTheDocument()
+    const release = holdNextFetch('admin/emailPreview/sendTest')
+    await userEvent.click(button)
+    expect(await section.findByRole('button', { name: 'Sending…' })).toBeDisabled()
+    release()
+    const result = await section.findByRole('status')
+    expect(result).toHaveTextContent('ses accepted the email')
+    expect(result).toHaveTextContent('ses-message-1')
+    expect(ses.recipients).toEqual([admin.email])
+  })
+
+  it('says nothing was really sent where email is stubbed', async () => {
+    const { section, button } = await openPage()
+    await userEvent.click(button)
+    const result = await section.findByRole('status')
+    expect(result).toHaveTextContent('nothing was sent')
+    expect(result).not.toHaveTextContent('Message ID')
+  })
+
+  it('shows why a send failed, and clears it when the next one works', async () => {
+    const ses = new FakeSes()
+    ses.refuse('MessageRejected', 'raw provider words')
+    setEmailTransport(ses.transport())
+    const { section, button } = await openPage()
+    await userEvent.click(button)
+    const alert = await section.findByRole('alert')
+    expect(alert).toHaveTextContent('Not sent (ses)')
+    expect(alert).toHaveTextContent('refused the message')
+    expect(alert).not.toHaveTextContent('raw provider words')
+    setEmailTransport(new FakeSes().transport())
+    await userEvent.click(button)
+    await section.findByRole('status')
+    expect(section.queryByRole('alert')).toBeNull()
+  })
+
+  it('names no provider when none is set up', async () => {
+    setEmailTransport(new UnconfiguredTransport())
+    const { section, button } = await openPage()
+    await userEvent.click(button)
+    expect(await section.findByRole('alert')).toHaveTextContent(/^Not sent\. No email provider/)
+  })
+
+  it('shows the rate limit, and a plain message when the request itself fails', async () => {
+    const { section, button } = await openPage()
+    rateLimit.denyNext(60_000)
+    await userEvent.click(button)
+    expect(await section.findByRole('alert')).toHaveTextContent('Too many test emails')
+    failNextFetch('admin/emailPreview/sendTest')
+    await userEvent.click(button)
+    await section.findByText(/Could not reach Action Hub/)
   })
 })
 
