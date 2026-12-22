@@ -124,7 +124,10 @@ follows it.
 
 The whole object is written each time. Recording a reference again replaces Action Hub's earlier
 entry, with one exception: an `erased` entry is never replaced by another outcome, because that
-would drop it from replay. Only `erasure-housekeeping` rewrites it, to clear `Identifiers`.
+would drop it from replay. Two writers rewrite it afterwards: `erasure-housekeeping`, removing a
+`restore` identifier, and sign-up, removing a `block` identifier (see [Email block](#email-block)).
+Every rewrite is a conditional put on the object's ETag (`If-Match`): on a conflict the writer
+re-reads, reapplies its own removal and tries again, so neither undoes the other.
 [Audit](#audit) keeps who wrote what.
 
 **Never an erasure without its entry.** The finished entry (hashes, `Done`, `Erased at`) is built
@@ -154,8 +157,9 @@ run.
 - **Key**: `EMAIL_HASH_SECRET`, the key email suppression uses. Hashing is the same as
   `suppressionKey`: HMAC-SHA256 over the trimmed, lower-cased address, hex.
 - **`Key id`**: the first 8 hex characters of HMAC(key, `"erasure-key-id"`). Replay refuses to run
-  if any entry it would replay has a `Key id` other than the supplied key's, naming those
-  references, so no entry is ever silently skipped.
+  if any entry it would replay has a `Key id` matching none of the keys it was given (the key,
+  and after a rotation the retired one), naming those references, so no entry is ever silently
+  skipped.
 - **Where it lives**: a Railway variable on `web` only (`cron` only triggers jobs that run in
   `web`), and Psono, where the restore operator reads it for replay.
   - `lib/env.ts` requires it only when `EMAIL_PROVIDER=ses`, and `docs/railway.md` still lists it
@@ -164,11 +168,16 @@ run.
     gains.
 - **Never on a command line**: replay reads it from an env file or standard input, never from an
   argument, so it stays out of shell history and the process list.
-- **Rotation**: only if the key is thought to have leaked. Block hashes have no end date, so after
-  a rotation the old key is still needed to match them: it is kept, for matching only, in a
-  variable added at that time (`EMAIL_HASH_SECRET_RETIRED`), and both the block and replay try
-  each key whose `Key id` appears on an entry. Rotating also orphans every `email_suppressions`
-  row, which needs its own plan at that time.
+- **Rotation**: only if the key is thought to have leaked. Replay keeps its rule above: for 31
+  days after a rotation its env file also carries the retired key, as `restore` identifiers under
+  it may still be live, and it refuses any entry matching neither key. Only the block needs the
+  old key beyond that, because `block` identifiers have no end date. The old key is kept for
+  matching blocks only, in a variable added at that time (`EMAIL_HASH_SECRET_RETIRED`). When an
+  invite or sign-up matches a block under the old key, Action Hub has the address in hand and
+  re-keys that block under the new key. Blocks never matched again stay under the leaked key,
+  so whoever holds that key and the bucket could still test guessed addresses against them; that
+  is accepted, as the bucket is private and the alternative is losing the blocks. Rotating also
+  orphans every `email_suppressions` row, which needs its own plan at that time.
 
 ## Access
 
@@ -382,23 +391,37 @@ keeps a `block` identifier for that:
 
 - An admin invite, a team invite, a chapter transfer invite or any import into Action Hub to an
   address matching a `block` identifier's `Hash` is refused, with a message that doesn't say why.
-- A fresh sign-up with explicit consent is allowed, and lifts the block: sign-up rewrites the entry
-  without the `block` identifier. The `restore` identifier stays until its own `Clear after`, so a
-  restore within 31 days of the erasure is still replayed, and the new account is created after
-  `Erased at`, so replay leaves it alone.
+- A fresh sign-up with explicit consent is allowed, and lifts the block once the new account's
+  address is confirmed (the link in the verification email clicked), not at sign-up: anyone can
+  sign up with someone else's address, and an unconfirmed sign-up must not lift a block. On
+  confirmation, Action Hub removes every `block` identifier whose `Hash` matches that address,
+  across all its entries, and leaves other addresses' blocks alone.
+  - The `restore` identifier stays until its own `Clear after`, so a restore within 31 days of the
+    erasure is still replayed; the new account is created after `Erased at`, so replay leaves it
+    alone.
+  - The lift goes through the same outbox as an erasure (`ErasureRegisterPending`, retried by
+    **Write again** and `erasure-housekeeping`), so an R2 outage at confirmation delays the lift
+    but never loses it. Confirmation itself never waits on R2.
 - **The block is Action Hub's alone.** It is keyed with `EMAIL_HASH_SECRET`, which the CRM doesn't
   hold, so a CRM import can't check it. The CRM's own block is its tombstone of the contact; the
   mailing tools fed from the CRM are covered by the playbook.
 - Action Hub reads its entries through a process-wide cache, refreshed every ten minutes and
-  updated at once by every write Action Hub makes itself, so its own erasures and lifts take
-  effect immediately.
+  updated at once by the process that makes a write. Another `web` instance can lag by up to ten
+  minutes, so an invite also checks R2 directly for a block on the one address being invited when
+  the cache is older than a minute; that check is a single read of the entries it already lists.
 - If a refresh fails, the last good copy stays in use. Only when no copy has ever loaded (a cold
   start during an R2 outage) does the check fail open: the invite goes ahead and an error is
   logged. Failing closed would stop every invite across Action Hub for the length of an outage, to
   guard against the rare case of someone inviting an erased address in that window.
 
-The reply to the person says: "We've kept only a scrambled form of your email address, so we never
-add you again by mistake. If you sign up again yourself, it's removed."
+The reply to the person says (Harry's wording): "We've kept only a scrambled form of your email
+address, so we never add you again by mistake. If you sign up again yourself, it's removed."
+
+That is true from day 31. Before then the `restore` identifier also holds the unkeyed
+`Legacy hash`, and the backups still hold the plain address; signing up again removes only the
+block. A suggested second sentence for Harry to approve: "A second scrambled copy, used only to
+keep your data erased if we ever restore a backup, is deleted after 31 days, together with those
+backups."
 
 ## UI flow
 
@@ -447,9 +470,11 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
     `erasure-housekeeping` both write; a crash between commit and write loses nothing.
   - Recording a reference again replaces the object and adds an audit event, but an `erased`
     entry is never replaced by another outcome.
-  - Only an `erased` entry carries identifiers: one `restore` and one `block` per address, `Kind`
-    `email` only. The validator refuses `discord_id` on an action-hub entry and a `block`
-    identifier with a `Clear after` date.
+  - Only an `erased` entry carries identifiers, `Kind` `email` only. When first written it has
+    one `restore` and one `block` per address; after housekeeping or a lift it may have either
+    or none, and the validator accepts that. It refuses `discord_id` on an action-hub entry and a
+    `block` identifier with a `Clear after` date.
+  - Housekeeping and a lift racing on the same entry both take effect (conditional puts).
   - `Confirmed` is true only when the lookup after the erasure finds nothing left; the identity
     tick is never written.
 - **Access**: a chapter lead, a deputy, a coordinator, an admin viewing as a volunteer and an
@@ -467,11 +492,18 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
   - `--dry-run` changes nothing.
 - **Housekeeping**: `erasure-housekeeping` removes a `restore` identifier (and its `Legacy hash`)
   after its `Clear after` and not before, leaving every other field and the `block` identifier.
-- **Email block** (PR 5): an invite to an address with an `erased` entry is refused, and allowed
-  for other outcomes. An erasure blocks at once, without waiting for the cache. A failed refresh
-  keeps the last good copy; a cold start with R2 down lets the invite through and logs an error.
-  The block has no end date. A fresh sign-up rewrites the entry without the `block` identifier:
-  invites then go through, and the `restore` identifier still replays a restore within 31 days.
+- **Email block** (PR 5):
+  - An invite to an address matching a `block` identifier is refused; an `erased` entry without
+    one (lifted) lets it through, as do other outcomes.
+  - An erasure blocks at once on the writing process, and within a minute on another, via the
+    direct check.
+  - A failed refresh keeps the last good copy; a cold start with R2 down lets the invite through
+    and logs an error.
+  - An unconfirmed sign-up leaves the block in place. Confirming the address removes the matching
+    `block` identifiers in every entry and no others, and the `restore` identifier still replays a
+    restore within 31 days.
+  - A lift that fails to write stays in the outbox and is written later.
+  - Matching a block under a retired key re-keys it.
 - **PauseBot side** (its repo, pytest):
   - every command is refused without Administrator and under `DEVELOPER_MODE`, and `/gdpr_erase`
     without `identity_checked:true` or `user_id`;
