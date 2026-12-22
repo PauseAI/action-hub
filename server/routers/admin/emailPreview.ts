@@ -357,11 +357,9 @@ export const adminEmailPreviewRouter = {
     if (!own?.email) {
       throw new ORPCError('FORBIDDEN', { message: 'Confirm your email address first' })
     }
-    // Below the hourly limit per address that this shares with password resets, so testing
-    // never uses up the admin's own.
     const { allowed, retryAfterMs } = checkRateLimit(context.request, `test-email:${id}`, {
-      limit: 3,
-      windowMs: 60 * 60 * 1000,
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
     })
     if (!allowed) {
       const minutes = Math.ceil(retryAfterMs / 60_000)

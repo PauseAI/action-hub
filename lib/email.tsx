@@ -94,10 +94,13 @@ export function buildTestEmailHtml(name: string): Promise<string> {
   return render(<TestEmail name={name} appUrl={env.APP_URL} />)
 }
 
-/** Essential, as one person's own request, and it says what became of it. */
+/**
+ * Says what became of it. Not essential: under the same cap as notifications and digests, it
+ * fails when they would, and it leaves the reader's own allowance of password resets alone.
+ */
 export async function sendTestEmail({ to, name }: { to: string; name: string }): Promise<Delivery> {
   const html = await buildTestEmailHtml(name)
-  return emailTransport().deliver({ to, subject: TEST_EMAIL_SUBJECT, html, essential: true })
+  return emailTransport().deliver({ to, subject: TEST_EMAIL_SUBJECT, html })
 }
 
 export function buildWelcomeAndConfirmHtml(name: string, confirmUrl: string): Promise<string> {

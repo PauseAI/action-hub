@@ -39,6 +39,12 @@ describe('admin.emailPreview.sendTest', () => {
     })
   })
 
+  it('counts towards the bulk cap, leaving the admin every password reset they may have', async () => {
+    await clientAs(await createAdmin()).admin.emailPreview.sendTest()
+    const counts = await prisma.emailSendCount.findMany({ select: { bucket: true, count: true } })
+    expect(counts).toEqual([{ bucket: 'bulk', count: 1 }])
+  })
+
   it('ignores a recipient, subject or body in the request', async () => {
     const admin = await createAdmin()
     const other = await createVolunteer()
@@ -90,8 +96,8 @@ describe('admin.emailPreview.sendTest', () => {
       message: 'Too many test emails. Try again in 1 minute.',
     })
     expect(rateLimit.configFor(`test-email:${admin.id}`)).toEqual({
-      limit: 3,
-      windowMs: 60 * 60 * 1000,
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
     })
     expect(ses.recipients).toEqual([])
   })
@@ -110,7 +116,7 @@ describe('admin.emailPreview.sendTest', () => {
 
   it('says when the address is suppressed or the hourly cap is reached', async () => {
     const admin = await createAdmin()
-    vi.stubEnv('EMAIL_ESSENTIAL_HOURLY_CAP', '0')
+    vi.stubEnv('EMAIL_HOURLY_CAP', '0')
     expect(await clientAs(admin).admin.emailPreview.sendTest()).toMatchObject({
       accepted: false,
       reason: expect.stringContaining('hourly limit'),

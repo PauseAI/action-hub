@@ -98,9 +98,8 @@ Key variables:
 - `LUMA_API_KEY` — the PauseAI Luma calendar's API key, for Global Onboarding's calls
   (`lib/luma.ts`). Used only where `RAILWAY_ENVIRONMENT_NAME` is `production`
 - `FROM_EMAIL` — the sender; with SES it must be set, on the verified domain:
-  `Action Hub <noreply@action.pauseai.info>`
-- To check that sending works, a global admin can send themselves a test email from
-  **Admin → Email previews**; it says whether the provider accepted it, or why not
+  `Action Hub <noreply@action.pauseai.info>`. To check it, a global admin can send themselves a
+  test email from **Admin → Email previews**, which says whether the provider accepted it
 - `EMAIL_HOURLY_CAP` — the most emails sent in one clock hour across every process, through
   either provider (default 1000); beyond it mail is dropped and logged, and the hourly
   `email-cap-check` cron job fails, so the cron healthcheck alerts (and stays down for that hour

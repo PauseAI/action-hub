@@ -28,7 +28,8 @@ describe('failureFrom', () => {
   })
 
   it('reads a connection that never opened as unavailable', () => {
-    expect(failureFrom(named('Error', { code: 'ENOTFOUND' }))).toBe('unavailable')
+    for (const code of ['ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE'])
+      expect(failureFrom(named('Error', { code })), code).toBe('unavailable')
   })
 
   it("reads Resend's error objects, whose bad key is named validation_error", () => {
