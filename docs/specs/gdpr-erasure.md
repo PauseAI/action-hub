@@ -416,13 +416,9 @@ keeps a `block` identifier for that:
   guard against the rare case of someone inviting an erased address in that window.
 
 The reply to the person says (Harry's wording): "We've kept only a scrambled form of your email
-address, so we never add you again by mistake. If you sign up again yourself, it's removed."
-
-That is true from day 35. Before then the `restore` identifier also holds the unkeyed
-`Legacy hash`, and the backups still hold the plain address; signing up again removes only the
-block. A suggested second sentence for Harry to approve: "A second scrambled copy, used only to
-keep your data erased if we ever restore a backup, is deleted after 35 days, together with those
-backups."
+address, so we never add you again by mistake. If you sign up again yourself, it's removed. A
+second scrambled copy, used only to keep your data erased if we ever restore a backup, is deleted
+after 35 days, together with those backups."
 
 ## UI flow
 
