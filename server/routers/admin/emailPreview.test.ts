@@ -20,6 +20,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   setEmailTransport(emails)
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
 })
@@ -37,6 +38,24 @@ describe('admin.emailPreview.sendTest', () => {
       ConfigurationSetName: 'action-hub',
       Content: { Simple: { Subject: { Data: SUBJECT } } },
     })
+  })
+
+  it('says which version sent it, through which provider and when, in UK time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-07-01T18:20:00Z') })
+    vi.stubEnv('RAILWAY_GIT_COMMIT_SHA', undefined)
+    vi.stubEnv('RENDER_GIT_COMMIT', '6bb76e6aaaabbbbccccddddeeeeffff000011112')
+    const { sendTest, preview } = clientAs(await createAdmin()).admin.emailPreview
+    await sendTest()
+    expect(ses.commands[0].input.Content?.Simple?.Body?.Html?.Data).toContain(
+      'Sent by version 6bb76e6, through Amazon SES, on Thu 1 Jul, 19:20 UK time.',
+    )
+
+    // The preview, with no commit, as in local development, and at its sample time.
+    vi.stubEnv('RENDER_GIT_COMMIT', undefined)
+    setEmailTransport(emails)
+    expect((await preview({ type: 'test-email' })).html).toContain(
+      'Sent by an unknown version, through the email stub, on Wed 23 Dec, 19:20 UK time.',
+    )
   })
 
   it('counts towards the bulk cap, leaving the admin every password reset they may have', async () => {

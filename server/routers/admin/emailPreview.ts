@@ -122,7 +122,8 @@ const SAMPLE_PROJECTS = [
 const EMAIL_PREVIEW_REGISTRY: Record<string, { subject: string; build: () => Promise<string> }> = {
   'test-email': {
     subject: TEST_EMAIL_SUBJECT,
-    build: () => buildTestEmailHtml('Alex'),
+    // This server's own version, but a sample time: a live one would change on every view.
+    build: () => buildTestEmailHtml('Alex', new Date('2026-12-23T19:20:00Z')),
   },
   'welcome-google': {
     subject: 'Welcome to Action Hub!',
