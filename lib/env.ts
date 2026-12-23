@@ -10,6 +10,27 @@ const wholeNumber = (value: string | undefined, fallback: number): number =>
   /^\d+$/.test(value ?? '') ? Number(value) : fallback
 
 /**
+ * Each real email provider, by the EMAIL_PROVIDER that chooses it, with the variables it cannot
+ * send without. A new provider starts here; `createEmailTransport` builds its transport.
+ */
+const EMAIL_PROVIDERS = new Map<string, readonly string[]>([
+  [
+    'ses',
+    [
+      'AWS_REGION',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+      'SES_CONFIGURATION_SET',
+      // Without it nothing stops mail to bounced addresses.
+      'SES_FEEDBACK_TOPIC_ARN',
+      'EMAIL_HASH_SECRET',
+      // The default sender is not on the domain SES verified, so every send would be refused.
+      'FROM_EMAIL',
+    ],
+  ],
+])
+
+/**
  * Typed view of the process environment. Each property reads `process.env` when accessed,
  * so a value changed after start-up (in tests, or by a script setting up its own) is seen
  * by the next call rather than frozen at import.
@@ -21,18 +42,21 @@ export const env = {
   get APP_URL(): string {
     return process.env.APP_URL ?? ''
   },
-  get RESEND_API_KEY(): string | undefined {
-    return process.env.RESEND_API_KEY
-  },
   get FROM_EMAIL(): string {
     return process.env.FROM_EMAIL ?? 'Action Hub <noreply@pauseai.uk>'
   },
   get REPLY_TO_EMAIL(): string | undefined {
     return process.env.REPLY_TO_EMAIL
   },
-  /** `resend` or `ses`; validateEnv refuses anything else in production. */
+  /** Who sends our mail: a key of EMAIL_PROVIDERS. validateEnv refuses anything else. */
   get EMAIL_PROVIDER(): string {
-    return (process.env.EMAIL_PROVIDER || 'resend').trim().toLowerCase()
+    return process.env.EMAIL_PROVIDER?.trim().toLowerCase() || 'ses'
+  },
+  /** The variables stopping the chosen provider from sending; empty when it can. */
+  get MISSING_EMAIL_SETTINGS(): string[] {
+    const required = EMAIL_PROVIDERS.get(env.EMAIL_PROVIDER)
+    if (!required) return ['EMAIL_PROVIDER']
+    return required.filter((name) => !process.env[name]?.trim())
   },
   /** Most non-essential emails handed to the provider in one clock hour, across every process. */
   get EMAIL_HOURLY_CAP(): number {
@@ -114,30 +138,12 @@ export function validateEnv(): void {
     errors.push({ var: 'CRON_SECRET', reason: 'required to authenticate cron endpoints' })
   }
 
-  if (env.EMAIL_PROVIDER === 'ses') {
-    const reason = 'required to send email through SES'
-    const required = [
-      'AWS_REGION',
-      'AWS_ACCESS_KEY_ID',
-      'AWS_SECRET_ACCESS_KEY',
-      'SES_CONFIGURATION_SET',
-      'EMAIL_HASH_SECRET',
-      // The default sender is not on the domain SES verified, so every send would be refused.
-      'FROM_EMAIL',
-    ] as const
-    for (const name of required) {
-      if (!process.env[name]) errors.push({ var: name, reason })
-    }
-    if (!env.SES_FEEDBACK_TOPIC_ARN) {
-      errors.push({
-        var: 'SES_FEEDBACK_TOPIC_ARN',
-        reason: 'required to stop mailing bounced addresses',
-      })
-    }
-  } else if (env.EMAIL_PROVIDER !== 'resend') {
-    errors.push({ var: 'EMAIL_PROVIDER', reason: 'must be resend or ses' })
-  } else if (!env.RESEND_API_KEY) {
-    errors.push({ var: 'RESEND_API_KEY', reason: 'required to send emails' })
+  for (const name of env.MISSING_EMAIL_SETTINGS) {
+    const reason =
+      name === 'EMAIL_PROVIDER'
+        ? `must be ${[...EMAIL_PROVIDERS.keys()].join(' or ')}`
+        : `required to send email through ${env.EMAIL_PROVIDER.toUpperCase()}`
+    errors.push({ var: name, reason })
   }
 
   // Development shortcuts that are unsafe in the live environment: STUB_GOOGLE accepts a

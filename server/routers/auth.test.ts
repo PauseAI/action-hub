@@ -396,9 +396,6 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
         },
       })
     })
-    // Only SES sends are held back, so under Resend there is nothing to tell them.
-    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
-    vi.stubEnv('EMAIL_PROVIDER', 'ses')
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBe('bounce')
     expect((await clientAs(complained).auth.me()).emailSuppressed).toBe('complaint')
     // A lapsed complaint no longer holds mail back.
@@ -407,7 +404,7 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
       data: { expiresAt: new Date(Date.now() - 1000) },
     })
     expect((await clientAs(complained).auth.me()).emailSuppressed).toBeNull()
-    // Without the key there is nothing to look up by, as under Resend.
+    // Without the key there is nothing to look up by, as in development.
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
   })

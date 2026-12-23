@@ -1,5 +1,5 @@
 /** Where an email was handed: a real provider, the development stub, or nowhere. */
-export type EmailProvider = 'ses' | 'resend' | 'stub' | 'none'
+export type EmailProvider = 'ses' | 'stub' | 'none'
 
 /**
  * Why an email was not accepted, in words fit to show an admin. None quotes the provider,
@@ -29,7 +29,7 @@ export type Delivery =
   | { accepted: true; provider: EmailProvider; messageId?: string }
   | { accepted: false; provider: EmailProvider; reason: DeliveryFailure }
 
-/** The names SES's exceptions, Resend's error objects and Node's socket errors go by. */
+/** The names SES's exceptions and Node's socket errors go by. */
 const ERROR_NAMES: Partial<Record<DeliveryFailure, string[]>> = {
   credentials: [
     'AccessDeniedException',
@@ -41,28 +41,10 @@ const ERROR_NAMES: Partial<Record<DeliveryFailure, string[]>> = {
     'MissingAuthenticationTokenException',
     'SignatureDoesNotMatch',
     'UnrecognizedClientException',
-    'invalid_access',
-    'invalid_api_key',
-    'missing_api_key',
-    'restricted_api_key',
   ],
   configuration: ['NotFoundException'],
-  rejected: [
-    'BadRequestException',
-    'MailFromDomainNotVerifiedException',
-    'MessageRejected',
-    'invalid_from_address',
-    'invalid_parameter',
-    'missing_required_field',
-    'validation_error',
-  ],
-  throttled: [
-    'LimitExceededException',
-    'TooManyRequestsException',
-    'daily_quota_exceeded',
-    'monthly_quota_exceeded',
-    'rate_limit_exceeded',
-  ],
+  rejected: ['BadRequestException', 'MailFromDomainNotVerifiedException', 'MessageRejected'],
+  throttled: ['LimitExceededException', 'TooManyRequestsException'],
   paused: ['AccountSuspendedException', 'SendingPausedException'],
   unavailable: [
     'EAI_AGAIN',
@@ -75,8 +57,6 @@ const ERROR_NAMES: Partial<Record<DeliveryFailure, string[]>> = {
     'ETIMEDOUT',
     'InternalServiceErrorException',
     'TimeoutError',
-    'application_error',
-    'internal_server_error',
   ],
 }
 
@@ -86,19 +66,17 @@ const REASON_BY_NAME = new Map(
   ),
 )
 
-/** Sorts an error from SES or Resend into a reason, by its name and status and never its text. */
+/** Sorts an error from the provider into a reason, by its name and status and never its text. */
 export function failureFrom(err: unknown): DeliveryFailure {
-  const { name, code, statusCode, $metadata } = (err ?? {}) as {
+  const { name, code, $metadata } = (err ?? {}) as {
     name?: string
     code?: string
-    statusCode?: number | null
     $metadata?: { httpStatusCode?: number }
   }
-  const status = statusCode ?? $metadata?.httpStatusCode ?? 0
-  // Before the name: Resend calls a bad key a `validation_error` too.
-  if (status === 401) return 'credentials'
+  const status = $metadata?.httpStatusCode ?? 0
   const named = REASON_BY_NAME.get(name ?? '') ?? REASON_BY_NAME.get(code ?? '')
   if (named) return named
+  if (status === 401) return 'credentials'
   if (status === 429) return 'throttled'
   return status >= 500 ? 'unavailable' : 'unknown'
 }

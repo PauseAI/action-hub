@@ -11,11 +11,8 @@ export class FakeSes {
 
   transport(): GuardedTransport {
     const config = {
-      STUB_EMAIL: false,
-      RESEND_API_KEY: undefined,
       FROM_EMAIL: 'Action Hub <from@example.com>',
       REPLY_TO_EMAIL: undefined,
-      EMAIL_PROVIDER: 'ses',
       AWS_REGION: 'eu-west-1',
       SES_CONFIGURATION_SET: 'action-hub',
     }

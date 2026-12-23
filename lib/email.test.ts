@@ -3,13 +3,10 @@ import * as e from './email'
 import { env } from './env'
 import {
   createEmailTransport,
-  EmailTransport,
   emailTransport,
   setEmailTransport,
   FileStubTransport,
   GuardedTransport,
-  ResendTransport,
-  type ResendClient,
   SesTransport,
   type SesClient,
   UnconfiguredTransport,
@@ -17,15 +14,11 @@ import {
 import { emails } from '@/test/fakes/email'
 import { logger } from './logger'
 import http from 'node:http'
-import { Resend } from 'resend'
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2'
-
-const sendMock = vi.fn()
-const resendClient = { emails: { send: sendMock } } as unknown as ResendClient
 
 afterEach(() => {
   vi.restoreAllMocks()
-  sendMock.mockReset()
+  vi.unstubAllEnvs()
 })
 
 describe('html tagged template', () => {
@@ -37,11 +30,8 @@ describe('html tagged template', () => {
 })
 
 const baseEnv = {
-  STUB_EMAIL: false,
-  RESEND_API_KEY: undefined,
   FROM_EMAIL: 'from@x',
   REPLY_TO_EMAIL: undefined,
-  EMAIL_PROVIDER: 'resend',
   AWS_REGION: undefined,
   SES_CONFIGURATION_SET: undefined,
 }
@@ -54,32 +44,60 @@ describe('email transports', () => {
     vi.spyOn(logger, 'error').mockImplementation(() => logger as never)
   })
 
-  /** The provider a transport hands mail to, inside the guard real providers come wrapped in. */
-  const provider = (transport: EmailTransport) =>
-    transport instanceof GuardedTransport ? transport.inner : transport
+  const SES_SETTINGS = {
+    STUB_EMAIL: 'false',
+    EMAIL_PROVIDER: 'ses',
+    AWS_REGION: 'eu-west-1',
+    AWS_ACCESS_KEY_ID: 'id',
+    AWS_SECRET_ACCESS_KEY: 'secret',
+    SES_CONFIGURATION_SET: 'action-hub',
+    SES_FEEDBACK_TOPIC_ARN: 'arn:aws:sns:eu-west-1:1:feedback',
+    EMAIL_HASH_SECRET: 'secret',
+    FROM_EMAIL: 'from@x',
+  }
+  const transportFor = (vars: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value)
+    return createEmailTransport()
+  }
 
-  it('is chosen from the environment: stub first, then a guarded Resend, else unconfigured', () => {
-    expect(createEmailTransport({ ...baseEnv, STUB_EMAIL: true })).toBeInstanceOf(FileStubTransport)
-    // Resend sits behind the cap too, so a bug cannot mail everyone on either provider.
-    const resend = createEmailTransport({ ...baseEnv, RESEND_API_KEY: 'key' })
-    expect(resend).toBeInstanceOf(GuardedTransport)
-    expect(provider(resend)).toBeInstanceOf(ResendTransport)
-    expect(createEmailTransport(baseEnv)).toBeInstanceOf(UnconfiguredTransport)
+  it('is a guarded SES once its settings are there, with or without EMAIL_PROVIDER', () => {
+    for (const EMAIL_PROVIDER of ['ses', '', undefined]) {
+      const transport = transportFor({ ...SES_SETTINGS, EMAIL_PROVIDER })
+      expect(transport).toBeInstanceOf(GuardedTransport)
+      expect((transport as GuardedTransport).inner).toBeInstanceOf(SesTransport)
+    }
   })
 
-  it('sends through SES only when EMAIL_PROVIDER says so, even with a Resend key set', () => {
-    const ses = {
-      ...baseEnv,
-      RESEND_API_KEY: 'key',
-      EMAIL_PROVIDER: 'ses',
-      AWS_REGION: 'eu-west-1',
+  it('is the stub whenever STUB_EMAIL is on, as on a preview, even with SES settings', () => {
+    expect(transportFor({ ...SES_SETTINGS, STUB_EMAIL: 'true' })).toBeInstanceOf(FileStubTransport)
+  })
+
+  it('drops mail when any SES setting is missing, as in a standby rehearsal', () => {
+    const settings = Object.keys(SES_SETTINGS).filter(
+      (name) => name !== 'STUB_EMAIL' && name !== 'EMAIL_PROVIDER',
+    )
+    for (const name of settings)
+      expect(transportFor({ ...SES_SETTINGS, [name]: '' }), name).toBeInstanceOf(
+        UnconfiguredTransport,
+      )
+    // The rehearsal column of docs/standby-render.md: a production build, only the sender set.
+    const empty = Object.fromEntries(settings.map((name) => [name, '']))
+    const rehearsal = {
+      ...empty,
+      NODE_ENV: 'production',
+      RAILWAY_ENVIRONMENT_NAME: 'rehearsal',
+      STUB_EMAIL: undefined,
+      EMAIL_PROVIDER: '',
+      FROM_EMAIL: 'from@x',
     }
-    const transport = createEmailTransport(ses)
-    expect(transport).toBeInstanceOf(GuardedTransport)
-    expect(provider(transport)).toBeInstanceOf(SesTransport)
-    expect(createEmailTransport({ ...ses, STUB_EMAIL: true })).toBeInstanceOf(FileStubTransport)
-    expect(provider(createEmailTransport({ ...ses, EMAIL_PROVIDER: 'resend' }))).toBeInstanceOf(
-      ResendTransport,
+    expect(transportFor(rehearsal)).toBeInstanceOf(UnconfiguredTransport)
+  })
+
+  it('ignores a leftover Resend key, and drops mail for a provider it does not know', () => {
+    vi.stubEnv('RESEND_API_KEY', 'key')
+    expect(transportFor({ ...SES_SETTINGS, AWS_REGION: '' })).toBeInstanceOf(UnconfiguredTransport)
+    expect(transportFor({ ...SES_SETTINGS, EMAIL_PROVIDER: 'resend' })).toBeInstanceOf(
+      UnconfiguredTransport,
     )
   })
 
@@ -186,23 +204,6 @@ describe('email transports', () => {
       reason: 'rejected',
     })
 
-    const resend = new ResendTransport({ ...baseEnv, RESEND_API_KEY: 'key' }, resendClient)
-    sendMock.mockResolvedValueOnce({ data: { id: 'r1' }, error: null })
-    expect(await resend.deliver(message)).toEqual({
-      accepted: true,
-      provider: 'resend',
-      messageId: 'r1',
-    })
-    sendMock.mockResolvedValueOnce({
-      data: null,
-      error: { name: 'validation_error', statusCode: 401, message: 'key re_1 is invalid' },
-    })
-    expect(await resend.deliver(message)).toEqual({
-      accepted: false,
-      provider: 'resend',
-      reason: 'credentials',
-    })
-
     expect(await new FileStubTransport().deliver(message)).toEqual({
       accepted: true,
       provider: 'stub',
@@ -214,7 +215,7 @@ describe('email transports', () => {
     })
   })
 
-  it('attaches files on SES, Resend and the stub, and leaves them off when there are none', async () => {
+  it('attaches files on SES and the stub, and leaves them off when there are none', async () => {
     const invite = {
       filename: 'invite.ics',
       content: 'BEGIN:VCALENDAR',
@@ -233,19 +234,6 @@ describe('email transports', () => {
     ])
     await ses.send({ ...message, attachments: [] })
     expect(send.mock.calls[1][0].input.Content.Simple).not.toHaveProperty('Attachments')
-
-    const resend = new ResendTransport({ ...baseEnv, RESEND_API_KEY: 'key' }, resendClient)
-    sendMock.mockResolvedValue({ error: null })
-    await resend.send({ ...message, attachments: [invite] })
-    expect(sendMock.mock.calls[0][0].attachments).toEqual([
-      {
-        filename: 'invite.ics',
-        content: Buffer.from('BEGIN:VCALENDAR'),
-        contentType: 'text/calendar; method=REQUEST',
-      },
-    ])
-    await resend.send(message)
-    expect(sendMock.mock.calls[1][0]).not.toHaveProperty('attachments')
 
     const stub = new FileStubTransport()
     expect(await stub.send({ ...message, attachments: [invite] })).toBe(true)
@@ -279,79 +267,13 @@ describe('email transports', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('[EMAIL NOT CONFIGURED]'))
   })
 
-  it('sends through Resend, with the reply-to from the call or the env', async () => {
-    const resend = new ResendTransport(
-      { ...baseEnv, RESEND_API_KEY: 'key', REPLY_TO_EMAIL: 'reply@x' },
-      resendClient,
-    )
-    sendMock.mockResolvedValue({ error: null })
-    expect(await resend.send(message)).toBe(true)
-    expect(sendMock.mock.calls[0][0]).toMatchObject({
-      from: 'from@x',
-      to: ['a@b.c'],
-      replyTo: 'reply@x',
-    })
-    await resend.send({ ...message, replyTo: 'b@x' })
-    expect(sendMock.mock.calls[1][0]).toMatchObject({ replyTo: 'b@x' })
-  })
-
-  it('reports Resend errors and thrown failures as false', async () => {
-    const resend = new ResendTransport({ ...baseEnv, RESEND_API_KEY: 'key' }, resendClient)
-    sendMock.mockResolvedValueOnce({ error: { message: 'nope' } })
-    expect(await resend.send(message)).toBe(false)
-    sendMock.mockRejectedValueOnce(new Error('network'))
-    expect(await resend.send(message)).toBe(false)
-    expect(sendMock.mock.calls[0][0]).not.toHaveProperty('replyTo')
-  })
-
-  it('puts the expected request on the wire through the real Resend SDK', async () => {
-    // A stand-in for api.resend.com, so the SDK's serialisation and error handling run for
-    // real instead of being replaced by the fake client above.
-    const requests: { auth: string | undefined; body: Record<string, unknown> }[] = []
-    let status = 200
-    const server = http.createServer((req, res) => {
-      let body = ''
-      req.on('data', (chunk) => (body += chunk))
-      req.on('end', () => {
-        requests.push({ auth: req.headers.authorization, body: JSON.parse(body) })
-        res.writeHead(status, { 'content-type': 'application/json' })
-        res.end(
-          JSON.stringify(
-            status === 200
-              ? { id: 'email_1' }
-              : { statusCode: status, name: 'validation_error', message: 'bad from' },
-          ),
-        )
-      })
-    })
-    await new Promise<void>((resolve) => server.listen(0, resolve))
-    const address = server.address()
-    if (!address || typeof address === 'string') throw new Error('server has no port')
-    const client = new Resend('re_key', { baseUrl: `http://127.0.0.1:${address.port}` })
-    const resend = new ResendTransport(
-      { ...baseEnv, RESEND_API_KEY: 're_key', REPLY_TO_EMAIL: 'reply@x' },
-      client,
-    )
-    try {
-      expect(await resend.send(message)).toBe(true)
-      expect(requests[0]).toEqual({
-        auth: 'Bearer re_key',
-        body: {
-          from: 'from@x',
-          to: ['a@b.c'],
-          subject: 'Hello',
-          html: '<p>hi</p>',
-          reply_to: 'reply@x',
-        },
-      })
-      status = 422
-      expect(await resend.send(message)).toBe(false)
-      expect(logger.error).toHaveBeenCalledWith('[EMAIL ERROR] bad from')
-    } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-    }
-    // With the server gone the SDK reports the failed connection as an error, not a throw.
-    expect(await resend.send(message)).toBe(false)
+  it('uses the reply-to from the env when the email has none of its own', async () => {
+    const send = vi.fn().mockResolvedValue({ MessageId: 'm1' })
+    const ses = new SesTransport({ ...baseEnv, REPLY_TO_EMAIL: 'reply@x' }, {
+      send,
+    } as unknown as SesClient)
+    await ses.send(message)
+    expect(send.mock.calls[0][0].input).toMatchObject({ ReplyToAddresses: ['reply@x'] })
   })
 
   it('relays a message with a link to reply, and the sender as reply-to only if shared', async () => {
