@@ -119,6 +119,12 @@ export const env = {
   },
 }
 
+/** True where no real mail is meant to leave: a standby rehearsal, or a Railway preview. */
+export function emailDropExpected(): boolean {
+  const name = env.RAILWAY_ENVIRONMENT_NAME
+  return name === 'rehearsal' || Boolean(env.RAILWAY_SERVICE_ID && name && name !== 'production')
+}
+
 export function validateEnv(): void {
   if (process.env.NODE_ENV !== 'production') return
   // Railway PR deployments run as NODE_ENV=production but aren't the live environment

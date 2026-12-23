@@ -7,7 +7,7 @@ import {
   type EmailProvider,
   failureFrom,
 } from './email-delivery'
-import { env } from './env'
+import { emailDropExpected, env } from './env'
 import { logger } from './logger'
 
 export type EmailAttachment = {
@@ -128,7 +128,10 @@ export class UnconfiguredTransport extends EmailTransport {
   readonly provider = 'none'
 
   async deliver({ to, subject }: OutgoingEmail): Promise<Delivery> {
-    logger.info(`[EMAIL NOT CONFIGURED] Would send to ${to}: ${subject}`)
+    const line = `[EMAIL NOT CONFIGURED] Would send to ${to}: ${subject}`
+    // Never logger.error, which would send the address on to the error reporter.
+    if (emailDropExpected()) logger.info(line)
+    else logger.warn(line)
     return { accepted: false, provider: this.provider, reason: 'not_configured' }
   }
 

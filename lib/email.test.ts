@@ -260,11 +260,30 @@ describe('email transports', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('[EMAIL STUB] To: a@b.c'))
   })
 
-  it('logs and returns false when nothing is configured', async () => {
+  it('drops mail when nothing is configured, warning unless a rehearsal or preview expects it', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger as never)
     const none = new UnconfiguredTransport()
     expect(none.configured()).toBe(false)
-    expect(await none.send(message)).toBe(false)
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('[EMAIL NOT CONFIGURED]'))
+    const cases: [name: string | undefined, serviceId: string | undefined, expected: boolean][] = [
+      ['rehearsal', undefined, true],
+      ['action-hub-pr-1', 'web', true],
+      ['production', 'web', false],
+      // A failover on Render with the name mistyped, so the start-up checks did not run.
+      ['Production', undefined, false],
+      [undefined, undefined, false],
+    ]
+    for (const [name, serviceId, expected] of cases) {
+      log.mockClear()
+      warn.mockClear()
+      vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', name)
+      vi.stubEnv('RAILWAY_SERVICE_ID', serviceId)
+      expect(await none.send(message)).toBe(false)
+      const [used, unused] = expected ? [log, warn] : [warn, log]
+      expect(used, `${name}`).toHaveBeenCalledWith(
+        expect.stringContaining('[EMAIL NOT CONFIGURED]'),
+      )
+      expect(unused, `${name}`).not.toHaveBeenCalled()
+    }
   })
 
   it('uses the reply-to from the env when the email has none of its own', async () => {

@@ -181,6 +181,12 @@ healthcheck URL set it reports nowhere.
    may set the Cloudflare record back to the proxy status you wrote down.
 5. Check `https://action.pauseai.info/api/health` answers `{"ok":true}`, sign in with Google,
    and open a page with data on it.
+6. As a global admin (an address in `ADMIN_EMAILS`), open
+   `https://action.pauseai.info/admin/email-preview` and press **Send test email**. It must say
+   **ses accepted the email**, and the email must arrive. If it says no email provider is set up,
+   the standby is dropping all mail, password resets included: check on `actionhub-web`'s
+   **Environment** page that `RAILWAY_ENVIRONMENT_NAME` is exactly `production` and that every
+   email setting is filled in, then test again before step 7.
 
 ### 7. Resume the cron job
 

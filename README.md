@@ -208,7 +208,7 @@ Do **not** use `prisma migrate dev` — it checks for schema drift against the l
 
 ## Lifting an email suppression
 
-With `EMAIL_PROVIDER=ses`, someone whose address hard-bounced or who marked our mail as spam gets no more email from the app. Home and Settings tell them so, and point them to tech-support@pauseai.info if the address works again or the report was a mistake. Nothing in the app lifts a suppression yet, so support does it in two places:
+Someone whose address hard-bounced or who marked our mail as spam gets no more email from the app. Home and Settings tell them so, and point them to tech-support@pauseai.info if the address works again or the report was a mistake. Nothing in the app lifts a suppression yet, so support does it in two places:
 
 1. **The app's list.** Hash the address, lowercased and trimmed, with production's `EMAIL_HASH_SECRET`:
 
