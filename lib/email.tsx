@@ -1,5 +1,6 @@
 import { render } from '@react-email/components'
 import { env } from './env'
+import type { Delivery } from './email-delivery'
 import { emailTransport, type EmailAttachment } from './email-transport'
 import { WelcomeAndConfirmEmail } from './emails/WelcomeAndConfirmEmail'
 import { ApplicationReceivedEmail } from './emails/ApplicationReceivedEmail'
@@ -31,6 +32,7 @@ import { TaskSurrenderedAssigneeEmail } from './emails/TaskSurrenderedAssigneeEm
 import { DailySummaryEmail, type SummaryEmailSection } from './emails/DailySummaryEmail'
 import { NotificationDigestEmail } from './emails/NotificationDigestEmail'
 import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
+import { TestEmail } from './emails/TestEmail'
 import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
 
@@ -84,6 +86,21 @@ function sendEmail(to: string, subject: string, html: string, replyTo?: string):
 /** For mail one person asked for and is waiting on: kept out of the bulk cap (GuardedTransport). */
 function sendEssentialEmail(to: string, subject: string, html: string): Promise<boolean> {
   return emailTransport().send({ to, subject, html, essential: true })
+}
+
+export const TEST_EMAIL_SUBJECT = 'Test email from Action Hub'
+
+export function buildTestEmailHtml(name: string): Promise<string> {
+  return render(<TestEmail name={name} appUrl={env.APP_URL} />)
+}
+
+/**
+ * Says what became of it. Not essential: under the same cap as notifications and digests, it
+ * fails when they would, and it leaves the reader's own allowance of password resets alone.
+ */
+export async function sendTestEmail({ to, name }: { to: string; name: string }): Promise<Delivery> {
+  const html = await buildTestEmailHtml(name)
+  return emailTransport().deliver({ to, subject: TEST_EMAIL_SUBJECT, html })
 }
 
 export function buildWelcomeAndConfirmHtml(name: string, confirmUrl: string): Promise<string> {

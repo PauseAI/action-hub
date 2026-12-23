@@ -1,6 +1,7 @@
 import { test, expect, getAlert, readAdminToken } from '../fixtures'
 import { fake } from '../fake'
 import { createApiClient } from '../client'
+import { ADMIN_EMAIL } from '../config'
 
 test.describe('Cron job runs', () => {
   test('Super admin runs a job by hand and reads its record', async ({
@@ -78,6 +79,16 @@ test.describe('Email previews', () => {
     await expect(welcome.locator('iframe')).toBeVisible()
     // Every preview has arrived once no row still says it is loading.
     await expect(adminPage.getByText('Loading…')).toHaveCount(0, { timeout: 20_000 })
+  })
+
+  test('Admin sends a test email to their own address', async ({ adminPage, baseUrl, snap }) => {
+    await adminPage.goto(`${baseUrl}/admin/email-preview`)
+    const section = adminPage.getByRole('region', { name: 'Send a test email' })
+    await expect(section).toContainText(ADMIN_EMAIL, { timeout: 10_000 })
+    await section.getByRole('button', { name: 'Send test email' }).click()
+    // The suite's server stubs email, which the page says rather than claiming a delivery.
+    await expect(section.getByRole('status')).toContainText('nothing was sent')
+    await snap(adminPage, 'test email result')
   })
 })
 

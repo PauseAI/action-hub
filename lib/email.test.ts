@@ -175,6 +175,45 @@ describe('email transports', () => {
     }
   })
 
+  it('reports the provider, its message ID and a reason that repeats nothing it said', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ MessageId: 'm1' })
+    const ses = new SesTransport(baseEnv, { send } as unknown as SesClient)
+    expect(await ses.deliver(message)).toEqual({ accepted: true, provider: 'ses', messageId: 'm1' })
+    send.mockRejectedValueOnce(Object.assign(new Error('AKIA1'), { name: 'MessageRejected' }))
+    expect(await ses.deliver(message)).toEqual({
+      accepted: false,
+      provider: 'ses',
+      reason: 'rejected',
+    })
+
+    const resend = new ResendTransport({ ...baseEnv, RESEND_API_KEY: 'key' }, resendClient)
+    sendMock.mockResolvedValueOnce({ data: { id: 'r1' }, error: null })
+    expect(await resend.deliver(message)).toEqual({
+      accepted: true,
+      provider: 'resend',
+      messageId: 'r1',
+    })
+    sendMock.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'validation_error', statusCode: 401, message: 'key re_1 is invalid' },
+    })
+    expect(await resend.deliver(message)).toEqual({
+      accepted: false,
+      provider: 'resend',
+      reason: 'credentials',
+    })
+
+    expect(await new FileStubTransport().deliver(message)).toEqual({
+      accepted: true,
+      provider: 'stub',
+    })
+    expect(await new UnconfiguredTransport().deliver(message)).toEqual({
+      accepted: false,
+      provider: 'none',
+      reason: 'not_configured',
+    })
+  })
+
   it('attaches files on SES, Resend and the stub, and leaves them off when there are none', async () => {
     const invite = {
       filename: 'invite.ics',
