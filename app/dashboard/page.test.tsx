@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, onTestFinished } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { screen, waitFor, act, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -74,8 +74,6 @@ describe('home', () => {
   })
 
   it('tells someone whose address bounced that we have stopped emailing it', async () => {
-    vi.stubEnv('EMAIL_PROVIDER', 'ses')
-    onTestFinished(() => void vi.unstubAllEnvs())
     const vol = await createVolunteer({ email: 'bounced-home@example.com' })
     await suppressAddresses(['bounced-home@example.com'], 'bounce', 'Permanent/General')
     await renderApp(<HomePage />, { as: vol, url: '/dashboard' })

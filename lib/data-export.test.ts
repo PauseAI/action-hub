@@ -557,7 +557,7 @@ describe('every exported link', () => {
     }
   })
 
-  it('still exports without EMAIL_HASH_SECRET, which Resend runs without', async () => {
+  it('still exports without EMAIL_HASH_SECRET, as in development', async () => {
     const me = await createVolunteer()
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     try {

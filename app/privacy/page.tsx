@@ -118,17 +118,14 @@ export default function PrivacyPage() {
                 rely on Railway&apos;s standard contractual safeguards for international transfers.
               </li>
               <li>
-                <strong>Resend</strong> (email delivery): used to send transactional emails
-                (password resets, welcome emails, admin invites) and relay messages between
-                volunteers. Resend processes your email address and name for delivery purposes only.
-                Data may be processed in the United States.
-              </li>
-              <li>
-                <strong>Amazon Web Services</strong> (email delivery, through Amazon SES): sends the
-                same emails as Resend, from AWS&apos;s EU (Ireland) region. Amazon SES processes
-                your email address and name for delivery purposes only. If an email to you bounces
-                or is marked as spam, SES tells us, and we stop emailing that address; we keep only
-                a keyed hash of the address for this, never the address itself.
+                <strong>Amazon Web Services</strong> (email delivery, through Amazon SES): sends all
+                of Action Hub&apos;s emails (such as password resets, admin invites, reminders,
+                project digests and messages relayed between volunteers) from AWS&apos;s EU
+                (Ireland) region. Amazon SES processes your email address and name for delivery
+                purposes only. If an email to you bounces or is marked as spam, SES tells us, and we
+                stop emailing that address. Action Hub keeps only a keyed hash of the address for
+                this, and Amazon SES keeps the address itself on its own list of addresses not to
+                email.
               </li>
               <li>
                 <strong>Backblaze B2</strong> (encrypted backups): daily encrypted backups of the

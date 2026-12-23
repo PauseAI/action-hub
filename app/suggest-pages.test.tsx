@@ -177,9 +177,11 @@ describe('/privacy', () => {
       'mailto:privacy@pauseai.info',
     )
     expect(screen.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
-    // Every email provider the app can send through is named as a processor.
-    expect(screen.getByText('Resend')).toBeInTheDocument()
-    expect(screen.getByText('Amazon Web Services')).toBeInTheDocument()
+    // The email provider the app sends through is named as a processor, and no other is.
+    expect(screen.queryByText(/Resend/)).toBeNull()
+    const ses = screen.getByText('Amazon Web Services').closest('li')
+    expect(ses).toHaveTextContent(/Amazon SES keeps the address itself/)
+    expect(ses).toHaveTextContent(/reminders, project digests/)
     expect(
       screen.getByText(/a reminder after 14 days, a final warning after 21, and after 28 days/),
     ).toBeInTheDocument()

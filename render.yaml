@@ -42,14 +42,12 @@ services:
       - key: CRON_SECRET
         generateValue: true
       # `production` at a failover turns on validateEnv's checks and stops anonymise-db and
-      # fetch-prod-db; `rehearsal` turns the checks off, so it starts with no email key.
+      # fetch-prod-db; `rehearsal` turns the checks off, so it starts with no email settings.
       - key: RAILWAY_ENVIRONMENT_NAME
         sync: false
       - key: APP_URL
         sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      # Amazon SES (docs/railway.md). Left empty in a rehearsal, like RESEND_API_KEY.
+      # Amazon SES (docs/railway.md). Left empty in a rehearsal, so no email can leave.
       - key: EMAIL_PROVIDER
         sync: false
       - key: AWS_ACCESS_KEY_ID

@@ -60,7 +60,6 @@ export default defineRailway((ctx) => {
       LUMA_API_KEY: preserve(),
       NEXT_PUBLIC_GA_MEASUREMENT_ID: preserve(),
       REPLY_TO_EMAIL: preserve(),
-      RESEND_API_KEY: preserve(),
       SENTRY_AUTH_TOKEN: preserve(),
       SENTRY_DSN: preserve(),
       SES_CONFIGURATION_SET: preserve(),

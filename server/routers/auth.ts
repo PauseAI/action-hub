@@ -434,11 +434,8 @@ export const authRouter = {
       })),
     })
     const { viewingAsVolunteer, access } = context
-    // Only SES sends check the suppression list (createEmailTransport).
     const emailSuppressed =
-      env.EMAIL_PROVIDER === 'ses' && env.EMAIL_HASH_SECRET && vol.email
-        ? await suppressionOf(vol.email)
-        : null
+      env.EMAIL_HASH_SECRET && vol.email ? await suppressionOf(vol.email) : null
     const chapterInfo = {
       emailSuppressed,
       chapter: vol.chapter,

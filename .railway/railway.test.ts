@@ -59,7 +59,6 @@ describe('.railway/railway.ts', () => {
       'LUMA_API_KEY',
       'NEXT_PUBLIC_GA_MEASUREMENT_ID',
       'REPLY_TO_EMAIL',
-      'RESEND_API_KEY',
       'SENTRY_AUTH_TOKEN',
       'SENTRY_DSN',
       'SES_CONFIGURATION_SET',

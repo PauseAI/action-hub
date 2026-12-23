@@ -11,17 +11,16 @@ joins for the failback.
 > **A rehearsal must never be able to email members.** It runs on a real copy of members' data,
 > so any email it sent would reach real people. In a rehearsal:
 >
-> - leave `RESEND_API_KEY` **empty**, and set `RAILWAY_ENVIRONMENT_NAME` to `rehearsal`, which
->   lets the app start without an email key. With no key the app logs each email as
+> - leave `EMAIL_PROVIDER`, every `AWS_*` and `SES_*` variable and `EMAIL_HASH_SECRET` **empty**
+>   on the Render services. Without them the app logs each email as
 >   `[EMAIL NOT CONFIGURED] Would send to ...` and drops it;
-> - leave `EMAIL_PROVIDER`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and every other email
->   setting **empty** on the Render services;
+> - set `RAILWAY_ENVIRONMENT_NAME` to `rehearsal`, which lets the app start without them;
 > - leave `CRON_HEALTHCHECK_URL` empty, so production's healthcheck never hears from it;
 > - don't touch DNS;
 > - delete everything on Render the same day (step R4).
 >
-> At a real failover the email key is set, and some members may get an email twice (a digest
-> or reminder that Railway sent after the backup was taken). That is accepted.
+> At a real failover the email settings are filled in, and some members may get an email twice
+> (a digest or reminder that Railway sent after the backup was taken). That is accepted.
 
 ## What the standby is
 
@@ -66,7 +65,6 @@ The values to enter, from Psono:
 | ------------------------------------------------------- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
 | `RAILWAY_ENVIRONMENT_NAME`                              | web     | `production`                                                      | `rehearsal`                                              |
 | `APP_URL`                                               | web     | `https://action.pauseai.info`                                     | the web service's `onrender.com` URL (step 3)            |
-| `RESEND_API_KEY`                                        | web     | production's Resend key                                           | **empty**                                                |
 | `EMAIL_PROVIDER`, `AWS_*`, `SES_*`, `EMAIL_HASH_SECRET` | web     | production's                                                      | **empty**                                                |
 | `FROM_EMAIL`                                            | web     | production's                                                      | production's                                             |
 | `REPLY_TO_EMAIL`                                        | web     | production's                                                      | production's                                             |
@@ -79,9 +77,9 @@ The values to enter, from Psono:
 | `CRON_HEALTHCHECK_URL`                                  | cron    | production's healthchecks.io ping URL (step 3)                    | **empty**                                                |
 
 `RAILWAY_ENVIRONMENT_NAME` is what the app reads to know it is the live deployment. Set to
-`production`, the app refuses to start without its email key and the other production settings,
-and the scripts that wipe or anonymise a database refuse to run against it. Set to anything else,
-those checks are off.
+`production`, the app refuses to start without its email settings and the other production
+settings, and the scripts that wipe or anonymise a database refuse to run against it. Set to
+anything else, those checks are off.
 
 For the restore (step 4) you also need, from Psono: the bucket's read-only key,
 "actionhub-backup-read", and Action Hub's age identity, "Action Hub - Object Storage (R2, B2,
@@ -183,6 +181,12 @@ healthcheck URL set it reports nowhere.
    may set the Cloudflare record back to the proxy status you wrote down.
 5. Check `https://action.pauseai.info/api/health` answers `{"ok":true}`, sign in with Google,
    and open a page with data on it.
+6. As a global admin (an address in `ADMIN_EMAILS`), open
+   `https://action.pauseai.info/admin/email-preview` and press **Send test email**. It must say
+   **ses accepted the email**, and the email must arrive. If it says no email provider is set up,
+   the standby is dropping all mail, password resets included: check on `actionhub-web`'s
+   **Environment** page that `RAILWAY_ENVIRONMENT_NAME` is exactly `production` and that every
+   email setting is filled in, then test again before step 7.
 
 ### 7. Resume the cron job
 
@@ -242,14 +246,14 @@ A rehearsal runs the failover up to the DNS switch, against a real backup, then 
 everything. Run one after any change to `render.yaml`, the Dockerfiles or the backup format,
 and at least twice a year. **Read the warning at the top of this page first.**
 
-- **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `RESEND_API_KEY`,
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and `CRON_HEALTHCHECK_URL` empty, `RAILWAY_ENVIRONMENT_NAME`
-  `rehearsal`. Enter `APP_URL` after the web service exists, on its **Environment** page, as its
+- **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `EMAIL_PROVIDER`,
+  `AWS_*`, `SES_*`, `EMAIL_HASH_SECRET`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`,
+  `SENTRY_AUTH_TOKEN` and `CRON_HEALTHCHECK_URL` empty, `RAILWAY_ENVIRONMENT_NAME` `rehearsal`. Enter `APP_URL` after the web service exists, on its **Environment** page, as its
   `onrender.com` URL, so links point at the rehearsal.
 - **R2.** Failover steps 4 and 5, then step 7 (resume the cron job and trigger a run). After
   the run, the web service's logs show each email the
-  jobs would have sent as `[EMAIL NOT CONFIGURED] Would send to ...`: with no key, nothing
-  leaves. Sign-in is not checked, since Google refuses the `onrender.com` origin.
+  jobs would have sent as `[EMAIL NOT CONFIGURED] Would send to ...`: with no SES settings,
+  nothing leaves. Sign-in is not checked, since Google refuses the `onrender.com` origin.
 - **R3.** Skip steps 6 and 8: don't touch Cloudflare or Railway.
 - **R4.** The same day, delete `actionhub-web`, `actionhub-cron`, `actionhub-db` and the
   Blueprint, then `~/standby.env` and the identity file. Write down how long each step took
