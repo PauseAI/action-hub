@@ -4,10 +4,12 @@ import { EmailFooter } from './components/Footer'
 
 export type TestEmailProps = {
   name: string
+  /** Which version sent it, through whom and when. */
+  sentBy: string
   appUrl: string
 }
 
-export function TestEmail({ name, appUrl }: TestEmailProps) {
+export function TestEmail({ name, sentBy, appUrl }: TestEmailProps) {
   return (
     <EmailLayout>
       <Heading as="h2">Test email</Heading>
@@ -16,6 +18,7 @@ export function TestEmail({ name, appUrl }: TestEmailProps) {
         You asked Action Hub to send you this from its email previews page. If you can read it,
         email sending works.
       </Text>
+      <Text>{sentBy}</Text>
       <EmailFooter appUrl={appUrl} />
     </EmailLayout>
   )

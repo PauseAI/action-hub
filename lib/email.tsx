@@ -1,6 +1,6 @@
 import { render } from '@react-email/components'
 import { env } from './env'
-import type { Delivery } from './email-delivery'
+import type { Delivery, EmailProvider } from './email-delivery'
 import { emailTransport, type EmailAttachment } from './email-transport'
 import { WelcomeAndConfirmEmail } from './emails/WelcomeAndConfirmEmail'
 import { ApplicationReceivedEmail } from './emails/ApplicationReceivedEmail'
@@ -35,6 +35,7 @@ import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
 import { TestEmail } from './emails/TestEmail'
 import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
+import { formatLocalDay } from './time-zone'
 
 export type { ChapterRoleInvite, DigestProject, SummaryEmailSection }
 
@@ -90,8 +91,20 @@ function sendEssentialEmail(to: string, subject: string, html: string): Promise<
 
 export const TEST_EMAIL_SUBJECT = 'Test email from Action Hub'
 
-export function buildTestEmailHtml(name: string): Promise<string> {
-  return render(<TestEmail name={name} appUrl={env.APP_URL} />)
+const PROVIDER_NAMES: Record<EmailProvider, string> = {
+  ses: 'Amazon SES',
+  stub: 'the email stub',
+  none: 'no email provider',
+}
+
+/** Names the running deploy, so a reader can tell a new one is the one sending. */
+export function buildTestEmailHtml(name: string, sentAt: Date): Promise<string> {
+  const commit = env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7)
+  const version = commit ? `version ${commit}` : 'an unknown version'
+  const provider = PROVIDER_NAMES[emailTransport().provider]
+  const time = formatLocalDay(sentAt, 'Europe/London', true)
+  const sentBy = `Sent by ${version}, through ${provider}, on ${time} UK time.`
+  return render(<TestEmail name={name} sentBy={sentBy} appUrl={env.APP_URL} />)
 }
 
 /**
@@ -99,7 +112,7 @@ export function buildTestEmailHtml(name: string): Promise<string> {
  * fails when they would, and it leaves the reader's own allowance of password resets alone.
  */
 export async function sendTestEmail({ to, name }: { to: string; name: string }): Promise<Delivery> {
-  const html = await buildTestEmailHtml(name)
+  const html = await buildTestEmailHtml(name, new Date())
   return emailTransport().deliver({ to, subject: TEST_EMAIL_SUBJECT, html })
 }
 
