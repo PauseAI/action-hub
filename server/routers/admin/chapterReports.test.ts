@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { PLAN_QUESTIONS, REPORT_NUMBERS, REPORT_TEXTS } from '@/lib/chapter-forms'
+import { PURPOSES } from '@/lib/chapter-tools'
 import { withoutAdminRights } from '@/lib/view-as'
 import {
   createAdmin,
@@ -19,6 +20,7 @@ const conflict = { code: 'CONFLICT' }
 
 type PlanInput = Parameters<Client['savePlan']>[0]['answers']
 type ReportInput = Parameters<Client['saveReport']>[0]['answers']
+type ToolsInput = Parameters<Client['saveTools']>[0]['answers']
 type Client = ReturnType<typeof clientAs>['admin']['chapterReports']
 
 const blank = (questions: readonly { key: string }[]) =>
@@ -32,6 +34,16 @@ const reportOf = (answers: Partial<ReportInput> = {}) =>
     estimated: [],
     ...answers,
   }) as ReportInput
+
+const toolsOf = (answers: Partial<ToolsInput> = {}) =>
+  ({ ...blank(PURPOSES), ...answers }) as ToolsInput
+const using = (tool: string, more: { link?: string; note?: string; otherName?: string } = {}) => ({
+  tool,
+  otherName: null,
+  link: null,
+  note: null,
+  ...more,
+})
 
 const Q3 = '2026-Q3'
 const Q4 = '2026-Q4'
@@ -263,8 +275,86 @@ describe('a quarterly report', () => {
   })
 })
 
+describe('how a chapter works', () => {
+  it('is filled in by the lead, then changed by a deputy', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter, { name: 'Lea Lead' }))
+    const deputy = reportsAs(await createChapterDeputy(chapter, { name: 'Dee Deputy' }))
+    const chapterId = chapter.id
+    const before = await lead.tools({ chapterId })
+    expect(before).toMatchObject({ updatedAt: null, updatedBy: null, chapter: { canEdit: true } })
+    expect(before.tools.map((t) => t.answer)).toEqual(PURPOSES.map(() => null))
+
+    const { updatedAt } = await lead.saveTools({
+      chapterId,
+      basedOn: null,
+      answers: toolsOf({
+        documents: using('google_drive', { link: 'https://drive.example.org/x', note: ' Ask ' }),
+        chat: using('signal'),
+        newsletter: using('nothing_yet', { link: 'https://example.org' }),
+      }),
+    })
+    const answers = async () =>
+      Object.fromEntries(
+        (await deputy.tools({ chapterId })).tools.map((t) => [t.purpose, t.answer]),
+      )
+    expect(await answers()).toMatchObject({
+      documents: { tool: 'google_drive', link: 'https://drive.example.org/x', note: 'Ask' },
+      chat: { tool: 'signal', link: null },
+      newsletter: { tool: 'nothing_yet', link: null },
+      website: null,
+    })
+
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'))
+    await deputy.saveTools({
+      chapterId,
+      basedOn: updatedAt,
+      answers: toolsOf({ website: using('other', { otherName: 'Hugo' }) }),
+    })
+    expect(await answers()).toMatchObject({
+      documents: null,
+      website: { tool: 'other', otherName: 'Hugo' },
+    })
+    expect(await lead.tools({ chapterId })).toMatchObject({ updatedBy: { name: 'Dee Deputy' } })
+  })
+
+  it('refuses a save from a copy someone else has since changed', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const chapterId = chapter.id
+    const save = (basedOn: Date | null, answers: ToolsInput) =>
+      lead.saveTools({ chapterId, basedOn, answers })
+    const first = await save(null, toolsOf({ chat: using('signal') }))
+    await expect(save(null, toolsOf({ chat: using('slack') }))).rejects.toMatchObject(conflict)
+    expect(await save(first.updatedAt, toolsOf())).toMatchObject({ updatedAt: null })
+    await expect(save(first.updatedAt, toolsOf())).rejects.toMatchObject(conflict)
+
+    const both = await Promise.allSettled([
+      save(null, toolsOf({ chat: using('signal') })),
+      save(null, toolsOf({ chat: using('slack') })),
+    ])
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('takes no invite link, for chat or anything else', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    for (const answers of [
+      toolsOf({ chat: using('signal', { link: 'https://signal.group/#abc' }) }),
+      toolsOf({ chat: using('discord', { link: 'https://example.org' }) }),
+      toolsOf({ events: using('luma', { link: 'https://chat.whatsapp.com/abc' }) }),
+      toolsOf({ website: using('wix', { note: 'or join discord.gg/abc' }) }),
+    ]) {
+      await expect(
+        lead.saveTools({ chapterId: chapter.id, basedOn: null, answers }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    }
+    expect(await prisma.chapterTool.count({ where: { nationalChapterId: chapter.id } })).toBe(0)
+  })
+})
+
 describe('who may read and write', () => {
-  /** A chapter with a plan and a submitted report, and every call that could reach them. */
+  /** A chapter with a plan, a submitted report and its tools, and every call that could reach them. */
   async function filledIn() {
     const chapter = await oldChapter()
     const lead = reportsAs(await createChapterLead(chapter))
@@ -277,14 +367,21 @@ describe('who may read and write', () => {
       submit: true,
       answers: reportOf({ wentWell: 'Secret win' }),
     })
+    const { updatedAt: toolsAt } = await lead.saveTools({
+      chapterId,
+      basedOn: null,
+      answers: toolsOf({ chat: using('signal', { note: 'Secret note' }) }),
+    })
     const { updatedAt: planAt } = (await lead.plan({ chapterId })).plan!
     const { updatedAt: reportAt } = (await lead.report({ chapterId, quarter: Q3 })).report!
     const reads = (c: Client) => [
       () => c.forChapter({ chapterId }),
       () => c.plan({ chapterId }),
       () => c.report({ chapterId, quarter: Q3 }),
+      () => c.tools({ chapterId }),
     ]
     const writes = (c: Client) => [
+      () => c.saveTools({ chapterId, basedOn: toolsAt, answers: toolsOf() }),
       () => c.savePlan({ chapterId, basedOn: planAt, answers: planOf({ risks: 'Changed' }) }),
       () =>
         c.saveReport({
@@ -312,6 +409,8 @@ describe('who may read and write', () => {
       expect((await lead.plan({ chapterId })).plan?.risks).toBe('Secret risk')
       expect((await lead.report({ chapterId, quarter: Q3 })).report?.wentWell).toBe('Secret win')
       expect((await lead.report({ chapterId, quarter: Q4 })).report).toBeNull()
+      const { tools } = await lead.tools({ chapterId })
+      expect(tools.find((t) => t.purpose === 'chat')?.answer?.note).toBe('Secret note')
     }
     return { chapter, reads, writes, global, unchanged }
   }
@@ -420,6 +519,12 @@ describe('the overview', () => {
       answers: planOf({ missionFit: 'Here' }),
     })
 
+    await reportsAs(await createChapterDeputy(partial)).saveTools({
+      chapterId: partial.id,
+      basedOn: null,
+      answers: toolsOf({ chat: using('signal'), website: using('nothing_yet') }),
+    })
+
     const overview = await admin.overview({})
     expect(overview.quarter.key).toBe(Q3)
     expect(overview.quarters.map((q) => q.key)).toEqual([Q4, Q3])
@@ -438,6 +543,12 @@ describe('the overview', () => {
       submittedAt: null,
     })
     expect(row(silent.id)).toMatchObject({ status: { state: 'not_started', late: true } })
+    const labels = PURPOSES.map((p) => p.label)
+    expect(row(partial.id)?.toolGaps).toEqual({
+      nothingYet: ['Website'],
+      notAnswered: labels.filter((l) => l !== 'Chat' && l !== 'Website'),
+    })
+    expect(row(silent.id)?.toolGaps).toEqual({ nothingYet: [], notAnswered: labels })
     expect(row(opened.id)).toMatchObject({ status: { state: 'not_expected', late: false } })
 
     const total = (o: typeof overview, key: string) => o.totals.find((t) => t.key === key)!
@@ -456,12 +567,13 @@ describe('the overview', () => {
     const csv = await admin.exportCsv({ quarter: Q3 })
     expect(csv.startsWith('\uFEFFChapter,Quarter,Plan last updated,Report status')).toBe(true)
     expect(csv).toContain(
-      `${sent.name},2026-Q3,2026-12-10,Submitted,2026-10-05,,100,,,,,2,,,,"'=HYPERLINK(""http://x"")",,,"Line one\nline ""two"""`,
+      `${sent.name},2026-Q3,2026-12-10,Submitted,2026-10-05,,100,,,,,2,,,,"'=HYPERLINK(""http://x"")",,,"Line one\nline ""two""",,`,
     )
     expect(csv).toContain(
-      `${partial.name},2026-Q3,,Submitted late,2026-12-10,,50,,,,,,,,Total attendees,,,,`,
+      `${partial.name},2026-Q3,,Submitted late,2026-12-10,,50,,,,,,,,Total attendees,,,,,Website`,
     )
     expect(csv).toContain(`${drafted.name},2026-Q3,,Late: draft,,`)
+    expect(csv).toMatch(new RegExp(`${partial.name},.*,Website,Documents; Tasks and projects;`))
     expect(csv).not.toContain('Unfinished thought')
     expect(csv).not.toContain('7000')
     expect(csv).toContain(`${opened.name},2026-Q3,,Not expected,`)

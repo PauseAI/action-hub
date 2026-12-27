@@ -8,6 +8,7 @@ import FilterDropdown from '@/components/FilterDropdown'
 import { H1, H2 } from '@/components/Heading'
 import ReportStatusBadge from '@/components/ReportStatusBadge'
 import { P } from '@/components/Text'
+import { PURPOSES } from '@/lib/chapter-tools'
 import { downloadCsv } from '@/lib/download'
 import { formatDate, formatUtcDate } from '@/lib/format-date'
 import { useRequireAdmin } from '@/lib/hooks/auth'
@@ -92,6 +93,18 @@ export default function ChapterReportsOverviewPage() {
                     {c.planUpdatedAt ? `Plan updated ${formatDate(c.planUpdatedAt)}` : 'No plan'}
                     {c.submittedAt && ` · Report sent ${formatDate(c.submittedAt)}`}
                   </P>
+                  {c.toolGaps.nothingYet.length > 0 && (
+                    <P className="text-sm m-0">
+                      Nothing yet for: {c.toolGaps.nothingYet.join(', ')}
+                    </P>
+                  )}
+                  {c.toolGaps.notAnswered.length > 0 && (
+                    <P className="text-text-light text-sm m-0">
+                      {c.toolGaps.notAnswered.length === PURPOSES.length
+                        ? 'Has not said how it works'
+                        : `Has not said for: ${c.toolGaps.notAnswered.join(', ')}`}
+                    </P>
+                  )}
                 </div>
                 <ReportStatusBadge status={c.status} />
               </li>

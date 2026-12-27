@@ -5,6 +5,7 @@ import { use, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Button from '@/components/Button'
 import ChapterMemberInvite from '@/components/ChapterMemberInvite'
+import ChapterTools from '@/components/ChapterTools'
 import FilterDropdown from '@/components/FilterDropdown'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
@@ -172,6 +173,8 @@ export default function AdminChapterPage({ params }: { params: Promise<{ id: str
           Open plan and reports
         </Button>
       </section>
+
+      <ChapterTools chapterId={chapter.id} />
 
       <section className={`card ${SECTION_CARD} mb-5`}>
         <H2 className="mt-0">Lead</H2>

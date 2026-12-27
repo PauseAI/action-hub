@@ -52,6 +52,13 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     global_support: 'redact',
     anything_else: 'redact',
   },
+  chapter_tools: {
+    purpose: 'keep',
+    tool: 'keep',
+    other_name: 'redact',
+    link: 'null',
+    note: 'redact',
+  },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {
     reporter_email: 'null',

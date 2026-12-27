@@ -144,6 +144,7 @@ model NationalChapter {
   firstSteps            FirstStep[]
   plan                  ChapterPlan?
   reports               ChapterReport[]
+  tools                 ChapterTool[]
 
   @@map("national_chapters")
 }
@@ -319,6 +320,30 @@ model ChapterReport {
 
   @@unique([nationalChapterId, year, quarter], map: "uq_chapter_reports_chapter_quarter")
   @@map("chapter_reports")
+}
+
+/// What one chapter uses for one purpose, such as documents or chat (lib/chapter-tools.ts). No row
+/// is a purpose not answered, which is not the same as answering "nothing yet".
+model ChapterTool {
+  id                Int      @id @default(autoincrement())
+  nationalChapterId Int      @map("national_chapter_id")
+  /// A key of PURPOSES.
+  purpose           String
+  /// A key of that purpose's tools, "other" or "nothing_yet".
+  tool              String
+  /// What "other" is.
+  otherName         String?  @map("other_name")
+  /// Always https, and never an invite.
+  link              String?
+  note              String?
+  updatedById       Int?     @map("updated_by_id")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
+
+  chapter   NationalChapter @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updatedBy Volunteer?      @relation("ChapterToolUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([nationalChapterId, purpose], map: "uq_chapter_tools_chapter_purpose")
+  @@map("chapter_tools")
 }
 
 /// A member asking to move country, and so chapter. A null chapter on either side is the
@@ -1440,6 +1465,7 @@ model Volunteer {
   chapterPlansUpdated                     ChapterPlan[]            @relation("ChapterPlanUpdatedBy")
   chapterReportsSubmitted                 ChapterReport[]          @relation("ChapterReportSubmittedBy")
   chapterReportsUpdated                   ChapterReport[]          @relation("ChapterReportUpdatedBy")
+  chapterToolsUpdated                     ChapterTool[]            @relation("ChapterToolUpdatedBy")
   chapterTransfersRequested               ChapterTransferRequest[] @relation("TransferRequestedBy")
   chapterAuditActions                     ChapterAuditEvent[]      @relation("ChapterAuditActor")
   chapterAuditTargeted                    ChapterAuditEvent[]      @relation("ChapterAuditTarget")

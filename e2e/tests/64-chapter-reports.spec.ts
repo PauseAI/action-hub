@@ -7,6 +7,7 @@ import { selectFilterDropdown } from '../actions/ui'
 // These chapters are this spec's alone. Q3 2026 is over whenever the suite runs.
 const COUNTRY = 'Norway'
 const OTHER_COUNTRY = 'Denmark'
+const TOOLS_COUNTRY = 'Belgium'
 const QUARTER = '2026-Q3'
 const QUARTER_LABEL = 'Q3 2026 (July to September)'
 
@@ -94,7 +95,12 @@ test.describe('Chapter plans and reports', () => {
   }) => {
     const chapterId = await ensureChapter(baseUrl, COUNTRY)
     const base = `${baseUrl}/admin/chapters/${chapterId}`
-    const pages = [`${base}/reports`, `${base}/plan`, `${base}/reports/${QUARTER}`]
+    const pages = [
+      `${base}/reports`,
+      `${base}/plan`,
+      `${base}/how-we-work`,
+      `${base}/reports/${QUARTER}`,
+    ]
     for (const url of [...pages, `${baseUrl}/admin/chapter-reports`]) {
       await volunteer.page.goto(url)
       await volunteer.page.waitForURL(/\/projects\?notice=/, { timeout: 10_000 })
@@ -114,12 +120,61 @@ test.describe('Chapter plans and reports', () => {
     }
   })
 
+  test('A lead says how the chapter works, and it shows on the chapter page', async ({
+    adminPage,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const { page: lead, chapterId } = await staffPage(browser, baseUrl, TOOLS_COUNTRY, 'LEAD')
+    try {
+      await lead.goto(`${baseUrl}/admin/chapters/${chapterId}`)
+      await lead.getByRole('link', { name: 'Fill in how we work' }).click()
+      const documents = lead.getByRole('group', { name: 'Documents' })
+      await documents.getByLabel('What you use').selectOption('Google Drive')
+      await documents.getByLabel('Link').fill('https://chat.whatsapp.com/abc')
+      const chat = lead.getByRole('group', { name: 'Chat' })
+      await chat.getByLabel('What you use').selectOption('Signal')
+      await expect(chat.getByLabel('Link')).toHaveCount(0)
+      await lead
+        .getByRole('group', { name: 'Website' })
+        .getByLabel('What you use')
+        .selectOption('Nothing yet')
+      await lead.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(documents.getByText(/^Leave out invite links/)).toBeVisible()
+      await snap(lead, 'invite link refused')
+      await documents.getByLabel('Link').fill('https://drive.example.org/folder')
+      await lead.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(getAlert(lead)).toContainText('Saved how you work', { timeout: 10_000 })
+
+      await lead
+        .getByRole('main')
+        .getByRole('link', { name: `${TOOLS_COUNTRY} chapter` })
+        .click()
+      await expect(lead.getByRole('link', { name: 'Google Drive' })).toHaveAttribute(
+        'href',
+        'https://drive.example.org/folder',
+      )
+      await adminPage.goto(`${baseUrl}/admin/chapter-reports`)
+      await expect(
+        adminPage.getByRole('listitem').filter({ hasText: TOOLS_COUNTRY }).last(),
+      ).toContainText('Nothing yet for: Website', { timeout: 10_000 })
+    } finally {
+      await lead.context().close()
+    }
+  })
+
   test('The forms fit a phone', async ({ browser, baseUrl }) => {
     const { page, chapterId } = await staffPage(browser, baseUrl, OTHER_COUNTRY, 'DEPUTY')
     try {
       await page.setViewportSize({ width: 390, height: 844 })
       const base = `${baseUrl}/admin/chapters/${chapterId}`
-      for (const url of [`${base}/reports`, `${base}/plan`, `${base}/reports/${QUARTER}`]) {
+      for (const url of [
+        `${base}/reports`,
+        `${base}/plan`,
+        `${base}/how-we-work`,
+        `${base}/reports/${QUARTER}`,
+      ]) {
         await page.goto(url)
         await expect(page.getByRole('heading', { level: 1 })).toContainText(OTHER_COUNTRY, {
           timeout: 10_000,

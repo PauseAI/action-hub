@@ -12,6 +12,7 @@ import {
   reportStatus,
   reportStatusLabel,
 } from '@/lib/chapter-forms'
+import { ToolAnswersSchema, purposes, toolGaps } from '@/lib/chapter-tools'
 import { spreadsheetText, toCsv } from '@/lib/csv'
 import { prisma } from '@/lib/prisma'
 import {
@@ -119,13 +120,15 @@ async function overviewOf(quarter: Quarter, now: Date) {
       name: true,
       createdAt: true,
       plan: { select: { updatedAt: true } },
+      tools: { select: { purpose: true, tool: true } },
       reports: { where: quarter, select: reportSelect },
     },
   })
-  const rows = chapters.map(({ reports: [report], plan, ...chapter }) => ({
+  const rows = chapters.map(({ reports: [report], plan, tools, ...chapter }) => ({
     id: chapter.id,
     name: chapter.name,
     planUpdatedAt: plan?.updatedAt ?? null,
+    toolGaps: toolGaps(tools),
     status: reportStatus(quarter, chapter, report, now),
     // A draft is read on its own page; its answers are unfinished, so they count nowhere.
     submitted: report?.submittedAt ? report : null,
@@ -144,7 +147,7 @@ async function overviewOf(quarter: Quarter, now: Date) {
   return { rows, totals, submittedCount: reports.length }
 }
 
-/** Chapter plans and quarterly reports: the forms, and the overview of who has filled them in. */
+/** The set forms chapters fill in, and the overview of who has. */
 export const adminChapterReportsRouter = {
   /** One chapter's forms: when its plan was last updated, and where each quarter's report is. */
   forChapter: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
@@ -197,6 +200,56 @@ export const adminChapterReportsRouter = {
         (updatedAt) => prisma.chapterPlan.updateMany({ where: { ...where, updatedAt }, data }),
       )
       return { message: 'Plan saved', updatedAt: now }
+    }),
+
+  /** What a chapter uses for each purpose, with null for one it has not answered. */
+  tools: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
+    const chapter = await readableChapter(context.access, input.chapterId)
+    const rows = await prisma.chapterTool.findMany({
+      where: { nationalChapterId: chapter.id },
+      select: { purpose: true, tool: true, otherName: true, link: true, note: true, ...lastEdit },
+      orderBy: { updatedAt: 'desc' },
+    })
+    return {
+      chapter,
+      updatedAt: rows[0]?.updatedAt ?? null,
+      updatedBy: rows[0]?.updatedBy ?? null,
+      tools: purposes.map(({ key }) => {
+        const row = rows.find((r) => r.purpose === key)
+        return {
+          purpose: key,
+          answer: row
+            ? { tool: row.tool, otherName: row.otherName, link: row.link, note: row.note }
+            : null,
+        }
+      }),
+    }
+  }),
+
+  /** Saves every answer at once: a purpose left unanswered has no row. */
+  saveTools: staffProcedure
+    .input(chapterInput.extend({ basedOn, answers: ToolAnswersSchema }))
+    .handler(async ({ input, context }) => {
+      const chapter = await editableChapter(context.access, input.chapterId)
+      const now = new Date()
+      const nationalChapterId = chapter.id
+      const saved = { nationalChapterId, updatedById: context.volunteer.id, updatedAt: now }
+      const rows = purposes.flatMap(({ key }) => {
+        const answer = input.answers[key]
+        return answer ? [{ ...saved, purpose: key, ...answer }] : []
+      })
+      await prisma.$transaction(async (tx) => {
+        // Saves of one chapter wait for each other, so the check below holds until the write.
+        await tx.$queryRaw`SELECT id FROM national_chapters WHERE id = ${nationalChapterId} FOR UPDATE`
+        const { _max: last } = await tx.chapterTool.aggregate({
+          where: { nationalChapterId },
+          _max: { updatedAt: true },
+        })
+        if (last.updatedAt?.getTime() !== input.basedOn?.getTime()) throw changedMeanwhile()
+        await tx.chapterTool.deleteMany({ where: { nationalChapterId } })
+        await tx.chapterTool.createMany({ data: rows })
+      })
+      return { message: 'Saved how you work', updatedAt: rows.length ? now : null }
     }),
 
   report: staffProcedure.input(reportInput).handler(async ({ input, context }) => {
@@ -296,8 +349,10 @@ export const adminChapterReportsRouter = {
         ...REPORT_NUMBERS.map((q) => q.label),
         'Estimated numbers',
         ...REPORT_TEXTS.map((q) => q.label),
+        'Has nothing yet for',
+        'Has not said for',
       ],
-      ...rows.map(({ name, planUpdatedAt, status, submitted }) => [
+      ...rows.map(({ name, planUpdatedAt, status, submitted, toolGaps: gaps }) => [
         spreadsheetText(name),
         quarterKey(quarter),
         day(planUpdatedAt),
@@ -308,6 +363,8 @@ export const adminChapterReportsRouter = {
           .map((q) => q.label)
           .join('; '),
         ...REPORT_TEXTS.map((q) => spreadsheetText(submitted?.[q.key] ?? null)),
+        gaps.nothingYet.join('; '),
+        gaps.notAnswered.join('; '),
       ]),
     ])
     // Excel reads a CSV as UTF-8 only with the byte order mark.

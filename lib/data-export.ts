@@ -135,6 +135,7 @@ export const OMITTED_LINKS: Readonly<Record<string, string>> = {
   'ChapterPlan.updatedBy': CHAPTER_FORM,
   'ChapterReport.submittedBy': CHAPTER_FORM,
   'ChapterReport.updatedBy': CHAPTER_FORM,
+  'ChapterTool.updatedBy': CHAPTER_FORM,
   'Coordinator.appointedBy': STAFF_ACTION,
   'ChapterTransferRequest.decidedBy': STAFF_ACTION,
   'ChapterTransferRequest.requestedBy': STAFF_ACTION,
