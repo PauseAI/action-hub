@@ -116,6 +116,7 @@ export const EXPORTED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 }
 
 const STAFF_ACTION = "a decision taken about someone else; it is that person's data"
+const CHAPTER_FORM = "the chapter's own record, kept by whoever is on its staff"
 
 /** Links left out, each with the reason. */
 export const OMITTED_LINKS: Readonly<Record<string, string>> = {
@@ -131,6 +132,9 @@ export const OMITTED_LINKS: Readonly<Record<string, string>> = {
   'BugReport.resolvedBy': STAFF_ACTION,
   'ChapterAuditEvent.actor': STAFF_ACTION,
   'ChapterDeputy.appointedBy': STAFF_ACTION,
+  'ChapterPlan.updatedBy': CHAPTER_FORM,
+  'ChapterReport.submittedBy': CHAPTER_FORM,
+  'ChapterReport.updatedBy': CHAPTER_FORM,
   'Coordinator.appointedBy': STAFF_ACTION,
   'ChapterTransferRequest.decidedBy': STAFF_ACTION,
   'ChapterTransferRequest.requestedBy': STAFF_ACTION,

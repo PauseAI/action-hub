@@ -14,6 +14,7 @@ import Textarea from '@/components/ui/Textarea'
 import FilterDropdown from '@/components/FilterDropdown'
 import Radio from '@/components/Radio'
 import { useAuth } from '@/lib/auth-context'
+import { useWarnBeforeLeaving } from '@/lib/hooks/leaving'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import {
@@ -242,15 +243,7 @@ export default function SignupPage() {
   }, [pendingGoogleAuth])
 
   // Warn before leaving while a Google application is open
-  useEffect(() => {
-    if (!pendingGoogleAuth) return
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [pendingGoogleAuth])
+  useWarnBeforeLeaving(Boolean(pendingGoogleAuth))
 
   const { data: googleClientIdData } = useQuery({
     ...orpc.auth.googleClientId.queryOptions(),

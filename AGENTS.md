@@ -37,6 +37,7 @@ To check a change in a browser as a particular user, never type a password. Ever
 - `volunteer@example.com` → http://volunteer.localhost:3000, token `dev-volunteer`
 - `lead@example.com` → http://lead.localhost:3000, token `dev-lead`
 - `admin1@example.com` → http://admin1.localhost:3000, token `dev-admin1`
+- `ruritania@example.com` → http://ruritania.localhost:3000, token `dev-ruritania`: leads an invented chapter with a plan and reports; `genovia@`, `freedonia@` and `sylvania@` lead others (`scripts/made-up-chapters.ts`)
 
 Who can do what is decided by national chapter (`lib/chapter-access.ts`). Volunteers and deputies are in the UK chapter; `lead@` leads it, and `lead1@`, `lead2@` … lead Germany, France and on, so a second chapter is there to try. `admin@` and `superadmin@` are global admins only while their addresses are in `ADMIN_EMAILS`.
 

@@ -1,6 +1,7 @@
 import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto'
 import type { Client } from 'pg'
 import { resolveDbUrl } from '../lib/db-url'
+import { MADE_UP_CHAPTERS, seedMadeUpForms } from './made-up-chapters'
 import { assertDisposable } from './disposable-db'
 
 export function makePasswordHash(password: string): string {
@@ -164,5 +165,26 @@ export async function seedDevAccounts(
       }
       if (withSessions) await upsertDevSession(db, id, email)
     }
+  }
+  for (const madeUp of MADE_UP_CHAPTERS) {
+    // Not enabled, so nobody is offered an invented country at signup.
+    await db.query(
+      `INSERT INTO countries (code, name, enabled) VALUES ($1, $1, false) ON CONFLICT DO NOTHING`,
+      [madeUp.country],
+    )
+    const chapter = {
+      id: await ensureChapter(db, madeUp.country, madeUp.country),
+      country: madeUp.country,
+    }
+    const email = `${madeUp.country.toLowerCase()}@example.com`
+    const leadName = `${madeUp.country} Lead`
+    const leadId = await upsertAccount(db, leadName, email, 'password1', false, chapter)
+    await db.query(`UPDATE national_chapters SET lead_id = $1, created_at = $2 WHERE id = $3`, [
+      leadId,
+      '2026-01-01',
+      chapter.id,
+    ])
+    await seedMadeUpForms(db, madeUp, chapter.id, leadId)
+    if (withSessions) await upsertDevSession(db, leadId, email)
   }
 }

@@ -24,3 +24,4 @@ Size: S. Kind: small fix.
 - 2026-12-14 (x3): all three first-steps migrations carried the `schema_migrations` line, and one also dropped a column the local database had from another branch
 - 2026-12-14: the team deputies enum migration carried the `schema_migrations` line
 - 2026-12-14: the team invites migration carried the `schema_migrations` line
+- 2026-12-27: the chapter plans and reports migration carried the `schema_migrations` line

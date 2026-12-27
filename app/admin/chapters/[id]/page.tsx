@@ -166,6 +166,14 @@ export default function AdminChapterPage({ params }: { params: Promise<{ id: str
       <H1>{chapter.name} chapter</H1>
 
       <section className={`card ${SECTION_CARD} mb-5`}>
+        <H2 className="mt-0">Plan and quarterly reports</H2>
+        <P className="text-text-light">Seen only by the lead, deputies and global admins.</P>
+        <Button href={`/admin/chapters/${chapter.id}/reports`} variant="outline">
+          Open plan and reports
+        </Button>
+      </section>
+
+      <section className={`card ${SECTION_CARD} mb-5`}>
         <H2 className="mt-0">Lead</H2>
         {lead ? (
           <div className="flex justify-between items-center gap-4 flex-wrap">

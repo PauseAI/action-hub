@@ -1,0 +1,442 @@
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { prisma } from '@/lib/prisma'
+import { PLAN_QUESTIONS, REPORT_NUMBERS, REPORT_TEXTS } from '@/lib/chapter-forms'
+import { withoutAdminRights } from '@/lib/view-as'
+import {
+  createAdmin,
+  createChapter,
+  createChapterDeputy,
+  createChapterLead,
+  createCoordinator,
+  createMember,
+  createVolunteer,
+} from '@/test/factories'
+import { anon, clientAs } from '@/test/rpc'
+
+const forbidden = { code: 'FORBIDDEN' }
+const notFound = { code: 'NOT_FOUND' }
+const conflict = { code: 'CONFLICT' }
+
+type PlanInput = Parameters<Client['savePlan']>[0]['answers']
+type ReportInput = Parameters<Client['saveReport']>[0]['answers']
+type Client = ReturnType<typeof clientAs>['admin']['chapterReports']
+
+const blank = (questions: readonly { key: string }[]) =>
+  Object.fromEntries(questions.map((q) => [q.key, null]))
+const planOf = (answers: Partial<PlanInput> = {}) =>
+  ({ ...blank(PLAN_QUESTIONS), ...answers }) as PlanInput
+const reportOf = (answers: Partial<ReportInput> = {}) =>
+  ({
+    ...blank(REPORT_NUMBERS),
+    ...blank(REPORT_TEXTS),
+    estimated: [],
+    ...answers,
+  }) as ReportInput
+
+const Q3 = '2026-Q3'
+const Q4 = '2026-Q4'
+/** After Q3's deadline, before the end of Q4. */
+const NOW = new Date('2026-12-10T12:00:00Z')
+const LONG_AGO = new Date('2026-01-01T00:00:00Z')
+
+const reportsAs = (...args: Parameters<typeof clientAs>) => clientAs(...args).admin.chapterReports
+const oldChapter = () => createChapter({ createdAt: LONG_AGO })
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('a chapter plan', () => {
+  it('is filled in by the lead, then changed by a deputy', async () => {
+    const chapter = await oldChapter()
+    const lead = await createChapterLead(chapter, { name: 'Lea Lead' })
+    const deputy = await createChapterDeputy(chapter, { name: 'Dee Deputy' })
+    const chapterId = chapter.id
+    expect(await reportsAs(lead).plan({ chapterId })).toMatchObject({
+      chapter: { name: chapter.name, canEdit: true },
+      plan: null,
+    })
+
+    await reportsAs(lead).savePlan({
+      chapterId,
+      basedOn: null,
+      answers: planOf({ missionFit: ' Summit host ', countryContext: 'One\n\nTwo' }),
+    })
+    const { plan } = await reportsAs(deputy).plan({ chapterId })
+    expect(plan).toMatchObject({
+      missionFit: 'Summit host',
+      countryContext: 'One\nTwo',
+      risks: null,
+      updatedBy: { name: 'Lea Lead' },
+    })
+
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'))
+    await reportsAs(deputy).savePlan({
+      chapterId,
+      basedOn: plan!.updatedAt,
+      answers: planOf({ risks: 'Apathy' }),
+    })
+    expect((await reportsAs(lead).plan({ chapterId })).plan).toMatchObject({
+      missionFit: null,
+      risks: 'Apathy',
+      updatedBy: { name: 'Dee Deputy' },
+    })
+    expect((await reportsAs(lead).forChapter({ chapterId })).plan).toMatchObject({
+      updatedAt: new Date('2026-12-11T12:00:00Z'),
+    })
+  })
+
+  it('refuses a save from a copy someone else has since changed', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const chapterId = chapter.id
+    const save = (basedOn: Date | null, missionFit: string) =>
+      lead.savePlan({ chapterId, basedOn, answers: planOf({ missionFit }) })
+    await save(null, 'First')
+    await expect(save(null, 'Blind')).rejects.toMatchObject(conflict)
+    const seen = (await lead.plan({ chapterId })).plan!.updatedAt
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'))
+    await save(seen, 'Second')
+    await expect(save(seen, 'Stale')).rejects.toMatchObject(conflict)
+    expect((await lead.plan({ chapterId })).plan?.missionFit).toBe('Second')
+  })
+
+  it('passes on a failure that is not a clash', async () => {
+    const chapter = await oldChapter()
+    const lead = await createChapterLead(chapter)
+    const access = {
+      globalAdmin: false,
+      chapterId: chapter.id,
+      role: 'LEAD',
+      coordinator: false,
+    } as const
+    const gone = { ...lead, id: 2_000_000_000 }
+    await expect(
+      reportsAs(gone, { access }).savePlan({
+        chapterId: chapter.id,
+        basedOn: null,
+        answers: planOf(),
+      }),
+    ).rejects.not.toMatchObject(conflict)
+    expect(await prisma.chapterPlan.count({ where: { nationalChapterId: chapter.id } })).toBe(0)
+  })
+})
+
+describe('a quarterly report', () => {
+  it('is saved as a draft, submitted, and corrected without losing when it was sent', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter, { name: 'Lea Lead' }))
+    const at = { chapterId: chapter.id, quarter: Q4 }
+    const read = () => lead.report(at)
+    expect(await read()).toMatchObject({
+      quarter: { key: Q4, ended: false, dueDate: new Date('2027-01-07T00:00:00Z') },
+      status: { state: 'not_started', late: false },
+      report: null,
+    })
+
+    await lead.saveReport({
+      ...at,
+      basedOn: null,
+      submit: false,
+      answers: reportOf({ attendees: 80, mediaHits: 0, estimated: ['attendees', 'publicEvents'] }),
+    })
+    const draft = await read()
+    expect(draft).toMatchObject({
+      status: { state: 'draft', late: false },
+      report: { attendees: 80, mediaHits: 0, publicEvents: null, estimated: ['attendees'] },
+    })
+    expect(draft.report?.submittedAt).toBeNull()
+
+    const sent = new Date('2027-01-05T09:00:00Z')
+    vi.setSystemTime(sent)
+    await lead.saveReport({
+      ...at,
+      basedOn: draft.report!.updatedAt,
+      submit: true,
+      answers: reportOf({ attendees: 90 }),
+    })
+    const submitted = await read()
+    expect(submitted).toMatchObject({
+      status: { state: 'submitted', late: false },
+      report: { attendees: 90, submittedAt: sent, submittedBy: { name: 'Lea Lead' } },
+    })
+
+    // Past the deadline: a correction, even one sent as a submission, does not make it late.
+    for (const [day, submit] of [
+      ['2027-01-20T09:00:00Z', false],
+      ['2027-01-21T09:00:00Z', true],
+    ] as const) {
+      const { report } = await read()
+      vi.setSystemTime(new Date(day))
+      await lead.saveReport({
+        ...at,
+        basedOn: report!.updatedAt,
+        submit,
+        answers: reportOf({ attendees: 95 }),
+      })
+      expect(await read()).toMatchObject({
+        status: { state: 'submitted', late: false },
+        report: { attendees: 95, submittedAt: sent, updatedAt: new Date(day) },
+      })
+    }
+  })
+
+  it('may be partial, but not empty', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const send = (answers: ReportInput) =>
+      lead.saveReport({ chapterId: chapter.id, quarter: Q3, basedOn: null, submit: true, answers })
+    await expect(send(reportOf({ wentWell: '  ' }))).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'Answer at least one question before submitting',
+    })
+    await send(reportOf({ publicEvents: 0 }))
+    const { quarters } = await lead.forChapter({ chapterId: chapter.id })
+    expect(quarters.map((q) => [q.key, q.status])).toEqual([
+      [Q4, { state: 'not_started', late: false }],
+      [Q3, { state: 'submitted', late: true }],
+    ])
+  })
+
+  it('refuses a stale submission, and leaves the report a draft', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const at = { chapterId: chapter.id, quarter: Q4 }
+    await lead.saveReport({ ...at, basedOn: null, submit: false, answers: reportOf() })
+    await expect(
+      lead.saveReport({
+        ...at,
+        basedOn: LONG_AGO,
+        submit: true,
+        answers: reportOf({ mediaHits: 1 }),
+      }),
+    ).rejects.toMatchObject(conflict)
+    expect((await lead.report(at)).status.state).toBe('draft')
+  })
+
+  it('has no page for a quarter outside those reported on', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    for (const quarter of ['2026-Q2', '2027-Q1', 'x']) {
+      const at = { chapterId: chapter.id, quarter }
+      await expect(lead.report(at)).rejects.toMatchObject(notFound)
+      await expect(
+        lead.saveReport({ ...at, basedOn: null, submit: false, answers: reportOf() }),
+      ).rejects.toMatchObject(notFound)
+    }
+  })
+})
+
+describe('who may read and write', () => {
+  /** A chapter with a plan and a submitted report, and every call that could reach them. */
+  async function filledIn() {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const chapterId = chapter.id
+    await lead.savePlan({ chapterId, basedOn: null, answers: planOf({ risks: 'Secret risk' }) })
+    await lead.saveReport({
+      chapterId,
+      quarter: Q3,
+      basedOn: null,
+      submit: true,
+      answers: reportOf({ wentWell: 'Secret win' }),
+    })
+    const { updatedAt: planAt } = (await lead.plan({ chapterId })).plan!
+    const { updatedAt: reportAt } = (await lead.report({ chapterId, quarter: Q3 })).report!
+    const reads = (c: Client) => [
+      () => c.forChapter({ chapterId }),
+      () => c.plan({ chapterId }),
+      () => c.report({ chapterId, quarter: Q3 }),
+    ]
+    const writes = (c: Client) => [
+      () => c.savePlan({ chapterId, basedOn: planAt, answers: planOf({ risks: 'Changed' }) }),
+      () =>
+        c.saveReport({
+          chapterId,
+          quarter: Q3,
+          basedOn: reportAt,
+          submit: true,
+          answers: reportOf({ wentWell: 'Changed' }),
+        }),
+      () =>
+        c.saveReport({
+          chapterId,
+          quarter: Q4,
+          basedOn: null,
+          submit: false,
+          answers: reportOf(),
+        }),
+    ]
+    const global = (c: Client) => [
+      () => c.overview({}),
+      () => c.overview({ quarter: Q3 }),
+      () => c.exportCsv({ quarter: Q3 }),
+    ]
+    const unchanged = async () => {
+      expect((await lead.plan({ chapterId })).plan?.risks).toBe('Secret risk')
+      expect((await lead.report({ chapterId, quarter: Q3 })).report?.wentWell).toBe('Secret win')
+      expect((await lead.report({ chapterId, quarter: Q4 })).report).toBeNull()
+    }
+    return { chapter, reads, writes, global, unchanged }
+  }
+
+  it('gives everyone without a chapter to run nothing at all', async () => {
+    const { chapter, reads, writes, global, unchanged } = await filledIn()
+    const adminAsVolunteer = withoutAdminRights(await createAdmin())
+    const outsiders: [string, Client, object][] = [
+      ['signed out', anon().admin.chapterReports, { code: 'UNAUTHORIZED' }],
+      ['member', reportsAs(await createMember(chapter)), forbidden],
+      ['pool member', reportsAs(await createVolunteer()), forbidden],
+      ['coordinator', reportsAs(await createCoordinator(chapter)), forbidden],
+      [
+        'admin viewing as a volunteer',
+        reportsAs(adminAsVolunteer, { viewingAsVolunteer: true }),
+        forbidden,
+      ],
+    ]
+    for (const [who, client, refusal] of outsiders) {
+      for (const call of [...reads(client), ...writes(client), ...global(client)]) {
+        await expect(call(), `${who}: ${call}`).rejects.toMatchObject(refusal)
+      }
+    }
+    await unchanged()
+  })
+
+  it("hides a chapter from another chapter's lead and deputy, and the overview from both", async () => {
+    const { reads, writes, global, unchanged } = await filledIn()
+    const other = await oldChapter()
+    for (const staff of [await createChapterLead(other), await createChapterDeputy(other)]) {
+      const client = reportsAs(staff)
+      for (const call of [...reads(client), ...writes(client)]) {
+        await expect(call(), String(call)).rejects.toMatchObject(notFound)
+      }
+      for (const call of global(client)) {
+        await expect(call(), String(call)).rejects.toMatchObject(forbidden)
+      }
+    }
+    await unchanged()
+  })
+
+  it('stops a lead who has been replaced', async () => {
+    const chapter = await oldChapter()
+    const former = reportsAs(await createChapterLead(chapter))
+    await createChapterLead(chapter)
+    await expect(former.plan({ chapterId: chapter.id })).rejects.toMatchObject(forbidden)
+  })
+
+  it('lets a global admin read every chapter, and write only to one they help run', async () => {
+    const { reads, writes, unchanged } = await filledIn()
+    const admin = await createAdmin()
+    const client = reportsAs(admin)
+    for (const call of reads(client)) {
+      expect(await call()).toMatchObject({ chapter: { canEdit: false } })
+    }
+    for (const call of writes(client)) await expect(call()).rejects.toMatchObject(forbidden)
+    await unchanged()
+    await expect(client.plan({ chapterId: 999_999 })).rejects.toMatchObject(notFound)
+
+    const own = await oldChapter()
+    await prisma.volunteer.update({
+      where: { id: admin.id },
+      data: { nationalChapterId: own.id },
+    })
+    await prisma.nationalChapter.update({ where: { id: own.id }, data: { leadId: admin.id } })
+    await client.savePlan({ chapterId: own.id, basedOn: null, answers: planOf({ risks: 'Mine' }) })
+    expect(await client.plan({ chapterId: own.id })).toMatchObject({
+      chapter: { canEdit: true },
+      plan: { risks: 'Mine' },
+    })
+  })
+})
+
+describe('the overview', () => {
+  it('shows who has reported and who is late, and totals only what was submitted', async () => {
+    const admin = reportsAs(await createAdmin())
+    const [sent, partial, drafted, silent] = [
+      await oldChapter(),
+      await oldChapter(),
+      await oldChapter(),
+      await oldChapter(),
+    ]
+    const opened = await createChapter({ createdAt: NOW })
+    const before = await admin.overview({ quarter: Q3 })
+    const save = async (chapter: typeof sent, submit: boolean, answers: Partial<ReportInput>) =>
+      reportsAs(await createChapterLead(chapter)).saveReport({
+        chapterId: chapter.id,
+        quarter: Q3,
+        basedOn: null,
+        submit,
+        answers: reportOf(answers),
+      })
+    vi.setSystemTime(new Date('2026-10-05T12:00:00Z'))
+    await save(sent, true, {
+      attendees: 100,
+      mediaHits: 2,
+      wentWell: '=HYPERLINK("http://x")',
+      anythingElse: 'Line one\nline "two"',
+    })
+    vi.setSystemTime(NOW)
+    await save(partial, true, { attendees: 50, estimated: ['attendees'] })
+    await save(drafted, false, { attendees: 7000, wentWell: 'Unfinished thought' })
+    await reportsAs(await createChapterDeputy(sent)).savePlan({
+      chapterId: sent.id,
+      basedOn: null,
+      answers: planOf({ missionFit: 'Here' }),
+    })
+
+    const overview = await admin.overview({})
+    expect(overview.quarter.key).toBe(Q3)
+    expect(overview.quarters.map((q) => q.key)).toEqual([Q4, Q3])
+    const row = (id: number) => overview.chapters.find((c) => c.id === id)
+    expect(row(sent.id)).toMatchObject({
+      planUpdatedAt: NOW,
+      status: { state: 'submitted', late: false },
+      submittedAt: new Date('2026-10-05T12:00:00Z'),
+    })
+    expect(row(partial.id)).toMatchObject({
+      planUpdatedAt: null,
+      status: { state: 'submitted', late: true },
+    })
+    expect(row(drafted.id)).toMatchObject({
+      status: { state: 'draft', late: true },
+      submittedAt: null,
+    })
+    expect(row(silent.id)).toMatchObject({ status: { state: 'not_started', late: true } })
+    expect(row(opened.id)).toMatchObject({ status: { state: 'not_expected', late: false } })
+
+    const total = (o: typeof overview, key: string) => o.totals.find((t) => t.key === key)!
+    expect(overview.submittedCount).toBe(before.submittedCount + 2)
+    expect(total(overview, 'attendees')).toMatchObject({
+      total: total(before, 'attendees').total + 150,
+      given: total(before, 'attendees').given + 2,
+      estimated: true,
+    })
+    expect(total(overview, 'mediaHits')).toMatchObject({
+      total: total(before, 'mediaHits').total + 2,
+      given: total(before, 'mediaHits').given + 1,
+      estimated: false,
+    })
+
+    const csv = await admin.exportCsv({ quarter: Q3 })
+    expect(csv.startsWith('\uFEFFChapter,Quarter,Plan last updated,Report status')).toBe(true)
+    expect(csv).toContain(
+      `${sent.name},2026-Q3,2026-12-10,Submitted,2026-10-05,,100,,,,,2,,,,"'=HYPERLINK(""http://x"")",,,"Line one\nline ""two"""`,
+    )
+    expect(csv).toContain(
+      `${partial.name},2026-Q3,,Submitted late,2026-12-10,,50,,,,,,,,Total attendees,,,,`,
+    )
+    expect(csv).toContain(`${drafted.name},2026-Q3,,Late: draft,,`)
+    expect(csv).not.toContain('Unfinished thought')
+    expect(csv).not.toContain('7000')
+    expect(csv).toContain(`${opened.name},2026-Q3,,Not expected,`)
+  })
+
+  it('has nothing for a quarter outside those reported on', async () => {
+    const admin = reportsAs(await createAdmin())
+    await expect(admin.overview({ quarter: '2020-Q1' })).rejects.toMatchObject(notFound)
+    await expect(admin.exportCsv({ quarter: '2020-Q1' })).rejects.toMatchObject(notFound)
+  })
+})

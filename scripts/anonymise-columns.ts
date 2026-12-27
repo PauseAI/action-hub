@@ -34,6 +34,24 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   call_responses: { message: 'redact' },
   // Ids and enum values only; never free text.
   chapter_audit_events: { details: 'keep' },
+  // The forms ask people not to name anyone, which does not mean nobody does.
+  chapter_plans: {
+    mission_fit: 'redact',
+    country_context: 'redact',
+    policy_in_force: 'redact',
+    policy_active_now: 'redact',
+    policy_deciders: 'redact',
+    policy_international: 'redact',
+    policy_leverage: 'redact',
+    risks: 'redact',
+    assumptions: 'redact',
+  },
+  chapter_reports: {
+    went_well: 'redact',
+    did_not_go_well: 'redact',
+    global_support: 'redact',
+    anything_else: 'redact',
+  },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {
     reporter_email: 'null',

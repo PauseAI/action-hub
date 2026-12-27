@@ -36,6 +36,7 @@ export type NavIcon =
   | 'key'
   | 'book'
   | 'unconfirmed'
+  | 'reports'
 
 export type NavLink = {
   href: string
@@ -233,6 +234,15 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
           icon: 'chapter',
           covers: ['/admin/volunteers'],
         }
+  const reports: NavLink =
+    !own || global
+      ? { href: '/admin/chapter-reports', label: 'Chapter plans and reports', icon: 'reports' }
+      : {
+          href: `/admin/chapters/${own.id}/reports`,
+          label: 'Plan and reports',
+          icon: 'reports',
+          covers: [`/admin/chapters/${own.id}/plan`],
+        }
   return {
     id: 'chapter',
     title: !own || global ? 'Global Admins' : `${own.name} Lead & Deputies`,
@@ -263,6 +273,7 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
         ],
       },
       people,
+      reports,
       { href: '/admin/transfers', label: 'Chapter moves', icon: 'moves' },
       { href: '/admin/teams', label: 'Teams', icon: 'team' },
       { href: '/admin/local-groups', label: 'Local groups', icon: 'group' },

@@ -3,6 +3,16 @@ export function formatDate(date: Date | string): string {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+/** A calendar day held as UTC midnight, such as a deadline: the same day wherever it is read. */
+export function formatUtcDate(date: Date): string {
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
 /** Abbreviated month — for narrow columns where "12 September 2026" wraps. */
 export function formatDateShort(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date

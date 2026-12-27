@@ -12,6 +12,7 @@ import {
   fullName,
   type JournalistStatus,
 } from '@/lib/journalist-outreach'
+import { downloadCsv } from '@/lib/download'
 import { formatDateTime } from '@/lib/format-date'
 import Button from '@/components/Button'
 import Modal from '@/components/ui/Modal'
@@ -97,13 +98,7 @@ export default function AdminJournalistOutreachPage() {
   })
 
   async function exportCsv() {
-    const text = await client.admin.journalistOutreach.exportCsv()
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'journalist-outreach.csv'
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadCsv('journalist-outreach.csv', await client.admin.journalistOutreach.exportCsv())
   }
 
   async function loadFile(file: File) {

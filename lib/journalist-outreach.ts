@@ -324,9 +324,3 @@ export function parseJournalistCsv(text: string): CsvParseResult {
   }
   return result
 }
-
-const csvField = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-
-export function toCsv(rows: (string | number | null)[][]): string {
-  return rows.map((r) => r.map((v) => csvField(String(v ?? ''))).join(',')).join('\n')
-}

@@ -1,0 +1,242 @@
+import { beforeEach, describe, it, expect } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { NationalChapter } from '@/generated/prisma/client'
+import { prisma } from '@/lib/prisma'
+import { quarterKey, reportQuarters } from '@/lib/quarters'
+import {
+  createAdmin,
+  createChapter,
+  createChapterDeputy,
+  createChapterLead,
+  createMember,
+} from '@/test/factories'
+import { navigation } from '@/test/next-navigation'
+import { renderApp } from '@/test/render'
+import ChapterPlanPage from '../plan/page'
+import ChapterReportsPage from './page'
+import ChapterReportPage from './[quarter]/page'
+
+let chapter: NationalChapter
+const quarters = reportQuarters(new Date())
+const inProgress = quarters[0]
+const ended = quarters[1]
+
+const home = () => <ChapterReportsPage params={Promise.resolve({ id: String(chapter.id) })} />
+const plan = () => <ChapterPlanPage params={Promise.resolve({ id: String(chapter.id) })} />
+const report = (quarter = quarterKey(inProgress)) => (
+  <ChapterReportPage params={Promise.resolve({ id: String(chapter.id), quarter })} />
+)
+const planRow = () => prisma.chapterPlan.findUnique({ where: { nationalChapterId: chapter.id } })
+const reportRow = () =>
+  prisma.chapterReport.findFirst({ where: { nationalChapterId: chapter.id, ...inProgress } })
+/** Whether the browser would ask before leaving the page. */
+const asksBeforeLeaving = () => {
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  return unload.defaultPrevented
+}
+
+beforeEach(async () => {
+  chapter = await createChapter({ createdAt: new Date('2026-01-01T00:00:00Z') })
+})
+
+describe("a chapter's plan and reports", () => {
+  it('offers a lead a plan to start and a report for each quarter', async () => {
+    await renderApp(home(), { as: await createChapterLead(chapter) })
+    expect(await screen.findByRole('link', { name: 'Start plan' })).toHaveAttribute(
+      'href',
+      `/admin/chapters/${chapter.id}/plan`,
+    )
+    expect(screen.getByRole('link', { name: `${chapter.name} chapter` })).toBeInTheDocument()
+    const list = within(screen.getByRole('list'))
+    expect(list.getAllByRole('link')).toHaveLength(quarters.length)
+    expect(list.getAllByText(/^Due /)).toHaveLength(quarters.length)
+    expect(list.getAllByText('Late: not started').length).toBeGreaterThan(0)
+  })
+
+  it('shows a global admin what there is to read', async () => {
+    const admin = await createAdmin()
+    const { unmount } = await renderApp(home(), { as: admin })
+    expect(await screen.findByText('Not started yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /plan$/ })).toBeNull()
+    unmount()
+
+    const lead = await createChapterLead(chapter, { name: 'Lea Lead' })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, updatedById: lead.id },
+    })
+    await prisma.chapterReport.create({
+      data: { nationalChapterId: chapter.id, ...inProgress, submittedAt: new Date() },
+    })
+    await renderApp(home(), { as: admin })
+    expect(await screen.findByRole('link', { name: 'Read plan' })).toBeInTheDocument()
+    expect(screen.getByText(/^Last updated .* by Lea Lead\.$/)).toBeInTheDocument()
+    expect(screen.getByText('Submitted')).toBeInTheDocument()
+  })
+
+  it('offers an existing plan to update', async () => {
+    await prisma.chapterPlan.create({ data: { nationalChapterId: chapter.id } })
+    await renderApp(home(), { as: await createChapterDeputy(chapter) })
+    expect(await screen.findByRole('link', { name: 'Update plan' })).toBeInTheDocument()
+  })
+})
+
+describe('who may open the pages', () => {
+  it("turns a member away, and shows another chapter's lead nothing", async () => {
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, risks: 'Secret risk' },
+    })
+    await prisma.chapterReport.create({
+      data: { nationalChapterId: chapter.id, ...inProgress, wentWell: 'Secret win' },
+    })
+    const member = await createMember(chapter)
+    const otherLead = await createChapterLead(await createChapter())
+    for (const page of [home, plan, report]) {
+      const asMember = await renderApp(page(), { as: member })
+      await waitFor(() =>
+        expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
+      )
+      expect(asMember.container.textContent).toBe('')
+      asMember.unmount()
+      navigation.replace.mockClear()
+
+      const asOther = await renderApp(page(), { as: otherLead })
+      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+      expect(asOther.container).not.toHaveTextContent(/Secret/)
+      expect(asOther.container).not.toHaveTextContent(chapter.name)
+      asOther.unmount()
+    }
+  })
+})
+
+describe('the plan form', () => {
+  it('saves what a lead writes, twice over, and warns before losing it', async () => {
+    await renderApp(plan(), { as: await createChapterLead(chapter) })
+    expect(await screen.findByText('Not started yet.')).toBeInTheDocument()
+    expect(asksBeforeLeaving()).toBe(false)
+    await userEvent.type(screen.getByLabelText('Why this country'), 'Summit host')
+    await userEvent.type(screen.getByLabelText('Country context, bullet 1'), 'Coalition')
+    await userEvent.type(screen.getByLabelText('Country context, bullet 3'), 'Election')
+    expect(screen.getByText('11 of 1000 characters')).toBeInTheDocument()
+    expect(asksBeforeLeaving()).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    await screen.findByText('Plan saved')
+    expect(await planRow()).toMatchObject({
+      missionFit: 'Summit host',
+      countryContext: 'Coalition\nElection',
+      risks: null,
+    })
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false))
+
+    await userEvent.type(screen.getByLabelText('Assumptions to test'), 'Many')
+    await userEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    await waitFor(async () => expect((await planRow())?.assumptions).toBe('Many'))
+  })
+
+  it('keeps what was typed when someone else saved first', async () => {
+    await renderApp(plan(), { as: await createChapterLead(chapter) })
+    await userEvent.type(await screen.findByLabelText('Why this country'), 'Mine')
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, missionFit: 'Theirs' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    expect(await screen.findByText(/^Someone else saved this/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Why this country')).toHaveValue('Mine')
+    expect((await planRow())?.missionFit).toBe('Theirs')
+  })
+
+  it('is read, not filled in, by a global admin', async () => {
+    const lead = await createChapterLead(chapter, { name: 'Lea Lead' })
+    await prisma.chapterPlan.create({
+      data: {
+        nationalChapterId: chapter.id,
+        missionFit: 'Summit host',
+        countryContext: 'One\nTwo',
+        updatedById: lead.id,
+      },
+    })
+    await renderApp(plan(), { as: await createAdmin() })
+    expect(await screen.findByText('Summit host')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['One', 'Two'])
+    expect(screen.getAllByText('Not answered')).toHaveLength(7)
+    expect(screen.getByText(/by Lea Lead\.$/)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('the report form', () => {
+  it('saves a draft, submits it, and takes a correction', async () => {
+    await renderApp(report(), { as: await createChapterLead(chapter, { name: 'Lea Lead' }) })
+    expect(await screen.findByText('Not started')).toBeInTheDocument()
+    expect(screen.getByText(/^This quarter has not ended yet/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Total attendees'), '80')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Total attendees is an estimate' }))
+    await userEvent.type(screen.getByLabelText('Media hits'), '0')
+    await userEvent.type(screen.getByLabelText('What went well'), 'A march')
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Report saved')).toBeInTheDocument()
+    expect(await screen.findByText('Draft')).toBeInTheDocument()
+    expect(await reportRow()).toMatchObject({
+      attendees: 80,
+      mediaHits: 0,
+      publicEvents: null,
+      estimated: ['attendees'],
+      wentWell: 'A march',
+      submittedAt: null,
+    })
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Total attendees is an estimate' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Submit report' }))
+    expect(await screen.findByText('Report submitted')).toBeInTheDocument()
+    expect(await screen.findByText(/^Submitted .* by Lea Lead$/)).toBeInTheDocument()
+    expect(await reportRow()).toMatchObject({ estimated: [], submittedAt: expect.any(Date) })
+
+    await userEvent.clear(screen.getByLabelText('Total attendees'))
+    await userEvent.type(screen.getByLabelText('Total attendees'), '85')
+    await userEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText(/, last edited /)).toBeInTheDocument()
+    expect(await reportRow()).toMatchObject({ attendees: 85, submittedAt: expect.any(Date) })
+    expect(screen.queryByRole('button', { name: 'Submit report' })).toBeNull()
+  })
+
+  it('saves a draft, never submits, when Enter is pressed in a field', async () => {
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    await userEvent.type(await screen.findByLabelText('Media hits'), '4{Enter}')
+    expect(await screen.findByText('Report saved')).toBeInTheDocument()
+    expect(await reportRow()).toMatchObject({ mediaHits: 4, submittedAt: null })
+  })
+
+  it('will not submit a report that says nothing', async () => {
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit report' }))
+    expect(
+      await screen.findByText('Answer at least one question before submitting'),
+    ).toBeInTheDocument()
+    expect(await reportRow()).toBeNull()
+  })
+
+  it('is read, not filled in, by a global admin', async () => {
+    await prisma.chapterReport.create({
+      data: {
+        nationalChapterId: chapter.id,
+        ...ended,
+        attendees: 80,
+        mediaHits: 0,
+        estimated: ['attendees'],
+        wentWell: 'A march',
+      },
+    })
+    const admin = await createAdmin()
+    const { unmount } = await renderApp(report(quarterKey(ended)), { as: admin })
+    expect(await screen.findByText('80 (estimate)')).toBeInTheDocument()
+    expect(screen.getByText('0')).toBeInTheDocument()
+    expect(screen.getAllByText('Not given')).toHaveLength(7)
+    expect(screen.getByText('A march')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    unmount()
+    await renderApp(report(), { as: admin })
+    expect(await screen.findAllByText('Not given')).toHaveLength(9)
+  })
+})

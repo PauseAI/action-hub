@@ -3,6 +3,7 @@ import { Client } from 'pg'
 import { prisma } from '@/lib/prisma'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
 import { getCurrentVolunteer } from '@/lib/auth'
+import { MADE_UP_CHAPTERS } from './made-up-chapters'
 import { devSessionToken, devSessionsAllowed, seedDevAccounts } from './seed-dev-accounts'
 
 /** A pg client on this test file's own schema, which is what the seeder is handed. */
@@ -35,7 +36,7 @@ describe('seedDevAccounts', () => {
     expect(volunteer?.email).toBe('volunteer1@example.com')
     const admin = await getCurrentVolunteer('Bearer dev-admin')
     expect(admin).toMatchObject({ email: 'admin@example.com', isAdmin: true })
-    expect(await prisma.session.count()).toBe(6)
+    expect(await prisma.session.count()).toBe(6 + MADE_UP_CHAPTERS.length)
   })
 
   it('puts everyone in the UK chapter, with its lead and deputy, and the next lead abroad', async () => {
@@ -60,6 +61,33 @@ describe('seedDevAccounts', () => {
     await expect(
       withSchemaClient((db) => seedDevAccounts(db, { ...counts, lead: 9 }, false)),
     ).rejects.toThrow('SEED_LEADS can be at most 5')
+  })
+
+  it('seeds made-up chapters with plans and reports, keeping what was changed since', async () => {
+    await withSchemaClient((db) => seedDevAccounts(db, counts, false))
+    const ruritania = await prisma.nationalChapter.findUniqueOrThrow({
+      where: { country: 'Ruritania' },
+      include: { lead: true, plan: true, reports: { orderBy: { quarter: 'asc' } } },
+    })
+    expect(ruritania.lead).toMatchObject({
+      email: 'ruritania@example.com',
+      nationalChapterId: ruritania.id,
+    })
+    expect(ruritania.reports.map((r) => [r.quarter, r.submittedAt !== null])).toEqual([
+      [3, true],
+      [4, false],
+    ])
+    expect(await prisma.country.findUnique({ where: { code: 'Ruritania' } })).toMatchObject({
+      enabled: false,
+    })
+    await prisma.chapterPlan.update({
+      where: { id: ruritania.plan!.id },
+      data: { missionFit: 'Changed by a reviewer' },
+    })
+    await withSchemaClient((db) => seedDevAccounts(db, counts, false))
+    expect(
+      await prisma.chapterPlan.findUnique({ where: { id: ruritania.plan!.id } }),
+    ).toMatchObject({ missionFit: 'Changed by a reviewer' })
   })
 
   it('seeds no sessions into a database that is not on this machine', async () => {

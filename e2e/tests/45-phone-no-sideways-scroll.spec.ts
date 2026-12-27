@@ -69,6 +69,7 @@ test.describe('Phone layout', () => {
       '/suggest',
       '/admin',
       '/admin/projects',
+      '/admin/chapter-reports',
     ]) {
       await expectNoSidewaysScroll(adminPage, `${baseUrl}${path}`)
     }
