@@ -187,9 +187,10 @@ function ReportForm({
                 onEstimated={(on) =>
                   setFields((f) => ({
                     ...f,
-                    estimated: on
-                      ? [...f.estimated, q.key]
-                      : f.estimated.filter((k) => k !== q.key),
+                    // Kept in the form's order, so that a tick undone is no change.
+                    estimated: REPORT_NUMBERS.map((n) => n.key).filter((k) =>
+                      k === q.key ? on : f.estimated.includes(k),
+                    ),
                   }))
                 }
               />

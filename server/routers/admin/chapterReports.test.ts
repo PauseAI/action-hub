@@ -116,6 +116,30 @@ describe('a chapter plan', () => {
     expect((await lead.plan({ chapterId })).plan?.missionFit).toBe('Second')
   })
 
+  it('is no plan once every answer is cleared', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const admin = reportsAs(await createAdmin())
+    const chapterId = chapter.id
+    const planned = async () => {
+      const { chapters } = await admin.overview({})
+      const csv = await admin.exportCsv({ quarter: Q3 })
+      return {
+        overview: chapters.find((c) => c.id === chapterId)?.planUpdatedAt ?? null,
+        csv: csv.includes(`${chapter.name},2026-Q3,2026-12-10,`),
+        home: (await lead.forChapter({ chapterId })).plan !== null,
+      }
+    }
+    const { updatedAt } = await lead.savePlan({
+      chapterId,
+      basedOn: null,
+      answers: planOf({ risks: 'Apathy' }),
+    })
+    expect(await planned()).toEqual({ overview: NOW, csv: true, home: true })
+    await lead.savePlan({ chapterId, basedOn: updatedAt, answers: planOf() })
+    expect(await planned()).toEqual({ overview: null, csv: false, home: false })
+  })
+
   it('passes on a failure that is not a clash', async () => {
     const chapter = await oldChapter()
     const lead = await createChapterLead(chapter)

@@ -92,12 +92,11 @@ describe('seedDevAccounts', () => {
 
     // As `anonymise-db` leaves them before it seeds.
     await prisma.chapterPlan.updateMany({ data: { missionFit: REDACTED } })
-    await prisma.chapterReport.updateMany({ data: { wentWell: REDACTED } })
-    await prisma.chapterTool.updateMany({ data: { note: REDACTED } })
+    await prisma.chapterReport.deleteMany()
+    await prisma.chapterTool.deleteMany()
     await withSchemaClient((db) => seedDevAccounts(db, counts, false))
     expect(await prisma.chapterPlan.count({ where: { missionFit: REDACTED } })).toBe(0)
-    expect(await prisma.chapterReport.count({ where: { wentWell: REDACTED } })).toBe(0)
-    expect(await prisma.chapterTool.count({ where: { note: REDACTED } })).toBe(0)
+    expect(await prisma.chapterTool.count({ where: { nationalChapterId: ruritania.id } })).toBe(7)
     expect(await prisma.chapterReport.count({ where: { nationalChapterId: ruritania.id } })).toBe(2)
   })
 

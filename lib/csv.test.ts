@@ -15,8 +15,14 @@ describe('spreadsheetText', () => {
       "'+44",
       "'-2",
       "'@SUM(A1)",
-      "'\t=1",
+      "\t'=1",
     ])
+    // A spreadsheet that splits on semicolons, or at each line, starts new cells inside the text.
+    expect(spreadsheetText('Fine;=1+1')).toBe("Fine;'=1+1")
+    expect(spreadsheetText('Fine; =1+1;@x')).toBe("Fine; '=1+1;'@x")
+    expect(spreadsheetText('Fine;"=1+1"')).toBe('Fine;"\'=1+1"')
+    expect(spreadsheetText('One\n=1+1\r\n+2\t-3')).toBe("One\n'=1+1\r\n'+2\t'-3")
+    expect(spreadsheetText('We met; it went well - mostly')).toBe('We met; it went well - mostly')
     expect(spreadsheetText('a = b')).toBe('a = b')
     expect(spreadsheetText(null)).toBeNull()
   })

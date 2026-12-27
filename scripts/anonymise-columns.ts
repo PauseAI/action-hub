@@ -46,18 +46,20 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     risks: 'redact',
     assumptions: 'redact',
   },
+  // The numbers say as much about a chapter as the words do.
   chapter_reports: {
-    went_well: 'redact',
-    did_not_go_well: 'redact',
-    global_support: 'redact',
-    anything_else: 'redact',
+    went_well: 'rows-deleted',
+    did_not_go_well: 'rows-deleted',
+    global_support: 'rows-deleted',
+    anything_else: 'rows-deleted',
   },
+  // Which tools a chapter uses is its own business too.
   chapter_tools: {
-    purpose: 'keep',
-    tool: 'keep',
-    other_name: 'redact',
-    link: 'null',
-    note: 'redact',
+    purpose: 'rows-deleted',
+    tool: 'rows-deleted',
+    other_name: 'rows-deleted',
+    link: 'rows-deleted',
+    note: 'rows-deleted',
   },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {

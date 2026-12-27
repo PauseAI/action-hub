@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
@@ -10,10 +10,19 @@ import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 import ChapterReportsOverviewPage from './page'
 
 const LONG_AGO = new Date('2026-01-01T00:00:00Z')
+/** After Q3's deadline, before the end of Q4. */
+const NOW = new Date('2026-12-10T12:00:00Z')
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('the overview of plans and reports', () => {
   it('lists each chapter for the chosen quarter, its totals, and a CSV of it', async () => {
-    const [q, earlier] = reportQuarters(new Date())
+    const [q, earlier] = reportQuarters(NOW)
     const sent = await createChapter({ createdAt: LONG_AGO })
     const silent = await createChapter({ createdAt: LONG_AGO })
     await prisma.chapterReport.create({
@@ -26,7 +35,9 @@ describe('the overview of plans and reports', () => {
         submittedAt: new Date(),
       },
     })
-    await prisma.chapterPlan.create({ data: { nationalChapterId: sent.id } })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: sent.id, missionFit: 'Here' },
+    })
     await renderApp(<ChapterReportsOverviewPage />, { as: await createAdmin() })
 
     // Nothing has been submitted for the quarter gathered by default.

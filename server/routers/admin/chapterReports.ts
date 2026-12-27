@@ -9,6 +9,7 @@ import {
   REPORT_TEXTS,
   ReportAnswersSchema,
   hasAnyAnswer,
+  planSaysSomething,
   reportStatus,
   reportStatusLabel,
 } from '@/lib/chapter-forms'
@@ -119,7 +120,7 @@ async function overviewOf(quarter: Quarter, now: Date) {
       id: true,
       name: true,
       createdAt: true,
-      plan: { select: { updatedAt: true } },
+      plan: { select: planSelect },
       tools: { select: { purpose: true, tool: true } },
       reports: { where: quarter, select: reportSelect },
     },
@@ -127,7 +128,7 @@ async function overviewOf(quarter: Quarter, now: Date) {
   const rows = chapters.map(({ reports: [report], plan, tools, ...chapter }) => ({
     id: chapter.id,
     name: chapter.name,
-    planUpdatedAt: plan?.updatedAt ?? null,
+    planUpdatedAt: plan && planSaysSomething(plan) ? plan.updatedAt : null,
     toolGaps: toolGaps(tools),
     status: reportStatus(quarter, chapter, report, now),
     // A draft is read on its own page; its answers are unfinished, so they count nowhere.
@@ -156,7 +157,7 @@ export const adminChapterReportsRouter = {
     const [plan, reports] = await Promise.all([
       prisma.chapterPlan.findUnique({
         where: { nationalChapterId: chapter.id },
-        select: lastEdit,
+        select: planSelect,
       }),
       prisma.chapterReport.findMany({
         where: { nationalChapterId: chapter.id },
@@ -165,7 +166,10 @@ export const adminChapterReportsRouter = {
     ])
     return {
       chapter,
-      plan,
+      plan:
+        plan && planSaysSomething(plan)
+          ? { updatedAt: plan.updatedAt, updatedBy: plan.updatedBy }
+          : null,
       quarters: reportQuarters(now).map((q) => {
         const report = reports.find((r) => r.year === q.year && r.quarter === q.quarter)
         return {

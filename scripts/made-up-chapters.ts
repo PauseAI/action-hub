@@ -16,7 +16,6 @@ type MadeUpChapter = {
   country: string
   plan: Record<string, string> | null
   reports: MadeUpReport[]
-  /** One with a link has a note or name too, which is how `dropRedacted` finds it. */
   tools: Record<string, string>[]
 }
 
@@ -151,11 +150,11 @@ async function insertOnce(db: Client, table: string, values: Record<string, unkn
   )
 }
 
-/** Removes a chapter's rows that the anonymiser has blanked, for the seed to write afresh. */
-async function dropRedacted(db: Client, table: string, chapterId: number) {
-  const texts = Object.keys(COLUMN_TREATMENT[table])
+/** Removes a plan the anonymiser has blanked, for the seed to write afresh. */
+async function dropRedactedPlan(db: Client, chapterId: number) {
+  const texts = Object.keys(COLUMN_TREATMENT.chapter_plans)
   await db.query(
-    `DELETE FROM ${table} WHERE national_chapter_id = $1 AND $2 IN (${texts.join(', ')})`,
+    `DELETE FROM chapter_plans WHERE national_chapter_id = $1 AND $2 IN (${texts.join(', ')})`,
     [chapterId, REDACTED],
   )
 }
@@ -168,9 +167,7 @@ export async function seedMadeUpForms(
   leadId: number,
 ): Promise<void> {
   const by = { national_chapter_id: chapterId, updated_by_id: leadId }
-  await dropRedacted(db, 'chapter_plans', chapterId)
-  await dropRedacted(db, 'chapter_reports', chapterId)
-  await dropRedacted(db, 'chapter_tools', chapterId)
+  await dropRedactedPlan(db, chapterId)
   for (const tool of tools) await insertOnce(db, 'chapter_tools', { ...by, ...tool })
   if (plan) await insertOnce(db, 'chapter_plans', { ...by, ...plan })
   for (const { year, quarter, submittedAt, answers } of reports) {
