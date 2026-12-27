@@ -3,6 +3,7 @@ import { Client } from 'pg'
 import { prisma } from '@/lib/prisma'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
 import { getCurrentVolunteer } from '@/lib/auth'
+import { REDACTED } from './anonymise-columns'
 import { MADE_UP_CHAPTERS } from './made-up-chapters'
 import { devSessionToken, devSessionsAllowed, seedDevAccounts } from './seed-dev-accounts'
 
@@ -88,6 +89,14 @@ describe('seedDevAccounts', () => {
     expect(
       await prisma.chapterPlan.findUnique({ where: { id: ruritania.plan!.id } }),
     ).toMatchObject({ missionFit: 'Changed by a reviewer' })
+
+    // As `anonymise-db` leaves them before it seeds.
+    await prisma.chapterPlan.updateMany({ data: { missionFit: REDACTED } })
+    await prisma.chapterReport.updateMany({ data: { wentWell: REDACTED } })
+    await withSchemaClient((db) => seedDevAccounts(db, counts, false))
+    expect(await prisma.chapterPlan.count({ where: { missionFit: REDACTED } })).toBe(0)
+    expect(await prisma.chapterReport.count({ where: { wentWell: REDACTED } })).toBe(0)
+    expect(await prisma.chapterReport.count({ where: { nationalChapterId: ruritania.id } })).toBe(2)
   })
 
   it('seeds no sessions into a database that is not on this machine', async () => {

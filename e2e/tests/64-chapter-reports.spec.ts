@@ -4,11 +4,11 @@ import { test, expect, getAlert, createApprovedVolunteer, signedInPage } from '.
 import { ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 
-// These chapters are this spec's alone. Q4 2026 is on offer whenever the suite runs.
+// These chapters are this spec's alone. Q3 2026 is over whenever the suite runs.
 const COUNTRY = 'Norway'
 const OTHER_COUNTRY = 'Denmark'
-const QUARTER = '2026-Q4'
-const QUARTER_LABEL = 'Q4 2026 (October to December)'
+const QUARTER = '2026-Q3'
+const QUARTER_LABEL = 'Q3 2026 (July to September)'
 
 async function staffPage(
   browser: Parameters<typeof signedInPage>[0],
@@ -51,7 +51,7 @@ test.describe('Chapter plans and reports', () => {
       await lead.getByText('Estimate', { exact: true }).nth(1).click()
       await lead.getByLabel('What went well').fill('A march through the old town.')
       await lead.getByRole('button', { name: 'Save draft' }).click()
-      await expect(lead.getByText('Draft', { exact: true })).toBeVisible({ timeout: 10_000 })
+      await expect(lead.getByText(/^(Late: )?draft$/i)).toBeVisible({ timeout: 10_000 })
       await snap(lead, 'report draft saved')
 
       await adminPage.goto(`${baseUrl}/admin/chapter-reports`)

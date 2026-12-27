@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { use } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Button from '@/components/Button'
-import ChapterFormPage, { ChapterFormNotFound } from '@/components/ChapterFormPage'
+import ChapterFormPage, { ChapterFormUnavailable } from '@/components/ChapterFormPage'
 import { H2 } from '@/components/Heading'
 import ReportStatusBadge from '@/components/ReportStatusBadge'
 import { P } from '@/components/Text'
@@ -22,8 +22,7 @@ export default function ChapterReportsPage({ params }: { params: Promise<{ id: s
     enabled: !!user,
   })
   if (loading || !user) return null
-  if (error) return <ChapterFormNotFound />
-  if (!data) return null
+  if (!data) return <ChapterFormUnavailable error={error} />
 
   const { chapter, plan, quarters } = data
   const base = `/admin/chapters/${chapter.id}`

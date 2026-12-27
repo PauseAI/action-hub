@@ -1,4 +1,5 @@
 import type { Client } from 'pg'
+import { COLUMN_TREATMENT, REDACTED } from './anonymise-columns'
 
 /**
  * Chapters of invented countries, with plans and reports in every state, so a preview or a dev
@@ -118,6 +119,15 @@ async function insertOnce(db: Client, table: string, values: Record<string, unkn
   )
 }
 
+/** Removes a chapter's rows that the anonymiser has blanked, for the seed to write afresh. */
+async function dropRedacted(db: Client, table: string, chapterId: number) {
+  const texts = Object.keys(COLUMN_TREATMENT[table])
+  await db.query(
+    `DELETE FROM ${table} WHERE national_chapter_id = $1 AND $2 IN (${texts.join(', ')})`,
+    [chapterId, REDACTED],
+  )
+}
+
 /** Seeds one made-up chapter's plan and reports, leaving any it already has as they are. */
 export async function seedMadeUpForms(
   db: Client,
@@ -126,6 +136,8 @@ export async function seedMadeUpForms(
   leadId: number,
 ): Promise<void> {
   const by = { national_chapter_id: chapterId, updated_by_id: leadId }
+  await dropRedacted(db, 'chapter_plans', chapterId)
+  await dropRedacted(db, 'chapter_reports', chapterId)
   if (plan) await insertOnce(db, 'chapter_plans', { ...by, ...plan })
   for (const { year, quarter, submittedAt, answers } of reports) {
     await insertOnce(db, 'chapter_reports', {

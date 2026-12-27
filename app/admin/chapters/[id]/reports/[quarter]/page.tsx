@@ -9,7 +9,7 @@ import {
   TextField,
   type FieldValues,
 } from '@/components/ChapterFormFields'
-import ChapterFormPage, { ChapterFormNotFound } from '@/components/ChapterFormPage'
+import ChapterFormPage, { ChapterFormUnavailable, freshAnswers } from '@/components/ChapterFormPage'
 import { H2 } from '@/components/Heading'
 import ReportStatusBadge from '@/components/ReportStatusBadge'
 import { P } from '@/components/Text'
@@ -23,7 +23,7 @@ import {
 import type { client } from '@/lib/client'
 import { formatDate, formatUtcDate } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
-import { useWarnBeforeLeaving } from '@/lib/hooks/leaving'
+import { useKeepUnsaved } from '@/lib/hooks/leaving'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -39,14 +39,13 @@ export default function ChapterReportPage({
   const { id, quarter: key } = use(params)
   const chapterId = Number(id)
   const { user, loading } = useRequireStaff()
-  const { data, error, isFetchedAfterMount } = useQuery({
+  const query = useQuery({
     ...orpc.admin.chapterReports.report.queryOptions({ input: { chapterId, quarter: key } }),
     enabled: !!user,
   })
   if (loading || !user) return null
-  if (error) return <ChapterFormNotFound />
-  // The form keeps the answers it starts with, so it must not start from an old cached copy.
-  if (!data || !isFetchedAfterMount) return null
+  const data = freshAnswers(query)
+  if (!data) return <ChapterFormUnavailable error={query.error} />
 
   const { chapter, quarter, status, report } = data
   const submittedAt = report?.submittedAt
@@ -68,7 +67,7 @@ export default function ChapterReportPage({
         <P>This quarter has not ended yet. You can start a draft now and submit it when it has.</P>
       )}
       {chapter.canEdit ? (
-        <ReportForm chapterId={chapter.id} quarter={quarter.key} report={report} />
+        <ReportForm chapterId={chapter.id} quarter={quarter} report={report} />
       ) : (
         <ReportAnswersView report={report} />
       )}
@@ -128,7 +127,7 @@ function ReportForm({
   report,
 }: {
   chapterId: number
-  quarter: string
+  quarter: { key: string; ended: boolean }
   report: Report
 }) {
   const showToast = useToast()
@@ -136,7 +135,7 @@ function ReportForm({
   const [basedOn, setBasedOn] = useState(report?.updatedAt ?? null)
   const [saved, setSaved] = useState(() => fieldsOf(report))
   const [fields, setFields] = useState(saved)
-  useWarnBeforeLeaving(JSON.stringify(fields) !== JSON.stringify(saved))
+  useKeepUnsaved(JSON.stringify(fields) !== JSON.stringify(saved))
 
   const save = useMutation({
     ...orpc.admin.chapterReports.saveReport.mutationOptions(),
@@ -156,13 +155,22 @@ function ReportForm({
         e.preventDefault()
         const { submitter } = e.nativeEvent as SubmitEvent
         const submit = submitter?.getAttribute('value') === 'submit'
-        save.mutate({ chapterId, quarter, basedOn, submit, answers: answersOf(fields) })
+        save.mutate({
+          chapterId,
+          quarter: quarter.key,
+          basedOn,
+          submit,
+          answers: answersOf(fields),
+        })
       }}
     >
       <P>
         Leave blank any number you do not have; enter 0 only when it was none. Estimates are fine if
         you mark them. A partial report is better than none. {NO_NAMES_NOTICE}
       </P>
+      {!report?.submittedAt && (
+        <P>Global admins can read a draft, but it counts in no totals until you submit it.</P>
+      )}
       <fieldset disabled={save.isPending} className="border-0 p-0 m-0 min-w-0">
         <section className={`card ${SECTION_CARD} mb-5`}>
           <H2 className="mt-0">Numbers</H2>
@@ -210,9 +218,11 @@ function ReportForm({
               <Button type="submit" variant="secondary">
                 Save draft
               </Button>
-              <Button type="submit" value="submit">
-                Submit report
-              </Button>
+              {quarter.ended && (
+                <Button type="submit" value="submit">
+                  Submit report
+                </Button>
+              )}
             </>
           )}
         </div>

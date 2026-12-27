@@ -201,10 +201,43 @@ describe('a quarterly report', () => {
     ])
   })
 
-  it('refuses a stale submission, and leaves the report a draft', async () => {
+  it('waits for the quarter to end before it can be submitted', async () => {
     const chapter = await oldChapter()
     const lead = reportsAs(await createChapterLead(chapter))
     const at = { chapterId: chapter.id, quarter: Q4 }
+    const submit = () =>
+      lead.saveReport({ ...at, basedOn: null, submit: true, answers: reportOf({ mediaHits: 1 }) })
+    vi.setSystemTime(new Date('2026-12-31T23:59:59Z'))
+    await expect(submit()).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'This quarter has not ended yet. Save a draft and submit it when it has.',
+    })
+    expect((await lead.report(at)).report).toBeNull()
+    vi.setSystemTime(new Date('2027-01-01T00:00:00Z'))
+    await submit()
+    expect((await lead.report(at)).status.state).toBe('submitted')
+  })
+
+  it('cannot be emptied once submitted, though a draft can', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const save = async (quarter: string, submit: boolean, answers: ReportInput) => {
+      const at = { chapterId: chapter.id, quarter }
+      const basedOn = (await lead.report(at)).report?.updatedAt ?? null
+      return lead.saveReport({ ...at, basedOn, submit, answers })
+    }
+    await save(Q3, true, reportOf({ mediaHits: 1 }))
+    await save(Q4, false, reportOf({ mediaHits: 1 }))
+    await expect(save(Q3, false, reportOf())).rejects.toMatchObject({
+      message: 'A submitted report needs at least one answer',
+    })
+    expect(await save(Q4, false, reportOf())).toMatchObject({ message: 'Report saved' })
+  })
+
+  it('refuses a stale submission, and leaves the report a draft', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const at = { chapterId: chapter.id, quarter: Q3 }
     await lead.saveReport({ ...at, basedOn: null, submit: false, answers: reportOf() })
     await expect(
       lead.saveReport({

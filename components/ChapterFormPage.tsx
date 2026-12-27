@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import { ORPCError } from '@orpc/client'
 import { H1 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
@@ -26,7 +27,26 @@ export default function ChapterFormPage({
   )
 }
 
-/** What someone sees at a form they may not open, whether or not there is one. */
-export const ChapterFormNotFound = () => (
-  <ChapterFormPage back={{ href: '/admin', label: 'Back to admin' }} title="Page not found" />
-)
+/**
+ * What a page shows until its form has loaded: nothing at first, then why it could not be. A
+ * chapter someone may not read is not found, whether or not there is one.
+ */
+export function ChapterFormUnavailable({ error }: { error: unknown }) {
+  if (!error) return null
+  const missing = error instanceof ORPCError && error.code === 'NOT_FOUND'
+  return (
+    <ChapterFormPage
+      back={{ href: '/admin', label: 'Back to admin' }}
+      title={missing ? 'Page not found' : 'This page could not load'}
+    >
+      {!missing && <P>Check your connection, then reload the page.</P>}
+    </ChapterFormPage>
+  )
+}
+
+/**
+ * A form's saved answers, once fetched since the page opened. The form keeps the answers it
+ * starts with, so starting from an older cached copy would have its save refused.
+ */
+export const freshAnswers = <T,>(query: { data: T | undefined; isFetchedAfterMount: boolean }) =>
+  query.isFetchedAfterMount ? query.data : undefined

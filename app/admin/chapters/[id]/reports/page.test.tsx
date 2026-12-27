@@ -1,8 +1,10 @@
-import { beforeEach, describe, it, expect } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { NationalChapter } from '@/generated/prisma/client'
+import { orpc } from '@/lib/orpc'
 import { prisma } from '@/lib/prisma'
+import { queryClient } from '@/lib/query-client'
 import { quarterKey, reportQuarters } from '@/lib/quarters'
 import {
   createAdmin,
@@ -13,6 +15,7 @@ import {
 } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
+import { failNextFetch } from '@/test/rpc-fetch'
 import ChapterPlanPage from '../plan/page'
 import ChapterReportsPage from './page'
 import ChapterReportPage from './[quarter]/page'
@@ -24,12 +27,12 @@ const ended = quarters[1]
 
 const home = () => <ChapterReportsPage params={Promise.resolve({ id: String(chapter.id) })} />
 const plan = () => <ChapterPlanPage params={Promise.resolve({ id: String(chapter.id) })} />
-const report = (quarter = quarterKey(inProgress)) => (
+const report = (quarter = quarterKey(ended)) => (
   <ChapterReportPage params={Promise.resolve({ id: String(chapter.id), quarter })} />
 )
 const planRow = () => prisma.chapterPlan.findUnique({ where: { nationalChapterId: chapter.id } })
 const reportRow = () =>
-  prisma.chapterReport.findFirst({ where: { nationalChapterId: chapter.id, ...inProgress } })
+  prisma.chapterReport.findFirst({ where: { nationalChapterId: chapter.id, ...ended } })
 /** Whether the browser would ask before leaving the page. */
 const asksBeforeLeaving = () => {
   const unload = new Event('beforeunload', { cancelable: true })
@@ -88,7 +91,7 @@ describe('who may open the pages', () => {
       data: { nationalChapterId: chapter.id, risks: 'Secret risk' },
     })
     await prisma.chapterReport.create({
-      data: { nationalChapterId: chapter.id, ...inProgress, wentWell: 'Secret win' },
+      data: { nationalChapterId: chapter.id, ...ended, wentWell: 'Secret win' },
     })
     const member = await createMember(chapter)
     const otherLead = await createChapterLead(await createChapter())
@@ -169,15 +172,14 @@ describe('the plan form', () => {
 describe('the report form', () => {
   it('saves a draft, submits it, and takes a correction', async () => {
     await renderApp(report(), { as: await createChapterLead(chapter, { name: 'Lea Lead' }) })
-    expect(await screen.findByText('Not started')).toBeInTheDocument()
-    expect(screen.getByText(/^This quarter has not ended yet/)).toBeInTheDocument()
+    expect(await screen.findByText('Late: not started')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Total attendees'), '80')
     await userEvent.click(screen.getByRole('checkbox', { name: 'Total attendees is an estimate' }))
     await userEvent.type(screen.getByLabelText('Media hits'), '0')
     await userEvent.type(screen.getByLabelText('What went well'), 'A march')
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText('Report saved')).toBeInTheDocument()
-    expect(await screen.findByText('Draft')).toBeInTheDocument()
+    expect(await screen.findByText('Late: draft')).toBeInTheDocument()
     expect(await reportRow()).toMatchObject({
       attendees: 80,
       mediaHits: 0,
@@ -199,6 +201,43 @@ describe('the report form', () => {
     expect(await screen.findByText(/, last edited /)).toBeInTheDocument()
     expect(await reportRow()).toMatchObject({ attendees: 85, submittedAt: expect.any(Date) })
     expect(screen.queryByRole('button', { name: 'Submit report' })).toBeNull()
+  })
+
+  it('offers only a draft until the quarter ends', async () => {
+    await renderApp(report(quarterKey(inProgress)), { as: await createChapterLead(chapter) })
+    expect(await screen.findByText(/^This quarter has not ended yet/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Submit report' })).toBeNull()
+  })
+
+  it('keeps what was typed when a refetch fails, and asks before a link leaves it', async () => {
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    await userEvent.type(await screen.findByLabelText('What went well'), 'A march')
+    failNextFetch('admin/chapterReports/report')
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: orpc.admin.chapterReports.report.key() }),
+    )
+    expect(screen.getByLabelText('What went well')).toHaveValue('A march')
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const back = screen.getByRole('link', { name: 'Plan and reports' })
+    const followed = (init?: MouseEventInit) => fireEvent.click(back, init)
+    expect(followed()).toBe(false)
+    expect(confirm).toHaveBeenCalledOnce()
+    followed({ ctrlKey: true })
+    expect(confirm).toHaveBeenCalledOnce()
+    confirm.mockReturnValue(true)
+    followed()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    confirm.mockRestore()
+  })
+
+  it('says when it could not load', async () => {
+    failNextFetch('admin/chapterReports/report')
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    expect(
+      await screen.findByRole('heading', { name: 'This page could not load' }),
+    ).toBeInTheDocument()
   })
 
   it('saves a draft, never submits, when Enter is pressed in a field', async () => {
@@ -236,7 +275,7 @@ describe('the report form', () => {
     expect(screen.getByText('A march')).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
     unmount()
-    await renderApp(report(), { as: admin })
+    await renderApp(report(quarterKey(inProgress)), { as: admin })
     expect(await screen.findAllByText('Not given')).toHaveLength(9)
   })
 })

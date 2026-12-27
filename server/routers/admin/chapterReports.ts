@@ -127,7 +127,7 @@ async function overviewOf(quarter: Quarter, now: Date) {
     name: chapter.name,
     planUpdatedAt: plan?.updatedAt ?? null,
     status: reportStatus(quarter, chapter, report, now),
-    // A draft's answers are the chapter's own until it submits them.
+    // A draft is read on its own page; its answers are unfinished, so they count nowhere.
     submitted: report?.submittedAt ? report : null,
   }))
   const reports = rows.flatMap((r) => (r.submitted ? [r.submitted] : []))
@@ -222,15 +222,27 @@ export const adminChapterReportsRouter = {
       const now = new Date()
       const chapter = await editableChapter(context.access, input.chapterId)
       const quarter = requireQuarter(input.quarter, now)
-      if (input.submit && !hasAnyAnswer(input.answers)) {
+      const where = { nationalChapterId: chapter.id, ...quarter }
+      if (input.submit && quarterEnd(quarter) > now) {
         throw new ORPCError('BAD_REQUEST', {
-          message: 'Answer at least one question before submitting',
+          message: 'This quarter has not ended yet. Save a draft and submit it when it has.',
         })
+      }
+      if (!hasAnyAnswer(input.answers)) {
+        if (input.submit) {
+          throw new ORPCError('BAD_REQUEST', {
+            message: 'Answer at least one question before submitting',
+          })
+        }
+        if (await prisma.chapterReport.count({ where: { ...where, submittedAt: { not: null } } })) {
+          throw new ORPCError('BAD_REQUEST', {
+            message: 'A submitted report needs at least one answer',
+          })
+        }
       }
       const by = context.volunteer.id
       const data = { ...input.answers, updatedById: by, updatedAt: now }
       const submission = input.submit ? { submittedAt: now, submittedById: by } : {}
-      const where = { nationalChapterId: chapter.id, ...quarter }
       await saveUnlessChanged(
         input.basedOn,
         () => prisma.chapterReport.create({ data: { ...where, ...data, ...submission } }),

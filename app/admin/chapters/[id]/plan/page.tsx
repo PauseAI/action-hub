@@ -4,7 +4,7 @@ import { use, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Button from '@/components/Button'
 import { TextAnswer, TextField, type FieldValues } from '@/components/ChapterFormFields'
-import ChapterFormPage, { ChapterFormNotFound } from '@/components/ChapterFormPage'
+import ChapterFormPage, { ChapterFormUnavailable, freshAnswers } from '@/components/ChapterFormPage'
 import { H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 import {
@@ -17,7 +17,7 @@ import {
 import type { client } from '@/lib/client'
 import { formatDate } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
-import { useWarnBeforeLeaving } from '@/lib/hooks/leaving'
+import { useKeepUnsaved } from '@/lib/hooks/leaving'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -28,14 +28,13 @@ type Plan = Awaited<ReturnType<typeof client.admin.chapterReports.plan>>['plan']
 export default function ChapterPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const chapterId = Number(use(params).id)
   const { user, loading } = useRequireStaff()
-  const { data, error, isFetchedAfterMount } = useQuery({
+  const query = useQuery({
     ...orpc.admin.chapterReports.plan.queryOptions({ input: { chapterId } }),
     enabled: !!user,
   })
   if (loading || !user) return null
-  if (error) return <ChapterFormNotFound />
-  // The form keeps the answers it starts with, so it must not start from an old cached copy.
-  if (!data || !isFetchedAfterMount) return null
+  const data = freshAnswers(query)
+  if (!data) return <ChapterFormUnavailable error={query.error} />
 
   const { chapter, plan } = data
   return (
@@ -74,7 +73,7 @@ function PlanForm({ chapterId, plan }: { chapterId: number; plan: Plan }) {
     Object.fromEntries(PLAN_QUESTIONS.map((q) => [q.key, plan?.[q.key] ?? ''])),
   )
   const [values, setValues] = useState(saved)
-  useWarnBeforeLeaving(PLAN_QUESTIONS.some((q) => values[q.key] !== saved[q.key]))
+  useKeepUnsaved(PLAN_QUESTIONS.some((q) => values[q.key] !== saved[q.key]))
 
   const save = useMutation({
     ...orpc.admin.chapterReports.savePlan.mutationOptions(),

@@ -6,6 +6,7 @@ import { reportQuarters, quarterKey, quarterLabel } from '@/lib/quarters'
 import { createAdmin, createChapter, createChapterLead } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { fullText, renderApp } from '@/test/render'
+import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 import ChapterReportsOverviewPage from './page'
 
 const LONG_AGO = new Date('2026-01-01T00:00:00Z')
@@ -63,12 +64,23 @@ describe('the overview of plans and reports', () => {
     expect(await saved!.blob.text()).toContain(`${sent.name},${quarterKey(q)}`)
     click.mockRestore()
 
+    const release = holdNextFetch('admin/chapterReports/overview')
     await pick(quarterLabel(earlier))
+    // Until the other quarter arrives, the page still holds the last one's.
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeDisabled()
+    release()
     expect(await (await row(sent.name)).findByText('Late: not started')).toBeInTheDocument()
 
     localStorage.setItem('authToken', 'stale')
     await userEvent.click(screen.getByRole('button', { name: 'Download CSV' }))
     expect(await screen.findByText('Unauthorized')).toBeInTheDocument()
+  })
+
+  it('offers another try when it could not load', async () => {
+    failNextFetch('admin/chapterReports/overview')
+    await renderApp(<ChapterReportsOverviewPage />, { as: await createAdmin() })
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Totals' })).toBeInTheDocument()
   })
 
   it("turns away a chapter's lead", async () => {
