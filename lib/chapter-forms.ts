@@ -269,6 +269,10 @@ export const ReportAnswersSchema = answersSchema<ReportTextKey>(REPORT_TEXTS)
 export type PlanAnswers = z.output<typeof PlanAnswersSchema>
 export type ReportAnswers = z.output<typeof ReportAnswersSchema>
 
+/** Whether a plan says anything at all; one with every answer cleared is no plan. */
+export const planSaysSomething = (plan: PlanAnswers) =>
+  PLAN_QUESTIONS.some((q) => plan[q.key] !== null)
+
 /** Whether a report says anything at all, which it must before it is submitted. */
 export const hasAnyAnswer = (a: ReportAnswers) =>
   [...REPORT_NUMBERS, ...REPORT_TEXTS].some((q) => a[q.key] !== null)

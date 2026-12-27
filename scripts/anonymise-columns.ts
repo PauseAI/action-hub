@@ -46,11 +46,12 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     risks: 'redact',
     assumptions: 'redact',
   },
+  // The numbers say as much about a chapter as the words do.
   chapter_reports: {
-    went_well: 'redact',
-    did_not_go_well: 'redact',
-    global_support: 'redact',
-    anything_else: 'redact',
+    went_well: 'rows-deleted',
+    did_not_go_well: 'rows-deleted',
+    global_support: 'rows-deleted',
+    anything_else: 'rows-deleted',
   },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { NationalChapter } from '@/generated/prisma/client'
@@ -21,7 +21,9 @@ import ChapterReportsPage from './page'
 import ChapterReportPage from './[quarter]/page'
 
 let chapter: NationalChapter
-const quarters = reportQuarters(new Date())
+/** After Q3's deadline, before the end of Q4. */
+const NOW = new Date('2026-12-10T12:00:00Z')
+const quarters = reportQuarters(NOW)
 const inProgress = quarters[0]
 const ended = quarters[1]
 
@@ -41,7 +43,11 @@ const asksBeforeLeaving = () => {
 }
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   chapter = await createChapter({ createdAt: new Date('2026-01-01T00:00:00Z') })
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe("a chapter's plan and reports", () => {
@@ -67,7 +73,7 @@ describe("a chapter's plan and reports", () => {
 
     const lead = await createChapterLead(chapter, { name: 'Lea Lead' })
     await prisma.chapterPlan.create({
-      data: { nationalChapterId: chapter.id, updatedById: lead.id },
+      data: { nationalChapterId: chapter.id, missionFit: 'Here', updatedById: lead.id },
     })
     await prisma.chapterReport.create({
       data: { nationalChapterId: chapter.id, ...inProgress, submittedAt: new Date() },
@@ -79,7 +85,9 @@ describe("a chapter's plan and reports", () => {
   })
 
   it('offers an existing plan to update', async () => {
-    await prisma.chapterPlan.create({ data: { nationalChapterId: chapter.id } })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, missionFit: 'Here' },
+    })
     await renderApp(home(), { as: await createChapterDeputy(chapter) })
     expect(await screen.findByRole('link', { name: 'Update plan' })).toBeInTheDocument()
   })
@@ -195,6 +203,7 @@ describe('the report form', () => {
     expect(await screen.findByText(/^Submitted .* by Lea Lead$/)).toBeInTheDocument()
     expect(await reportRow()).toMatchObject({ estimated: [], submittedAt: expect.any(Date) })
 
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'))
     await userEvent.clear(screen.getByLabelText('Total attendees'))
     await userEvent.type(screen.getByLabelText('Total attendees'), '85')
     await userEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
@@ -238,6 +247,27 @@ describe('the report form', () => {
     expect(
       await screen.findByRole('heading', { name: 'This page could not load' }),
     ).toBeInTheDocument()
+  })
+
+  it('counts estimates put back as they were as no change', async () => {
+    await prisma.chapterReport.create({
+      data: {
+        nationalChapterId: chapter.id,
+        ...ended,
+        attendees: 80,
+        mediaHits: 2,
+        estimated: ['attendees', 'mediaHits'],
+      },
+    })
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    const attendees = await screen.findByRole('checkbox', {
+      name: 'Total attendees is an estimate',
+    })
+    await userEvent.click(attendees)
+    expect(asksBeforeLeaving()).toBe(true)
+    await userEvent.click(attendees)
+    expect(attendees).toBeChecked()
+    expect(asksBeforeLeaving()).toBe(false)
   })
 
   it('saves a draft, never submits, when Enter is pressed in a field', async () => {
