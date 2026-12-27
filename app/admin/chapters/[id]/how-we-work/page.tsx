@@ -12,12 +12,11 @@ import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
 import { NO_NAMES_NOTICE } from '@/lib/chapter-forms'
 import {
-  NOTHING_YET,
-  OTHER_TOOL,
   TOOL_LINK_MAX,
   TOOL_NAME_MAX,
   TOOL_NOTE_MAX,
   ToolAnswersSchema,
+  asksFor,
   purposes,
   toolOptions,
   type PurposeKey,
@@ -66,15 +65,20 @@ type Values = Record<PurposeKey, Fields>
 
 const valuesOf = ({ tools }: Tools) =>
   Object.fromEntries(
-    tools.map(({ purpose, answer }) => [
-      purpose,
-      {
-        tool: answer?.tool ?? '',
-        otherName: answer?.otherName ?? '',
-        link: answer?.link ?? '',
-        note: answer?.note ?? '',
-      },
-    ]),
+    purposes.map((purpose) => {
+      const answer = tools.find((t) => t.purpose === purpose.key)?.answer
+      // A tool since dropped from the list is asked for again.
+      const offered = toolOptions(purpose).some((o) => o.value === answer?.tool)
+      return [
+        purpose.key,
+        {
+          tool: offered ? answer?.tool : '',
+          otherName: answer?.otherName ?? '',
+          link: answer?.link ?? '',
+          note: answer?.note ?? '',
+        },
+      ]
+    }),
   ) as Values
 
 function ToolsForm({ data }: { data: Tools }) {
@@ -101,7 +105,17 @@ function ToolsForm({ data }: { data: Tools }) {
 
   const submit = () => {
     const answers = Object.fromEntries(
-      Object.entries(values).map(([purpose, v]) => [purpose, v.tool ? v : null]),
+      purposes.map((purpose) => {
+        const v = values[purpose.key]
+        const asked = asksFor(purpose, v.tool)
+        // What was typed in a field since hidden is neither checked nor sent.
+        const shown = {
+          ...v,
+          otherName: asked.otherName ? v.otherName : '',
+          link: asked.link ? v.link : '',
+        }
+        return [purpose.key, v.tool ? shown : null]
+      }),
     )
     const parsed = ToolAnswersSchema.safeParse(answers)
     if (parsed.success) {
@@ -133,6 +147,7 @@ function ToolsForm({ data }: { data: Tools }) {
         {purposes.map((purpose) => {
           const { key } = purpose
           const value = values[key]
+          const asked = asksFor(purpose, value.tool)
           const field = (name: keyof Fields, label: string, max: number) => {
             const id = `${key}-${name}`
             return (
@@ -186,11 +201,8 @@ function ToolsForm({ data }: { data: Tools }) {
                     ))}
                   </Select>
                 </div>
-                {value.tool === OTHER_TOOL && field('otherName', 'Its name', TOOL_NAME_MAX)}
-                {value.tool &&
-                  value.tool !== NOTHING_YET &&
-                  !purpose.noLink &&
-                  field('link', 'Link (optional)', TOOL_LINK_MAX)}
+                {asked.otherName && field('otherName', 'Its name', TOOL_NAME_MAX)}
+                {value.tool && asked.link && field('link', 'Link (optional)', TOOL_LINK_MAX)}
                 {value.tool && field('note', 'Note (optional)', TOOL_NOTE_MAX)}
               </div>
             </section>

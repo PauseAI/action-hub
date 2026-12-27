@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { createAdmin, createChapter, createChapterLead, createMember } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
+import { failNextFetch } from '@/test/rpc-fetch'
 import ChapterTools from '@/components/ChapterTools'
 import HowWeWorkPage from './page'
 
@@ -67,6 +68,28 @@ describe('the how we work form', () => {
     expect(link).toBeValid()
   })
 
+  it('ignores what was typed in a field since hidden', async () => {
+    await renderApp(page(), { as: await createChapterLead(chapter) })
+    await choose('Events', 'Other')
+    await userEvent.type((await group('Events')).getByLabelText('Its name'), 'discord.gg/abc')
+    await userEvent.type((await group('Events')).getByLabelText(/^Link/), 'lu.ma/x')
+    await choose('Events', 'Nothing yet')
+    await save()
+    expect(await screen.findByText('Saved how you work')).toBeInTheDocument()
+    expect(await rows()).toMatchObject([{ tool: 'nothing_yet', otherName: null, link: null }])
+  })
+
+  it('asks again for a tool since dropped from the list', async () => {
+    await prisma.chapterTool.create({
+      data: { nationalChapterId: chapter.id, purpose: 'chat', tool: 'icq' },
+    })
+    await renderApp(page(), { as: await createChapterLead(chapter) })
+    expect((await group('Chat')).getByLabelText('What you use')).toHaveValue('')
+    await choose('Events', 'Luma')
+    await save()
+    expect(await screen.findByText('Saved how you work')).toBeInTheDocument()
+  })
+
   it('keeps what was typed when someone else saved first', async () => {
     await renderApp(page(), { as: await createChapterLead(chapter) })
     await choose('Chat', 'Signal')
@@ -120,6 +143,12 @@ describe('who may see how a chapter works', () => {
     const other = await createChapter()
     await renderApp(<ChapterTools chapterId={other.id} />, { as: await createChapterLead(other) })
     expect(await screen.findByRole('link', { name: 'Fill in how we work' })).toBeInTheDocument()
+  })
+
+  it('says on the chapter page when it could not load', async () => {
+    failNextFetch('admin/chapterReports/tools')
+    await renderApp(<ChapterTools chapterId={chapter.id} />, { as: await createAdmin() })
+    expect(await screen.findByText(/^This could not load/)).toBeInTheDocument()
   })
 
   it("turns a member away, and shows another chapter's lead nothing", async () => {

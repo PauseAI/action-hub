@@ -11,8 +11,18 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 
 /** How a chapter works, on its page: what it uses for each purpose and where to find it. */
 export default function ChapterTools({ chapterId }: { chapterId: number }) {
-  const { data } = useQuery(orpc.admin.chapterReports.tools.queryOptions({ input: { chapterId } }))
-  if (!data) return null
+  const { data, error } = useQuery(
+    orpc.admin.chapterReports.tools.queryOptions({ input: { chapterId } }),
+  )
+  if (!data) {
+    if (!error) return null
+    return (
+      <section className={`card ${SECTION_CARD} mb-5`}>
+        <H2 className="mt-0">How we work</H2>
+        <P className="m-0">This could not load. Reload the page to try again.</P>
+      </section>
+    )
+  }
   const { chapter, tools, updatedAt } = data
   return (
     <section className={`card ${SECTION_CARD} mb-5`}>

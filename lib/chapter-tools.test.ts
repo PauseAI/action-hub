@@ -49,7 +49,22 @@ describe('what a chapter may answer', () => {
     expect(problem('chat', answer('signal', { note: 'See http://example.org/join' }))).toBe(
       `chat.note: ${NO_INVITES}`,
     )
-    expect(problem('chat', answer('signal', { note: 'One group per city' }))).toBeUndefined()
+    for (const address of [
+      'https://a.example/x',
+      'pause.zulipchat.com/join/x',
+      'zulip.example/x',
+    ]) {
+      expect(problem('chat', answer('other', { otherName: address })), address).toBe(
+        `chat.otherName: ${NO_INVITES}`,
+      )
+      expect(problem('chat', answer('signal', { note: `At ${address}` })), address).toBe(
+        `chat.note: ${NO_INVITES}`,
+      )
+    }
+    expect(problem('chat', answer('other', { otherName: 'Element.io' }))).toBeUndefined()
+    expect(
+      problem('chat', answer('signal', { note: 'One group per city, e.g. the capital.' })),
+    ).toBeUndefined()
   })
 
   it('takes only plain https links', () => {
@@ -58,6 +73,9 @@ describe('what a chapter may answer', () => {
       'http://example.org',
       'example.org',
       'https://me:secret@example.org',
+      'https:example.org/x',
+      'https:/example.org/x',
+      'https://',
     ]) {
       expect(problem('website', answer('wix', { link })), link).toBe(
         'website.link: Give a full address starting with https://',

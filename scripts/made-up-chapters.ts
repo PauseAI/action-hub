@@ -16,6 +16,7 @@ type MadeUpChapter = {
   country: string
   plan: Record<string, string> | null
   reports: MadeUpReport[]
+  /** One with a link has a note or name too, which is how `dropRedacted` finds it. */
   tools: Record<string, string>[]
 }
 
@@ -80,7 +81,12 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
       { purpose: 'chat', tool: 'signal', note: 'One group for each city, and one for organisers.' },
       { purpose: 'tasks', tool: 'action_hub' },
       { purpose: 'meeting_notes', tool: 'google_docs', note: 'In the shared folder, by date.' },
-      { purpose: 'events', tool: 'luma', link: 'https://events.example.org/ruritania' },
+      {
+        purpose: 'events',
+        tool: 'luma',
+        link: 'https://events.example.org/ruritania',
+        note: 'Every public event is listed there.',
+      },
       {
         purpose: 'website',
         tool: 'other',

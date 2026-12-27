@@ -120,10 +120,24 @@ const text = (max: number) =>
     .transform((v) => v || null)
     .nullable()
 
+/** A whole address: without the slashes, a browser would open it as one of our own pages. */
 function isPlainHttps(value: string): boolean {
-  const url = URL.parse(value)
-  return url?.protocol === 'https:' && !url.username && !url.password
+  if (!/^https:\/\//i.test(value) || !URL.canParse(value)) return false
+  const { username, password } = new URL(value)
+  return !username && !password
 }
+
+/**
+ * Text holding an address of any kind: one with its https://, one with a page after it, or a
+ * host of three parts. A tool named after its site, such as "Element.io", is not one.
+ */
+const ANY_ADDRESS = /https?:\/\/|[a-z0-9-]\.[a-z]{2,}\/|[a-z0-9-]+\.[a-z0-9-]+\.[a-z]{2,}/i
+
+/** The fields asked for once `tool` is chosen; the note always is. */
+export const asksFor = (purpose: Purpose, tool: string) => ({
+  otherName: tool === OTHER_TOOL,
+  link: tool !== NOTHING_YET && !purpose.noLink,
+})
 
 function toolAnswer(purpose: Purpose) {
   return z
@@ -141,12 +155,14 @@ function toolAnswer(purpose: Purpose) {
         ctx.addIssue({ code: 'custom', path: [field], message })
       if (a.tool === OTHER_TOOL && !a.otherName) refuse('otherName', 'Say what you use')
       if (purpose.noLink && a.link) refuse('link', NO_INVITES)
-      if (purpose.noLink && a.note && /https?:\/\//i.test(a.note)) refuse('note', NO_INVITES)
+      for (const field of ['otherName', 'note'] as const) {
+        if (purpose.noLink && ANY_ADDRESS.test(a[field] ?? '')) refuse(field, NO_INVITES)
+      }
     })
     .transform((a) => ({
       ...a,
-      otherName: a.tool === OTHER_TOOL ? a.otherName : null,
-      link: a.tool === NOTHING_YET ? null : a.link,
+      otherName: asksFor(purpose, a.tool).otherName ? a.otherName : null,
+      link: asksFor(purpose, a.tool).link ? a.link : null,
     }))
     .nullable()
 }
