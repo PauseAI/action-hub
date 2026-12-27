@@ -59,3 +59,4 @@ A script that reruns one suspect file under the same parallel load (all unit fil
 - 2026-12-16: a dependency-only security PR: `check-all` failed e2e `52` again (the offline page not shown within 60 s), its second hit in three days; 8/8 alone
 - 2026-12-22 (x2): admin test email: `check-all`, run beside a dev server and a review, failed about ten unrelated component test files that all passed in the next full unit run; the full e2e run then failed three `06` tests (a status button, a toast and a triage card not shown within 10 s), 8/8 alone, CI green
 - 2026-12-27: chapter-plan-and-reports: `check-all` at load average 32, beside a dev server, failed three tests in e2e `59` (a clicked link not followed, a menu not closed, within 10 s); 8/8 alone
+- 2026-12-27: chapter-how-we-work: `check-all` at load average about 20 failed one test in e2e `07` (a clicked Review link not followed within 10 s), in a change touching no project code; 8/8 alone
