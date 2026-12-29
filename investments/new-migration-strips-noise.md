@@ -25,3 +25,4 @@ Size: S. Kind: small fix.
 - 2026-12-14: the team deputies enum migration carried the `schema_migrations` line
 - 2026-12-14: the team invites migration carried the `schema_migrations` line
 - 2026-12-27: the chapter plans and reports migration carried the `schema_migrations` line
+- 2026-12-29: the chapter plan versions migration carried the `schema_migrations` line, and would have dropped a table the local database had from the branch stacked on this one

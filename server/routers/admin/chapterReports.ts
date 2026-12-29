@@ -8,6 +8,7 @@ import {
   REPORT_NUMBERS,
   REPORT_TEXTS,
   ReportAnswersSchema,
+  changedAnswers,
   hasAnyAnswer,
   planSaysSomething,
   reportStatus,
@@ -33,11 +34,13 @@ const reportInput = chapterInput.extend({ quarter: z.string() })
 /** When the copy being saved was last updated, or null for a form nobody has saved yet. */
 const basedOn = z.date().nullable()
 
+const planInput = chapterInput.extend({ basedOn, answers: PlanAnswersSchema })
+
 const selectOf = <K extends string>(questions: readonly { key: K }[]) =>
   Object.fromEntries(questions.map((q) => [q.key, true])) as Record<K, true>
 
 const lastEdit = { updatedAt: true, updatedBy: { select: { name: true } } } as const
-const planSelect = { ...selectOf(PLAN_QUESTIONS), ...lastEdit }
+const planSelect = { ...selectOf(PLAN_QUESTIONS), ...lastEdit, id: true, publishedAt: true }
 const reportSelect = {
   ...selectOf(REPORT_NUMBERS),
   ...selectOf(REPORT_TEXTS),
@@ -89,6 +92,44 @@ const changedMeanwhile = () =>
       'Someone else saved this while you were editing. Copy anything you need, then reload to see their version.',
   })
 
+/** Has other changes to a chapter's plan wait until `tx` ends, so what it reads stays true. */
+const lockChapter = (tx: Prisma.TransactionClient, chapterId: number) =>
+  tx.$queryRaw`SELECT id FROM national_chapters WHERE id = ${chapterId} FOR UPDATE`
+
+/** A chapter's current plan and the draft of its next one, each null where there is none. */
+async function plansOf(tx: Pick<Prisma.TransactionClient, 'chapterPlan'>, chapterId: number) {
+  const where = { nationalChapterId: chapterId }
+  const current = await tx.chapterPlan.findFirst({
+    where: { ...where, publishedAt: { not: null } },
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+    select: planSelect,
+  })
+  const draft = await tx.chapterPlan.findFirst({
+    where: { ...where, publishedAt: null },
+    select: planSelect,
+  })
+  return { current, draft }
+}
+
+/**
+ * Runs a change to a chapter's plan, unless someone has changed it since the caller's copy:
+ * `basedOn` is when the draft was last saved or, with no draft, when the current plan was
+ * published.
+ */
+function changePlan<T>(
+  chapterId: number,
+  basedOn: Date | null,
+  change: (tx: Prisma.TransactionClient, plans: Awaited<ReturnType<typeof plansOf>>) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await lockChapter(tx, chapterId)
+    const plans = await plansOf(tx, chapterId)
+    const latest = plans.draft ?? plans.current
+    if (latest?.updatedAt.getTime() !== basedOn?.getTime()) throw changedMeanwhile()
+    return change(tx, plans)
+  })
+}
+
 /**
  * Runs a save that must not overwrite one the caller has not seen. `create` makes the first row
  * and `update` changes the row last updated at `basedOn`, returning how many it matched.
@@ -119,20 +160,31 @@ const startedReport = <R extends Omit<ReportAnswers, 'estimated'> & { submittedA
 
 /** Every chapter's standing for one quarter, and what the submitted reports add up to. */
 async function overviewOf(quarter: Quarter, now: Date) {
+  const drafts = await prisma.chapterPlan.findMany({
+    where: { publishedAt: null },
+    select: { nationalChapterId: true },
+  })
+  const drafting = new Set(drafts.map((d) => d.nationalChapterId))
   const chapters = await prisma.nationalChapter.findMany({
     orderBy: { name: 'asc' },
     select: {
       id: true,
       name: true,
       createdAt: true,
-      plan: { select: planSelect },
+      plans: {
+        where: { publishedAt: { not: null } },
+        orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+        select: planSelect,
+      },
       reports: { where: quarter, select: reportSelect },
     },
   })
-  const rows = chapters.map(({ reports: [report], plan, ...chapter }) => ({
+  const rows = chapters.map(({ reports: [report], plans: [plan], ...chapter }) => ({
     id: chapter.id,
     name: chapter.name,
-    planUpdatedAt: plan && planSaysSomething(plan) ? plan.updatedAt : null,
+    planUpdatedAt: plan && planSaysSomething(plan) ? plan.publishedAt : null,
+    planDrafted: drafting.has(chapter.id),
     status: reportStatus(quarter, chapter, startedReport(report), now),
     // A draft is read on its own page; its answers are unfinished, so they count nowhere.
     submitted: report?.submittedAt ? report : null,
@@ -157,22 +209,18 @@ export const adminChapterReportsRouter = {
   forChapter: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
     const now = new Date()
     const chapter = await readableChapter(context.access, input.chapterId)
-    const [plan, reports] = await Promise.all([
-      prisma.chapterPlan.findUnique({
-        where: { nationalChapterId: chapter.id },
-        select: planSelect,
-      }),
-      prisma.chapterReport.findMany({
-        where: { nationalChapterId: chapter.id },
-        select: { ...reportSelect, year: true, quarter: true },
-      }),
-    ])
+    const { current, draft } = await plansOf(prisma, chapter.id)
+    const reports = await prisma.chapterReport.findMany({
+      where: { nationalChapterId: chapter.id },
+      select: { ...reportSelect, year: true, quarter: true },
+    })
     return {
       chapter,
       plan:
-        plan && planSaysSomething(plan)
-          ? { updatedAt: plan.updatedAt, updatedBy: plan.updatedBy }
+        current && planSaysSomething(current)
+          ? { publishedAt: current.publishedAt, updatedBy: current.updatedBy }
           : null,
+      draft: draft && { updatedAt: draft.updatedAt, updatedBy: draft.updatedBy },
       quarters: reportQuarters(now).map((q) => {
         const report = startedReport(
           reports.find((r) => r.year === q.year && r.quarter === q.quarter),
@@ -187,28 +235,76 @@ export const adminChapterReportsRouter = {
     }
   }),
 
+  /** A chapter's current plan, the draft of its next one, and every version published. */
   plan: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
     const chapter = await readableChapter(context.access, input.chapterId)
-    const plan = await prisma.chapterPlan.findUnique({
-      where: { nationalChapterId: chapter.id },
-      select: planSelect,
+    const published = await prisma.chapterPlan.findMany({
+      where: { nationalChapterId: chapter.id, publishedAt: { not: null } },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, publishedAt: true, updatedBy: { select: { name: true } } },
     })
-    return { chapter, plan }
+    return { chapter, ...(await plansOf(prisma, chapter.id)), history: published }
   }),
 
-  savePlan: staffProcedure
-    .input(chapterInput.extend({ basedOn, answers: PlanAnswersSchema }))
+  /** One version of a chapter's plan, published or the draft. */
+  planVersion: staffProcedure
+    .input(chapterInput.extend({ versionId: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const chapter = await readableChapter(context.access, input.chapterId)
+      const version = await prisma.chapterPlan.findFirst({
+        where: { id: input.versionId, nationalChapterId: chapter.id },
+        select: planSelect,
+      })
+      if (!version) throw new ORPCError('NOT_FOUND', { message: 'Version not found' })
+      return { chapter, version }
+    }),
+
+  /** Saves the chapter's one draft, leaving its current plan as it is. */
+  savePlanDraft: staffProcedure.input(planInput).handler(async ({ input, context }) => {
+    const chapter = await editableChapter(context.access, input.chapterId)
+    const updatedAt = new Date()
+    const data = { ...input.answers, updatedById: context.volunteer.id, updatedAt }
+    await changePlan(chapter.id, input.basedOn, (tx, { draft }) =>
+      draft
+        ? tx.chapterPlan.update({ where: { id: draft.id }, data })
+        : tx.chapterPlan.create({ data: { nationalChapterId: chapter.id, ...data } }),
+    )
+    return { message: 'Draft saved', updatedAt }
+  }),
+
+  /** Makes these answers the chapter's current plan, using up its draft if it has one. */
+  publishPlan: staffProcedure.input(planInput).handler(async ({ input, context }) => {
+    const chapter = await editableChapter(context.access, input.chapterId)
+    const now = new Date()
+    const data = {
+      ...input.answers,
+      updatedById: context.volunteer.id,
+      updatedAt: now,
+      publishedAt: now,
+    }
+    await changePlan(chapter.id, input.basedOn, (tx, { current, draft }) => {
+      if (changedAnswers(current, input.answers).length === 0) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: 'Nothing has changed since the published plan',
+        })
+      }
+      return draft
+        ? tx.chapterPlan.update({ where: { id: draft.id }, data })
+        : tx.chapterPlan.create({ data: { nationalChapterId: chapter.id, ...data } })
+    })
+    return { message: 'Plan published' }
+  }),
+
+  discardPlanDraft: staffProcedure
+    .input(chapterInput.extend({ basedOn }))
     .handler(async ({ input, context }) => {
       const chapter = await editableChapter(context.access, input.chapterId)
-      const now = new Date()
-      const data = { ...input.answers, updatedById: context.volunteer.id, updatedAt: now }
-      const where = { nationalChapterId: chapter.id }
-      await saveUnlessChanged(
-        input.basedOn,
-        () => prisma.chapterPlan.create({ data: { ...where, ...data } }),
-        (updatedAt) => prisma.chapterPlan.updateMany({ where: { ...where, updatedAt }, data }),
+      await changePlan(chapter.id, input.basedOn, (tx) =>
+        tx.chapterPlan.deleteMany({
+          where: { nationalChapterId: chapter.id, publishedAt: null },
+        }),
       )
-      return { message: 'Plan saved', updatedAt: now }
+      return { message: 'Draft discarded' }
     }),
 
   report: staffProcedure.input(reportInput).handler(async ({ input, context }) => {

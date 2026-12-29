@@ -7,6 +7,7 @@ import {
   REPORT_NUMBERS,
   REPORT_TEXTS,
   ReportAnswersSchema,
+  changedAnswers,
   hasAnyAnswer,
   reportStatus,
   reportStatusLabel,
@@ -32,7 +33,7 @@ describe('the forms and their tables', () => {
     const snake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const common = ['id', 'national_chapter_id', 'updated_by_id', 'created_at', 'updated_at']
     expect(PLAN_QUESTIONS.map((q) => snake(q.key)).sort()).toEqual(
-      await answerColumns('chapter_plans', common),
+      await answerColumns('chapter_plans', [...common, 'published_at']),
     )
     const reportOwn = [...common, 'year', 'quarter', 'estimated', 'submitted_at', 'submitted_by_id']
     expect([...REPORT_NUMBERS, ...REPORT_TEXTS].map((q) => snake(q.key)).sort()).toEqual(
@@ -69,6 +70,22 @@ describe('plan answers', () => {
     expect(parsed.error?.issues[0].message).toBe(
       'What could block progress: 1000 characters or fewer',
     )
+  })
+})
+
+describe('what changed between two versions of a plan', () => {
+  const plan = (answers: object) => PlanAnswersSchema.parse({ ...blankPlan, ...answers })
+
+  it('names each answer added, changed or cleared, in the order asked', () => {
+    const before = plan({ missionFit: 'Host', risks: 'Apathy' })
+    const after = plan({ missionFit: 'Was host', countryContext: 'Election' })
+    expect(changedAnswers(before, after).map((c) => [c.label, c.change])).toEqual([
+      ['Why this country', 'changed'],
+      ['Country context', 'added'],
+      ['What could block progress', 'cleared'],
+    ])
+    expect(changedAnswers(before, before)).toEqual([])
+    expect(changedAnswers(null, plan({}))).toEqual([])
   })
 })
 

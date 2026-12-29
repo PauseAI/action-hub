@@ -37,11 +37,24 @@ test.describe('Chapter plans and reports', () => {
       await lead.getByLabel('Why this country').fill('It hosts the next summit.')
       await lead.getByLabel('Country context').fill('- Election in autumn')
       await snap(lead, 'plan being filled in')
-      await lead.getByRole('button', { name: 'Save plan' }).click()
-      await expect(getAlert(lead)).toContainText('Plan saved', { timeout: 10_000 })
+      await lead.getByRole('button', { name: 'Save draft' }).click()
+      await expect(lead.getByText(/^Draft last saved/)).toBeVisible({ timeout: 10_000 })
+      await lead.getByRole('button', { name: 'Publish changes' }).click()
+      const confirm = lead.getByRole('dialog', { name: 'Publish these changes?' })
+      await expect(confirm.getByRole('listitem')).toHaveText([
+        'Why this country: added',
+        'Country context: added',
+      ])
+      await snap(lead, 'publish plan confirm')
+      await confirm.getByRole('button', { name: 'Publish' }).click()
+      await expect(lead.getByRole('list', { name: 'History' })).toContainText('Current', {
+        timeout: 10_000,
+      })
+      await expect(lead.getByText('It hosts the next summit.')).toBeVisible()
+      await snap(lead, 'plan published')
 
       await lead.getByRole('main').getByRole('link', { name: 'Plan and reports' }).click()
-      await expect(lead.getByRole('link', { name: 'Update plan' })).toBeVisible()
+      await expect(lead.getByRole('link', { name: 'Open plan' })).toBeVisible()
       await lead.getByRole('link', { name: QUARTER_LABEL }).click()
       await lead.getByText('How to report well').click()
       await expect(lead.getByText(/Do not round up to look better/)).toBeVisible()
@@ -97,7 +110,12 @@ test.describe('Chapter plans and reports', () => {
   }) => {
     const chapterId = await ensureChapter(baseUrl, COUNTRY)
     const base = `${baseUrl}/admin/chapters/${chapterId}`
-    const pages = [`${base}/reports`, `${base}/plan`, `${base}/reports/${QUARTER}`]
+    const pages = [
+      `${base}/reports`,
+      `${base}/plan`,
+      `${base}/plan/edit`,
+      `${base}/reports/${QUARTER}`,
+    ]
     for (const url of [...pages, `${baseUrl}/admin/chapter-reports`]) {
       await volunteer.page.goto(url)
       await volunteer.page.waitForURL(/\/projects\?notice=/, { timeout: 10_000 })
@@ -122,7 +140,12 @@ test.describe('Chapter plans and reports', () => {
     try {
       await page.setViewportSize({ width: 390, height: 844 })
       const base = `${baseUrl}/admin/chapters/${chapterId}`
-      for (const url of [`${base}/reports`, `${base}/plan`, `${base}/reports/${QUARTER}`]) {
+      for (const url of [
+        `${base}/reports`,
+        `${base}/plan`,
+        `${base}/plan/edit`,
+        `${base}/reports/${QUARTER}`,
+      ]) {
         await page.goto(url)
         await expect(page.getByRole('heading', { level: 1 })).toContainText(OTHER_COUNTRY, {
           timeout: 10_000,

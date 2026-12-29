@@ -22,7 +22,7 @@ import {
   type ReportNumberKey,
 } from '@/lib/chapter-forms'
 import type { client } from '@/lib/client'
-import { formatDate, formatUtcDate } from '@/lib/format-date'
+import { formatDate, formatUtcDate, savedBy } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { useKeepUnsaved } from '@/lib/hooks/leaving'
 import { orpc } from '@/lib/orpc'
@@ -60,7 +60,7 @@ export default function ChapterReportPage({
         <ReportStatusBadge status={status} />
         <span className="text-text-light">
           {submittedAt
-            ? `Submitted ${formatDate(submittedAt)}${report.submittedBy ? ` by ${report.submittedBy.name}` : ''}${edited ? `, last edited ${formatDate(report.updatedAt)}` : ''}`
+            ? `Submitted ${savedBy(submittedAt, report.submittedBy)}${edited ? `, last edited ${formatDate(report.updatedAt)}` : ''}`
             : `Due ${formatUtcDate(quarter.dueDate)}`}
         </span>
       </div>

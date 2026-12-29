@@ -8,7 +8,7 @@ import ChapterFormPage, { ChapterFormUnavailable } from '@/components/ChapterFor
 import { H2 } from '@/components/Heading'
 import ReportStatusBadge from '@/components/ReportStatusBadge'
 import { P } from '@/components/Text'
-import { formatDate, formatUtcDate } from '@/lib/format-date'
+import { formatDate, formatUtcDate, savedBy } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -24,7 +24,7 @@ export default function ChapterReportsPage({ params }: { params: Promise<{ id: s
   if (loading || !user) return null
   if (!data) return <ChapterFormUnavailable error={error} />
 
-  const { chapter, plan, quarters } = data
+  const { chapter, plan, draft, quarters } = data
   const base = `/admin/chapters/${chapter.id}`
   return (
     <ChapterFormPage
@@ -41,12 +41,15 @@ export default function ChapterReportsPage({ params }: { params: Promise<{ id: s
         <H2 className="mt-0">Chapter plan</H2>
         <P>
           {plan
-            ? `Last updated ${formatDate(plan.updatedAt)}${plan.updatedBy ? ` by ${plan.updatedBy.name}` : ''}.`
-            : 'Not started yet.'}
+            ? `Published ${savedBy(plan.publishedAt!, plan.updatedBy)}.`
+            : 'None published yet.'}{' '}
+          {draft && `Draft last saved ${savedBy(draft.updatedAt, draft.updatedBy)}.`}
         </P>
-        {(plan || chapter.canEdit) && (
-          <Button href={`${base}/plan`} variant={plan ? 'outline' : 'primary'}>
-            {!chapter.canEdit ? 'Read plan' : plan ? 'Update plan' : 'Start plan'}
+        {!plan && !draft && chapter.canEdit ? (
+          <Button href={`${base}/plan/edit`}>Start plan</Button>
+        ) : (
+          <Button href={`${base}/plan`} variant="outline">
+            Open plan
           </Button>
         )}
       </section>
