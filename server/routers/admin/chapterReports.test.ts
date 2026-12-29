@@ -80,7 +80,7 @@ describe('a chapter plan', () => {
     const { plan } = await reportsAs(deputy).plan({ chapterId })
     expect(plan).toMatchObject({
       missionFit: 'Summit host',
-      countryContext: 'One\nTwo',
+      countryContext: 'One\n\nTwo',
       risks: null,
       updatedBy: { name: 'Lea Lead' },
     })
@@ -237,6 +237,27 @@ describe('a quarterly report', () => {
     ])
   })
 
+  it('is not started while every answer is blank', async () => {
+    const chapter = await oldChapter()
+    const lead = reportsAs(await createChapterLead(chapter))
+    const at = { chapterId: chapter.id, quarter: Q3 }
+    const states = async () => {
+      const overview = await reportsAs(await createAdmin()).overview({ quarter: Q3 })
+      const { quarters } = await lead.forChapter({ chapterId: chapter.id })
+      return [
+        (await lead.report(at)).status.state,
+        quarters.find((q) => q.key === Q3)?.status.state,
+        overview.chapters.find((c) => c.id === chapter.id)?.status.state,
+      ]
+    }
+    const save = (basedOn: Date | null, answers: ReportInput) =>
+      lead.saveReport({ ...at, basedOn, submit: false, answers })
+    const { updatedAt } = await save(null, reportOf())
+    expect(await states()).toEqual(['not_started', 'not_started', 'not_started'])
+    await save(updatedAt, reportOf({ mediaHits: 0 }))
+    expect(await states()).toEqual(['draft', 'draft', 'draft'])
+  })
+
   it('waits for the quarter to end before it can be submitted', async () => {
     const chapter = await oldChapter()
     const lead = reportsAs(await createChapterLead(chapter))
@@ -274,7 +295,12 @@ describe('a quarterly report', () => {
     const chapter = await oldChapter()
     const lead = reportsAs(await createChapterLead(chapter))
     const at = { chapterId: chapter.id, quarter: Q3 }
-    await lead.saveReport({ ...at, basedOn: null, submit: false, answers: reportOf() })
+    await lead.saveReport({
+      ...at,
+      basedOn: null,
+      submit: false,
+      answers: reportOf({ mediaHits: 2 }),
+    })
     await expect(
       lead.saveReport({
         ...at,

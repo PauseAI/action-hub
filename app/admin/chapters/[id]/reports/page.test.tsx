@@ -127,15 +127,17 @@ describe('the plan form', () => {
     expect(await screen.findByText('Not started yet.')).toBeInTheDocument()
     expect(asksBeforeLeaving()).toBe(false)
     await userEvent.type(screen.getByLabelText('Why this country'), 'Summit host')
-    await userEvent.type(screen.getByLabelText('Country context, bullet 1'), 'Coalition')
-    await userEvent.type(screen.getByLabelText('Country context, bullet 3'), 'Election')
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Country context' }),
+      '- Coalition{Enter}- Election',
+    )
     expect(screen.getByText('11 of 1000 characters')).toBeInTheDocument()
     expect(asksBeforeLeaving()).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Save plan' }))
     await screen.findByText('Plan saved')
     expect(await planRow()).toMatchObject({
       missionFit: 'Summit host',
-      countryContext: 'Coalition\nElection',
+      countryContext: '- Coalition\n- Election',
       risks: null,
     })
     await waitFor(() => expect(asksBeforeLeaving()).toBe(false))
@@ -143,6 +145,12 @@ describe('the plan form', () => {
     await userEvent.type(screen.getByLabelText('Assumptions to test'), 'Many')
     await userEvent.click(screen.getByRole('button', { name: 'Save plan' }))
     await waitFor(async () => expect((await planRow())?.assumptions).toBe('Many'))
+  })
+
+  it('reads as not started once every answer is cleared', async () => {
+    await prisma.chapterPlan.create({ data: { nationalChapterId: chapter.id } })
+    await renderApp(plan(), { as: await createChapterLead(chapter) })
+    expect(await screen.findByText('Not started yet.')).toBeInTheDocument()
   })
 
   it('keeps what was typed when someone else saved first', async () => {
@@ -169,7 +177,7 @@ describe('the plan form', () => {
     })
     await renderApp(plan(), { as: await createAdmin() })
     expect(await screen.findByText('Summit host')).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['One', 'Two'])
+    expect(screen.getByText(/One\s+Two/)).toHaveClass('whitespace-pre-line')
     expect(screen.getAllByText('Not answered')).toHaveLength(7)
     expect(screen.getByText(/by Lea Lead\.$/)).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
@@ -210,6 +218,16 @@ describe('the report form', () => {
     expect(await screen.findByText(/, last edited /)).toBeInTheDocument()
     expect(await reportRow()).toMatchObject({ attendees: 85, submittedAt: expect.any(Date) })
     expect(screen.queryByRole('button', { name: 'Submit report' })).toBeNull()
+  })
+
+  it('keeps the reporting guidance folded away until asked for', async () => {
+    await renderApp(report(), { as: await createChapterLead(chapter) })
+    const summary = await screen.findByText('How to report well')
+    const guidance = summary.closest('details')!
+    expect(guidance).not.toHaveAttribute('open')
+    await userEvent.click(summary)
+    expect(guidance).toHaveAttribute('open')
+    expect(within(guidance).getByText(/used in public only as totals/)).toBeVisible()
   })
 
   it('offers only a draft until the quarter ends', async () => {

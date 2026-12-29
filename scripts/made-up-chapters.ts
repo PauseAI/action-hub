@@ -27,7 +27,7 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
       mission_fit:
         'Ruritania hosts the next regional technology summit and chairs its working group on AI. Its parliament is small, so a few well-prepared meetings go a long way.',
       country_context:
-        'Coalition government, with a technology minister who answers letters\nGeneral election expected next autumn\nActive digital rights network in the capital\nTwo national papers cover AI every week',
+        '- Coalition government, with a technology minister who answers letters\n- General election expected next autumn\n- Active digital rights network in the capital\n- Two national papers cover AI every week',
       policy_in_force: 'A data protection act, and voluntary guidance on AI for public bodies.',
       policy_active_now:
         'A bill on automated decisions is in committee. Written evidence closes in March.',
@@ -61,6 +61,7 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
           went_well: 'Our first march in the capital, and a meeting with the committee chair.',
           did_not_go_well: 'Too few stewards on the day, so two people did everything.',
           global_support: 'A printable leaflet we can translate ourselves.',
+          anything_else: 'Press coverage of the march: https://news.example.org/ruritania-march',
         },
       },
       {
@@ -99,7 +100,7 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
     country: 'Genovia',
     plan: {
       mission_fit: 'A small country with an outsized voice in international talks.',
-      country_context: 'Stable government\nNo AI law yet',
+      country_context: '- Stable government\n- No AI law yet',
     },
     reports: [
       {

@@ -41,11 +41,8 @@ describe('the forms and their tables', () => {
   })
 
   it('never ask for more text than any procedure accepts', () => {
-    for (const { max, bullets = 1 } of [...PLAN_QUESTIONS, ...REPORT_TEXTS] as {
-      max: number
-      bullets?: number
-    }[]) {
-      expect((max + 1) * bullets).toBeLessThanOrEqual(DEFAULT_MAX_STRING)
+    for (const { key, max } of [...PLAN_QUESTIONS, ...REPORT_TEXTS]) {
+      expect(max, key).toBeLessThanOrEqual(DEFAULT_MAX_STRING)
     }
   })
 })
@@ -56,16 +53,14 @@ describe('plan answers', () => {
     expect(parsed).toMatchObject({ missionFit: 'Here', risks: null, assumptions: null })
   })
 
-  it('keeps bullets one per line, and holds them to five short ones', () => {
-    const bullets = (countryContext: string) =>
-      PlanAnswersSchema.safeParse({ ...blankPlan, countryContext })
-    expect(bullets(' one \n\n two ').data?.countryContext).toBe('one\ntwo')
-    expect(bullets(' \n ').data?.countryContext).toBeNull()
-    expect(bullets('1\n2\n3\n4\n5\n6').error?.issues[0].message).toBe(
-      'Country context: 5 bullets or fewer',
-    )
-    expect(bullets('x'.repeat(201)).error?.issues[0].message).toBe(
-      'Country context: 200 characters or fewer in each bullet',
+  it('keeps an answer written as bullets as it was typed', () => {
+    const countryContext = '- One\n- Two\n\n- Three\n- Four\n- Five\n- Six'
+    const parse = (text: string) =>
+      PlanAnswersSchema.safeParse({ ...blankPlan, countryContext: text })
+    expect(parse(` ${countryContext}\n`).data?.countryContext).toBe(countryContext)
+    expect(parse('x'.repeat(1000)).success).toBe(true)
+    expect(parse('x'.repeat(1001)).error?.issues[0].message).toBe(
+      'Country context: 1000 characters or fewer',
     )
   })
 

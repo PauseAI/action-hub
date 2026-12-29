@@ -36,7 +36,7 @@ test.describe('Chapter plans and reports', () => {
       await lead.getByRole('link', { name: 'Open plan and reports' }).click()
       await lead.getByRole('link', { name: 'Start plan' }).click()
       await lead.getByLabel('Why this country').fill('It hosts the next summit.')
-      await lead.getByLabel('Country context, bullet 1').fill('Election in autumn')
+      await lead.getByLabel('Country context').fill('- Election in autumn')
       await snap(lead, 'plan being filled in')
       await lead.getByRole('button', { name: 'Save plan' }).click()
       await expect(getAlert(lead)).toContainText('Plan saved', { timeout: 10_000 })
@@ -44,6 +44,9 @@ test.describe('Chapter plans and reports', () => {
       await lead.getByRole('main').getByRole('link', { name: 'Plan and reports' }).click()
       await expect(lead.getByRole('link', { name: 'Update plan' })).toBeVisible()
       await lead.getByRole('link', { name: QUARTER_LABEL }).click()
+      await lead.getByText('How to report well').click()
+      await expect(lead.getByText(/Do not round up to look better/)).toBeVisible()
+      await snap(lead, 'reporting guidance open')
       await lead.getByRole('button', { name: 'Submit report' }).click()
       await expect(getAlert(lead)).toContainText('Answer at least one question', {
         timeout: 10_000,

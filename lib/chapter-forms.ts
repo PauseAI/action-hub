@@ -10,10 +10,8 @@ export type TextQuestion<K extends string = string> = {
   key: K
   label: string
   hint: string
-  /** The most characters the answer may hold; for bullets, the most in each. */
+  /** The most characters the answer may hold. */
   max: number
-  /** Answered as up to this many short bullets, stored one per line. */
-  bullets?: number
 }
 
 export type NumberQuestion<K extends string = string> = {
@@ -49,9 +47,8 @@ export const PLAN_SECTIONS = [
       {
         key: 'countryContext',
         label: 'Country context',
-        hint: 'Policy landscape, political moment, existing networks, media. Up to five short bullets.',
-        max: 200,
-        bullets: 5,
+        hint: 'Policy landscape, political moment, existing networks, media. Short bullets work well.',
+        max: 1000,
       },
     ],
   },
@@ -109,12 +106,17 @@ export const PLAN_SECTIONS = [
   },
 ] as const satisfies readonly Section[]
 
+/** Who counts as a decision maker, for the two numbers that ask about them. */
+export const DECISION_MAKERS =
+  'Decision makers are elected officials, ministers, senior civil servants, AI company CEOs and other influential public figures with the capacity to decide AI policy.'
+
+/** Each definition follows the KPI glossary chapters report by, so that quarters compare. */
 export const REPORT_NUMBERS = [
   {
     key: 'publicEvents',
     label: 'Public events held',
     definition:
-      'Events your chapter ran that anyone could attend, in person or online: protests, talks, stalls, socials. Not internal meetings.',
+      'Events open to the public, online or in person, with more than one volunteer taking part. Closed meetings do not count.',
   },
   {
     key: 'attendees',
@@ -125,36 +127,36 @@ export const REPORT_NUMBERS = [
   {
     key: 'activeVolunteers',
     label: 'Active volunteers',
-    definition: 'People who did at least one thing for the chapter during the quarter.',
+    definition:
+      'People who took at least one meaningful action, such as a lobbying email, an event or organising, in the last 30 days of the quarter.',
   },
   {
     key: 'volunteersChurned',
     label: 'Volunteers churned',
     definition:
-      'People active in the previous quarter who did nothing for the chapter in this one.',
+      'People who, at the end of the quarter, had not been active or responsive for over 45 days. Chatting on Discord does not count as active.',
   },
   {
     key: 'decisionMakerMeetings',
     label: 'Decision-maker meetings held',
-    definition:
-      'Meetings or calls with politicians, their staff, officials or regulators. Count each meeting once, however many attended.',
+    definition: `Planned meetings with decision makers or their staff, formal or informal, in person or online. Chance conversations do not count. ${DECISION_MAKERS}`,
   },
   {
     key: 'decisionMakerEmails',
     label: 'Emails sent to decision makers',
-    definition:
-      'Emails the chapter or its supporters sent to those people, including through email campaigns.',
+    definition: `Emails to decision makers, sent by hand or through a campaign tool. ${DECISION_MAKERS}`,
   },
   {
     key: 'mediaHits',
     label: 'Media hits',
     definition:
-      'Articles, broadcasts or podcasts by an outside outlet that mention the chapter. Not your own posts.',
+      'Mentions of PauseAI or its work that can be checked, in an article, a broadcast or a major online outlet.',
   },
   {
     key: 'partnersConfirmed',
     label: 'New partners confirmed',
-    definition: 'Organisations that agreed during the quarter to work with the chapter.',
+    definition:
+      'Outside organisations you formalised a relationship with during the quarter, with defined joint activities.',
   },
   {
     key: 'storiesCollected',
@@ -163,6 +165,18 @@ export const REPORT_NUMBERS = [
       'Personal accounts gathered with permission to use them. Give the number only, not the stories.',
   },
 ] as const satisfies readonly NumberQuestion[]
+
+/** How to fill in a report, shown folded away at the top of its form. */
+export const REPORTING_GUIDANCE = [
+  'We ask so that we can see progress across countries, learn what works, support chapters better, and give funders and partners accurate figures.',
+  'Use the same definitions and quarter dates each time.',
+  'Estimates are fine if you tick "Estimate". Do not round up to look better.',
+  'Where you can, link to evidence, such as press coverage or event photos, under "Anything else".',
+  'If you are stuck or running late, tell Global early. A partial report is better than none.',
+  'Use "How Global can support you better" to flag what is blocking you.',
+  "Leave out safeguarding or misconduct details, and private people's names.",
+  'Figures are used in public only as totals, unless your chapter agrees to be featured.',
+]
 
 export const REPORT_TEXTS = [
   {
@@ -186,7 +200,7 @@ export const REPORT_TEXTS = [
   {
     key: 'anythingElse',
     label: 'Anything else',
-    hint: 'Whatever the questions above missed.',
+    hint: 'Whatever the questions above missed, and links to evidence such as press coverage or event photos.',
     max: 1500,
   },
 ] as const satisfies readonly TextQuestion[]
@@ -202,34 +216,13 @@ export const PLAN_QUESTIONS: readonly TextQuestion<PlanKey>[] = PLAN_SECTIONS.fl
 /** The largest number a report takes: far above any real one, and within the column. */
 export const REPORT_NUMBER_MAX = 10_000_000
 
-/** An answer's bullets: its lines, without the empty ones. */
-export const bulletsOf = (answer: string | null): string[] =>
-  (answer ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-
-function textAnswer({ label, max, bullets }: TextQuestion) {
-  const blankToNull = (v: string) => v || null
-  if (!bullets) {
-    return z
-      .string()
-      .trim()
-      .max(max, `${label}: ${max} characters or fewer`)
-      .transform(blankToNull)
-      .nullable()
-  }
-  return z
+const textAnswer = ({ label, max }: TextQuestion) =>
+  z
     .string()
-    .transform((v) => bulletsOf(v))
-    .refine((lines) => lines.length <= bullets, `${label}: ${bullets} bullets or fewer`)
-    .refine(
-      (lines) => lines.every((line) => line.length <= max),
-      `${label}: ${max} characters or fewer in each bullet`,
-    )
-    .transform((lines) => blankToNull(lines.join('\n')))
+    .trim()
+    .max(max, `${label}: ${max} characters or fewer`)
+    .transform((v) => v || null)
     .nullable()
-}
 
 /** What a form accepts for `questions`: an answer to each, blank ones as null. */
 function answersSchema<K extends string>(questions: readonly TextQuestion<K>[]) {
@@ -274,7 +267,7 @@ export const planSaysSomething = (plan: PlanAnswers) =>
   PLAN_QUESTIONS.some((q) => plan[q.key] !== null)
 
 /** Whether a report says anything at all, which it must before it is submitted. */
-export const hasAnyAnswer = (a: ReportAnswers) =>
+export const hasAnyAnswer = (a: Omit<ReportAnswers, 'estimated'>) =>
   [...REPORT_NUMBERS, ...REPORT_TEXTS].some((q) => a[q.key] !== null)
 
 /**

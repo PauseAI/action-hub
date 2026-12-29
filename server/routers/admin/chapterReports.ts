@@ -12,6 +12,7 @@ import {
   planSaysSomething,
   reportStatus,
   reportStatusLabel,
+  type ReportAnswers,
 } from '@/lib/chapter-forms'
 import { ToolAnswersSchema, purposes, toolGaps } from '@/lib/chapter-tools'
 import { spreadsheetText, toCsv } from '@/lib/csv'
@@ -112,6 +113,11 @@ async function saveUnlessChanged(
   }
 }
 
+/** A report as its status sees it: a draft with every answer blank has not been started. */
+const startedReport = <R extends Omit<ReportAnswers, 'estimated'> & { submittedAt: Date | null }>(
+  report: R | null | undefined,
+) => (report && (report.submittedAt || hasAnyAnswer(report)) ? report : null)
+
 /** Every chapter's standing for one quarter, and what the submitted reports add up to. */
 async function overviewOf(quarter: Quarter, now: Date) {
   const chapters = await prisma.nationalChapter.findMany({
@@ -130,7 +136,7 @@ async function overviewOf(quarter: Quarter, now: Date) {
     name: chapter.name,
     planUpdatedAt: plan && planSaysSomething(plan) ? plan.updatedAt : null,
     toolGaps: toolGaps(tools),
-    status: reportStatus(quarter, chapter, report, now),
+    status: reportStatus(quarter, chapter, startedReport(report), now),
     // A draft is read on its own page; its answers are unfinished, so they count nowhere.
     submitted: report?.submittedAt ? report : null,
   }))
@@ -161,7 +167,7 @@ export const adminChapterReportsRouter = {
       }),
       prisma.chapterReport.findMany({
         where: { nationalChapterId: chapter.id },
-        select: { year: true, quarter: true, submittedAt: true, updatedAt: true },
+        select: { ...reportSelect, year: true, quarter: true },
       }),
     ])
     return {
@@ -171,7 +177,9 @@ export const adminChapterReportsRouter = {
           ? { updatedAt: plan.updatedAt, updatedBy: plan.updatedBy }
           : null,
       quarters: reportQuarters(now).map((q) => {
-        const report = reports.find((r) => r.year === q.year && r.quarter === q.quarter)
+        const report = startedReport(
+          reports.find((r) => r.year === q.year && r.quarter === q.quarter),
+        )
         return {
           ...describeQuarter(q, now),
           status: reportStatus(q, chapter, report, now),
@@ -267,7 +275,7 @@ export const adminChapterReportsRouter = {
     return {
       chapter,
       quarter: describeQuarter(quarter, now),
-      status: reportStatus(quarter, chapter, report, now),
+      status: reportStatus(quarter, chapter, startedReport(report), now),
       report,
     }
   }),

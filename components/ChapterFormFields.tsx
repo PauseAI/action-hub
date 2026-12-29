@@ -6,14 +6,9 @@ import FormLabel from '@/components/FormLabel'
 import { P } from '@/components/Text'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
-import {
-  REPORT_NUMBER_MAX,
-  bulletsOf,
-  type NumberQuestion,
-  type TextQuestion,
-} from '@/lib/chapter-forms'
+import { REPORT_NUMBER_MAX, type NumberQuestion, type TextQuestion } from '@/lib/chapter-forms'
 
-/** Answers as the fields hold them: text, with bullets one per line and '' for blank. */
+/** Answers as the fields hold them: text, with '' for blank. */
 export type FieldValues = Record<string, string>
 
 const Hint = ({ id, children }: { id: string; children: ReactNode }) => (
@@ -22,9 +17,9 @@ const Hint = ({ id, children }: { id: string; children: ReactNode }) => (
   </P>
 )
 
-/** One written question: a text box, or a line for each bullet. */
+/** One written question. */
 export function TextField({
-  question: { key, label, hint, max, bullets },
+  question: { key, label, hint, max },
   value,
   onChange,
 }: {
@@ -33,26 +28,6 @@ export function TextField({
   onChange: (value: string) => void
 }) {
   const hintId = `${key}-hint`
-  if (bullets) {
-    const lines = Array.from({ length: bullets }, (_, i) => value.split('\n')[i] ?? '')
-    return (
-      <fieldset aria-describedby={hintId} className="border-0 p-0 m-0 mb-5">
-        <legend className="font-medium mb-1.5 text-brand-text">{label}</legend>
-        <Hint id={hintId}>{hint}</Hint>
-        <div className="grid gap-2">
-          {lines.map((line, i) => (
-            <Input
-              key={i}
-              aria-label={`${label}, bullet ${i + 1}`}
-              maxLength={max}
-              value={line}
-              onChange={(e) => onChange(lines.with(i, e.target.value).join('\n'))}
-            />
-          ))}
-        </div>
-      </fieldset>
-    )
-  }
   return (
     <div className="mb-5">
       <FormLabel htmlFor={key}>{label}</FormLabel>
@@ -116,7 +91,7 @@ export function NumberField({
 
 /** A written answer to someone who may read it but not change it. */
 export function TextAnswer({
-  question: { label, bullets },
+  question: { label },
   value,
 }: {
   question: TextQuestion
@@ -126,17 +101,7 @@ export function TextAnswer({
     <div className="mb-5">
       <dt className="font-medium">{label}</dt>
       <dd className="m-0 whitespace-pre-line wrap-break-word">
-        {!value ? (
-          <span className="text-text-light">Not answered</span>
-        ) : bullets ? (
-          <ul className="m-0 pl-5 list-disc">
-            {bulletsOf(value).map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-        ) : (
-          value
-        )}
+        {value ?? <span className="text-text-light">Not answered</span>}
       </dd>
     </div>
   )

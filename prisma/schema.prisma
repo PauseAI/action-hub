@@ -266,7 +266,6 @@ model ChapterPlan {
   id                  Int      @id @default(autoincrement())
   nationalChapterId   Int      @unique @map("national_chapter_id")
   missionFit          String?  @map("mission_fit")
-  /// Up to five bullets, one per line.
   countryContext      String?  @map("country_context")
   policyInForce       String?  @map("policy_in_force")
   policyActiveNow     String?  @map("policy_active_now")

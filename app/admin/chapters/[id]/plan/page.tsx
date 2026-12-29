@@ -11,6 +11,7 @@ import {
   NO_NAMES_NOTICE,
   PLAN_QUESTIONS,
   PLAN_SECTIONS,
+  planSaysSomething,
   type PlanAnswers,
   type TextQuestion,
 } from '@/lib/chapter-forms'
@@ -43,7 +44,7 @@ export default function ChapterPlanPage({ params }: { params: Promise<{ id: stri
       title={`${chapter.name}: chapter plan`}
     >
       <P className="text-text-light">
-        {plan
+        {plan && planSaysSomething(plan)
           ? `Last updated ${formatDate(plan.updatedAt)}${plan.updatedBy ? ` by ${plan.updatedBy.name}` : ''}.`
           : 'Not started yet.'}
       </P>
