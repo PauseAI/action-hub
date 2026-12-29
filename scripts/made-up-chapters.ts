@@ -1,5 +1,4 @@
 import type { Client } from 'pg'
-import { COLUMN_TREATMENT, REDACTED } from './anonymise-columns'
 
 /**
  * Chapters of invented countries, with plans and reports in every state, so a preview or a dev
@@ -14,34 +13,59 @@ type MadeUpReport = {
 
 type MadeUpChapter = {
   country: string
-  plan: Record<string, string> | null
+  /** Its versions, oldest first; one with no `publishedAt` is the draft. */
+  plans: { savedAt: string; publishedAt: string | null; answers: Record<string, string> }[]
   reports: MadeUpReport[]
   tools: Record<string, string>[]
 }
 
-/** Answers are keyed by column. */
+/** Answers here and below are keyed by column. */
+const RURITANIA_PLAN = {
+  mission_fit:
+    'Ruritania hosts the next regional technology summit and chairs its working group on AI. Its parliament is small, so a few well-prepared meetings go a long way.',
+  country_context:
+    '- Coalition government, with a technology minister who answers letters\n- General election expected next autumn\n- Active digital rights network in the capital\n- Two national papers cover AI every week',
+  policy_in_force: 'A data protection act, and voluntary guidance on AI for public bodies.',
+  policy_active_now:
+    'A bill on automated decisions is in committee. Written evidence closes in March.',
+  policy_deciders: 'The technology ministry, and the parliamentary committee on digital affairs.',
+  policy_international: 'Usually follows its larger neighbours, and signed the summit declaration.',
+  policy_leverage:
+    'The committee stage of the bill. Arguments about public safety and national independence are likely to land.',
+  risks: 'An early election could stop the bill. Idea: brief every party, not only the government.',
+  assumptions:
+    'That the public already worries about AI. Idea: ask at street stalls and write down the answers.',
+}
+
 export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
   {
     country: 'Ruritania',
-    plan: {
-      mission_fit:
-        'Ruritania hosts the next regional technology summit and chairs its working group on AI. Its parliament is small, so a few well-prepared meetings go a long way.',
-      country_context:
-        '- Coalition government, with a technology minister who answers letters\n- General election expected next autumn\n- Active digital rights network in the capital\n- Two national papers cover AI every week',
-      policy_in_force: 'A data protection act, and voluntary guidance on AI for public bodies.',
-      policy_active_now:
-        'A bill on automated decisions is in committee. Written evidence closes in March.',
-      policy_deciders:
-        'The technology ministry, and the parliamentary committee on digital affairs.',
-      policy_international:
-        'Usually follows its larger neighbours, and signed the summit declaration.',
-      policy_leverage:
-        'The committee stage of the bill. Arguments about public safety and national independence are likely to land.',
-      risks:
-        'An early election could stop the bill. Idea: brief every party, not only the government.',
-      assumptions:
-        'That the public already worries about AI. Idea: ask at street stalls and write down the answers.',
-    },
+    plans: [
+      {
+        savedAt: '2026-08-12T10:00:00Z',
+        publishedAt: '2026-08-12T10:00:00Z',
+        answers: {
+          mission_fit: 'Ruritania hosts the next regional technology summit.',
+          country_context: '- Minority government\n- Active digital rights network in the capital',
+          policy_in_force: 'A data protection act.',
+          risks: 'We do not know many people in parliament yet.',
+        },
+      },
+      {
+        savedAt: '2026-11-03T16:30:00Z',
+        publishedAt: '2026-11-03T16:30:00Z',
+        answers: RURITANIA_PLAN,
+      },
+      {
+        savedAt: '2026-12-14T09:15:00Z',
+        publishedAt: null,
+        answers: {
+          ...RURITANIA_PLAN,
+          policy_active_now:
+            'The bill on automated decisions has passed its first vote. The second is due in May.',
+        },
+      },
+    ],
     reports: [
       {
         year: 2026,
@@ -98,10 +122,16 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
   },
   {
     country: 'Genovia',
-    plan: {
-      mission_fit: 'A small country with an outsized voice in international talks.',
-      country_context: '- Stable government\n- No AI law yet',
-    },
+    plans: [
+      {
+        savedAt: '2026-09-21T12:00:00Z',
+        publishedAt: '2026-09-21T12:00:00Z',
+        answers: {
+          mission_fit: 'A small country with an outsized voice in international talks.',
+          country_context: '- Stable government\n- No AI law yet',
+        },
+      },
+    ],
     reports: [
       {
         year: 2026,
@@ -126,7 +156,13 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
   },
   {
     country: 'Freedonia',
-    plan: null,
+    plans: [
+      {
+        savedAt: '2026-12-16T18:00:00Z',
+        publishedAt: null,
+        answers: { mission_fit: 'Home to two AI companies, and nobody is asking them questions.' },
+      },
+    ],
     reports: [
       {
         year: 2026,
@@ -137,7 +173,7 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
     ],
     tools: [],
   },
-  { country: 'Sylvania', plan: null, reports: [], tools: [] },
+  { country: 'Sylvania', plans: [], reports: [], tools: [] },
 ]
 
 /** Adds a row built from `values`, unless the chapter already has one there. */
@@ -151,26 +187,27 @@ async function insertOnce(db: Client, table: string, values: Record<string, unkn
   )
 }
 
-/** Removes a plan the anonymiser has blanked, for the seed to write afresh. */
-async function dropRedactedPlan(db: Client, chapterId: number) {
-  const texts = Object.keys(COLUMN_TREATMENT.chapter_plans)
-  await db.query(
-    `DELETE FROM chapter_plans WHERE national_chapter_id = $1 AND $2 IN (${texts.join(', ')})`,
-    [chapterId, REDACTED],
-  )
-}
-
 /** Seeds one made-up chapter's plan and reports, leaving any it already has as they are. */
 export async function seedMadeUpForms(
   db: Client,
-  { plan, reports, tools }: MadeUpChapter,
+  { plans, reports, tools }: MadeUpChapter,
   chapterId: number,
   leadId: number,
 ): Promise<void> {
   const by = { national_chapter_id: chapterId, updated_by_id: leadId }
-  await dropRedactedPlan(db, chapterId)
   for (const tool of tools) await insertOnce(db, 'chapter_tools', { ...by, ...tool })
-  if (plan) await insertOnce(db, 'chapter_plans', { ...by, ...plan })
+  const { rowCount: hasPlans } = await db.query(
+    'SELECT 1 FROM chapter_plans WHERE national_chapter_id = $1 LIMIT 1',
+    [chapterId],
+  )
+  for (const { savedAt, publishedAt, answers } of hasPlans ? [] : plans) {
+    await insertOnce(db, 'chapter_plans', {
+      ...by,
+      ...answers,
+      updated_at: savedAt,
+      published_at: publishedAt,
+    })
+  }
   for (const { year, quarter, submittedAt, answers } of reports) {
     await insertOnce(db, 'chapter_reports', {
       ...by,

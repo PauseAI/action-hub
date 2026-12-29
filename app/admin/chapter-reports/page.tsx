@@ -91,6 +91,7 @@ export default function ChapterReportsOverviewPage() {
                   </Link>
                   <P className="text-text-light text-sm m-0">
                     {c.planUpdatedAt ? `Plan updated ${formatDate(c.planUpdatedAt)}` : 'No plan'}
+                    {c.planDrafted && ' · Plan draft in progress'}
                     {c.submittedAt && ` · Report sent ${formatDate(c.submittedAt)}`}
                   </P>
                   {c.toolGaps.nothingYet.length > 0 && (

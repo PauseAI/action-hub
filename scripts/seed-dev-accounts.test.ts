@@ -3,7 +3,6 @@ import { Client } from 'pg'
 import { prisma } from '@/lib/prisma'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
 import { getCurrentVolunteer } from '@/lib/auth'
-import { REDACTED } from './anonymise-columns'
 import { MADE_UP_CHAPTERS } from './made-up-chapters'
 import { devSessionToken, devSessionsAllowed, seedDevAccounts } from './seed-dev-accounts'
 
@@ -68,12 +67,17 @@ describe('seedDevAccounts', () => {
     await withSchemaClient((db) => seedDevAccounts(db, counts, false))
     const ruritania = await prisma.nationalChapter.findUniqueOrThrow({
       where: { country: 'Ruritania' },
-      include: { lead: true, plan: true, reports: { orderBy: { quarter: 'asc' } } },
+      include: {
+        lead: true,
+        plans: { orderBy: { updatedAt: 'asc' } },
+        reports: { orderBy: { quarter: 'asc' } },
+      },
     })
     expect(ruritania.lead).toMatchObject({
       email: 'ruritania@example.com',
       nationalChapterId: ruritania.id,
     })
+    expect(ruritania.plans.map((p) => p.publishedAt !== null)).toEqual([true, true, false])
     expect(ruritania.reports.map((r) => [r.quarter, r.submittedAt !== null])).toEqual([
       [3, true],
       [4, false],
@@ -82,22 +86,23 @@ describe('seedDevAccounts', () => {
       enabled: false,
     })
     await prisma.chapterPlan.update({
-      where: { id: ruritania.plan!.id },
+      where: { id: ruritania.plans[0].id },
       data: { missionFit: 'Changed by a reviewer' },
     })
     await withSchemaClient((db) => seedDevAccounts(db, counts, false))
     expect(
-      await prisma.chapterPlan.findUnique({ where: { id: ruritania.plan!.id } }),
+      await prisma.chapterPlan.findUnique({ where: { id: ruritania.plans[0].id } }),
     ).toMatchObject({ missionFit: 'Changed by a reviewer' })
 
     // As `anonymise-db` leaves them before it seeds.
-    await prisma.chapterPlan.updateMany({ data: { missionFit: REDACTED } })
+    await prisma.chapterPlan.deleteMany()
     await prisma.chapterReport.deleteMany()
     await prisma.chapterTool.deleteMany()
     await withSchemaClient((db) => seedDevAccounts(db, counts, false))
-    expect(await prisma.chapterPlan.count({ where: { missionFit: REDACTED } })).toBe(0)
-    expect(await prisma.chapterTool.count({ where: { nationalChapterId: ruritania.id } })).toBe(7)
-    expect(await prisma.chapterReport.count({ where: { nationalChapterId: ruritania.id } })).toBe(2)
+    const mine = { where: { nationalChapterId: ruritania.id } }
+    expect(await prisma.chapterPlan.count(mine)).toBe(3)
+    expect(await prisma.chapterReport.count(mine)).toBe(2)
+    expect(await prisma.chapterTool.count(mine)).toBe(7)
   })
 
   it('seeds no sessions into a database that is not on this machine', async () => {

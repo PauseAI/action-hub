@@ -36,7 +36,10 @@ describe('the overview of plans and reports', () => {
       },
     })
     await prisma.chapterPlan.create({
-      data: { nationalChapterId: sent.id, missionFit: 'Here' },
+      data: { nationalChapterId: sent.id, missionFit: 'Here', publishedAt: LONG_AGO },
+    })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: silent.id, missionFit: 'Not ready' },
     })
     await renderApp(<ChapterReportsOverviewPage />, { as: await createAdmin() })
 
@@ -51,7 +54,9 @@ describe('the overview of plans and reports', () => {
       within((await screen.findByRole('link', { name })).closest('li')!)
     expect(await (await row(sent.name)).findByText('Submitted')).toBeInTheDocument()
     expect((await row(sent.name)).getByText(/^Plan updated .* · Report sent /)).toBeInTheDocument()
-    expect((await row(silent.name)).getByText('No plan')).toBeInTheDocument()
+    expect(
+      (await row(silent.name)).getByText('No plan · Plan draft in progress'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: sent.name })).toHaveAttribute(
       'href',
       `/admin/chapters/${sent.id}/reports`,

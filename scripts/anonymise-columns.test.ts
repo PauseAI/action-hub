@@ -106,7 +106,7 @@ describe('anonymise', () => {
 
     await withSchemaClient(anonymise)
 
-    expect((await prisma.chapterPlan.findFirstOrThrow()).risks).toBe(REDACTED)
+    expect(await prisma.chapterPlan.count()).toBe(0)
     expect(await prisma.chapterReport.count()).toBe(0)
     expect(await prisma.chapterTool.count()).toBe(0)
     const after = await prisma.volunteer.findUniqueOrThrow({ where: { id: vol.id } })

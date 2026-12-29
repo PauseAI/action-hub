@@ -266,6 +266,15 @@ export type ReportAnswers = z.output<typeof ReportAnswersSchema>
 export const planSaysSomething = (plan: PlanAnswers) =>
   PLAN_QUESTIONS.some((q) => plan[q.key] !== null)
 
+/** The answers that differ between two versions of a plan, with null for no version at all. */
+export function changedAnswers(before: PlanAnswers | null, after: PlanAnswers) {
+  return PLAN_QUESTIONS.flatMap(({ key, label }) => {
+    const [was, is] = [before?.[key] ?? null, after[key]]
+    if (was === is) return []
+    return [{ key, label, change: was === null ? 'added' : is === null ? 'cleared' : 'changed' }]
+  })
+}
+
 /** Whether a report says anything at all, which it must before it is submitted. */
 export const hasAnyAnswer = (a: Omit<ReportAnswers, 'estimated'>) =>
   [...REPORT_NUMBERS, ...REPORT_TEXTS].some((q) => a[q.key] !== null)
