@@ -100,11 +100,15 @@ describe('anonymise', () => {
     await prisma.chapterReport.create({
       data: { nationalChapterId: chapter.id, year: 2027, quarter: 1, attendees: 123 },
     })
+    await prisma.chapterTool.create({
+      data: { nationalChapterId: chapter.id, purpose: 'chat', tool: 'signal' },
+    })
 
     await withSchemaClient(anonymise)
 
     expect(await prisma.chapterPlan.count()).toBe(0)
     expect(await prisma.chapterReport.count()).toBe(0)
+    expect(await prisma.chapterTool.count()).toBe(0)
     const after = await prisma.volunteer.findUniqueOrThrow({ where: { id: vol.id } })
     expect(after.name).not.toBe('Real Person')
     expect(after.email).not.toBe('real.person@example.org')

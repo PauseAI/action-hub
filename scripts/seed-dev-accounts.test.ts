@@ -97,10 +97,12 @@ describe('seedDevAccounts', () => {
     // As `anonymise-db` leaves them before it seeds.
     await prisma.chapterPlan.deleteMany()
     await prisma.chapterReport.deleteMany()
+    await prisma.chapterTool.deleteMany()
     await withSchemaClient((db) => seedDevAccounts(db, counts, false))
     const mine = { where: { nationalChapterId: ruritania.id } }
     expect(await prisma.chapterPlan.count(mine)).toBe(3)
     expect(await prisma.chapterReport.count(mine)).toBe(2)
+    expect(await prisma.chapterTool.count(mine)).toBe(7)
   })
 
   it('seeds no sessions into a database that is not on this machine', async () => {

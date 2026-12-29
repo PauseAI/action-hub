@@ -57,6 +57,7 @@ export const MERGE_REFERENCES = {
   'chapter_plans.updated_by_id': 'move',
   'chapter_reports.submitted_by_id': 'move',
   'chapter_reports.updated_by_id': 'move',
+  'chapter_tools.updated_by_id': 'move',
   'chapter_transfer_requests.decided_by_id': 'move',
   'chapter_transfer_requests.requested_by_id': 'move',
   'chapter_transfer_requests.volunteer_id': 'move',

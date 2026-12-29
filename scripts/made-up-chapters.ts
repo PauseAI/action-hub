@@ -16,6 +16,7 @@ type MadeUpChapter = {
   /** Its versions, oldest first; one with no `publishedAt` is the draft. */
   plans: { savedAt: string; publishedAt: string | null; answers: Record<string, string> }[]
   reports: MadeUpReport[]
+  tools: Record<string, string>[]
 }
 
 /** Answers here and below are keyed by column. */
@@ -94,6 +95,30 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
         answers: { public_events: 2, went_well: 'A film night brought in six new volunteers.' },
       },
     ],
+    tools: [
+      {
+        purpose: 'documents',
+        tool: 'google_drive',
+        link: 'https://drive.example.org/ruritania',
+        note: 'Ask the lead for access.',
+      },
+      { purpose: 'chat', tool: 'signal', note: 'One group for each city, and one for organisers.' },
+      { purpose: 'tasks', tool: 'action_hub' },
+      { purpose: 'meeting_notes', tool: 'google_docs', note: 'In the shared folder, by date.' },
+      {
+        purpose: 'events',
+        tool: 'luma',
+        link: 'https://events.example.org/ruritania',
+        note: 'Every public event is listed there.',
+      },
+      {
+        purpose: 'website',
+        tool: 'other',
+        other_name: 'Hugo',
+        link: 'https://ruritania.example.org',
+      },
+      { purpose: 'newsletter', tool: 'nothing_yet', note: 'Hoping to start one in spring.' },
+    ],
   },
   {
     country: 'Genovia',
@@ -123,6 +148,11 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
         },
       },
     ],
+    tools: [
+      { purpose: 'documents', tool: 'nothing_yet' },
+      { purpose: 'chat', tool: 'whatsapp' },
+      { purpose: 'website', tool: 'nothing_yet' },
+    ],
   },
   {
     country: 'Freedonia',
@@ -141,8 +171,9 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
         answers: { public_events: 3, did_not_go_well: 'Still collecting numbers from two cities.' },
       },
     ],
+    tools: [],
   },
-  { country: 'Sylvania', plans: [], reports: [] },
+  { country: 'Sylvania', plans: [], reports: [], tools: [] },
 ]
 
 /** Adds a row built from `values`, unless the chapter already has one there. */
@@ -159,11 +190,12 @@ async function insertOnce(db: Client, table: string, values: Record<string, unkn
 /** Seeds one made-up chapter's plan and reports, leaving any it already has as they are. */
 export async function seedMadeUpForms(
   db: Client,
-  { plans, reports }: MadeUpChapter,
+  { plans, reports, tools }: MadeUpChapter,
   chapterId: number,
   leadId: number,
 ): Promise<void> {
   const by = { national_chapter_id: chapterId, updated_by_id: leadId }
+  for (const tool of tools) await insertOnce(db, 'chapter_tools', { ...by, ...tool })
   const { rowCount: hasPlans } = await db.query(
     'SELECT 1 FROM chapter_plans WHERE national_chapter_id = $1 LIMIT 1',
     [chapterId],

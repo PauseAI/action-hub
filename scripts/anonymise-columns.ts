@@ -53,6 +53,14 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     global_support: 'rows-deleted',
     anything_else: 'rows-deleted',
   },
+  // Which tools a chapter uses is its own business too.
+  chapter_tools: {
+    purpose: 'rows-deleted',
+    tool: 'rows-deleted',
+    other_name: 'rows-deleted',
+    link: 'rows-deleted',
+    note: 'rows-deleted',
+  },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {
     reporter_email: 'null',

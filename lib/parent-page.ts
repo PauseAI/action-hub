@@ -11,7 +11,7 @@ const PARENTS: [RegExp, string][] = [
   [/^\/suggest\/new$/, '/suggest'],
   [/^\/admin\/chapters\/([^/]+)\/plan\/.+$/, '/admin/chapters/$1/plan'],
   [/^\/admin\/chapters\/([^/]+)\/(plan|reports\/[^/]+)$/, '/admin/chapters/$1/reports'],
-  [/^\/admin\/chapters\/([^/]+)\/reports$/, '/admin/chapters/$1'],
+  [/^\/admin\/chapters\/([^/]+)\/(reports|how-we-work)$/, '/admin/chapters/$1'],
   [/^\/admin\/(applications|chapters|projects|teams)\/[^/]+$/, '/admin/$1'],
   [/^\/admin\/.+$/, '/admin'],
 ]
