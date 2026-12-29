@@ -134,7 +134,7 @@ export const REPORT_NUMBERS = [
     key: 'volunteersChurned',
     label: 'Volunteers churned',
     definition:
-      'People who, at the end of the quarter, had not been active or responsive for over 45 days. Chatting on Discord does not count as active.',
+      'People who became inactive during the quarter, meaning they passed 45 days without being active or responsive. Count each person only in the quarter it happened. Chatting on Discord does not count as active.',
   },
   {
     key: 'decisionMakerMeetings',
@@ -144,7 +144,7 @@ export const REPORT_NUMBERS = [
   {
     key: 'decisionMakerEmails',
     label: 'Emails sent to decision makers',
-    definition: `Emails to decision makers, sent by hand or through a campaign tool. ${DECISION_MAKERS}`,
+    definition: `Emails to decision makers from your chapter or its supporters, sent by hand or through a campaign tool. ${DECISION_MAKERS}`,
   },
   {
     key: 'mediaHits',
