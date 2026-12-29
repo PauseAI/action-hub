@@ -5,6 +5,8 @@
   "scripts": {
     "issue": "bash scripts/issue.sh",
     "local-setup": "cp -n .env.local.example .env.local; npm install && npm run install:browsers && npm run install:pg-tools && npm run fetch-prod-db && npm run migrate && npm run generate",
+    "local-setup:sample-data": "cp -n .env.local.example .env.local; npm install && npm run generate && npm run seed-sample-data",
+    "seed-sample-data": "tsx scripts/seed-sample-data.ts",
     "seed-preview": "tsx scripts/seed-preview.ts",
     "check-all": "tsx scripts/check-all.ts",
     "predev": "tsx scripts/ensure-generated.ts",

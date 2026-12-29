@@ -2,8 +2,7 @@ import { execSync } from 'child_process'
 import { Client } from 'pg'
 import { libpqUrl, resolveDbUrl } from '../lib/db-url'
 import { logger } from '../lib/logger'
-import { claimDisposable } from './disposable-db'
-import { seedDevAccounts } from './seed-dev-accounts'
+import { migrateAndSeedDevAccounts } from './seed-dev-accounts'
 
 /**
  * Runs at container start, before migrations. Preview environments (Railway PR deploys) with
@@ -40,16 +39,6 @@ async function databaseIsEmpty(): Promise<boolean> {
   })
 }
 
-/** Marks the (empty) database disposable, migrates it, and seeds the dev accounts. */
-async function seedDevAccountsOnly(): Promise<void> {
-  await withClient((db) => claimDisposable(db, 'seed dev accounts into it'))
-  execSync('npx prisma migrate deploy', {
-    stdio: 'inherit',
-    env: { ...process.env, CHECKPOINT_DISABLE: '1' },
-  })
-  await withClient((db) => seedDevAccounts(db))
-}
-
 async function main(): Promise<void> {
   if (isProduction || process.env.ALLOW_DB_RESTORE !== '1') {
     logger.info('[SEED-PREVIEW] Skipped (production, or ALLOW_DB_RESTORE not set)')
@@ -64,7 +53,7 @@ async function main(): Promise<void> {
     return
   }
   logger.info('[SEED-PREVIEW] No backup access configured: seeding dev accounts only')
-  await seedDevAccountsOnly()
+  await migrateAndSeedDevAccounts()
 }
 
 main().catch((err) => {
