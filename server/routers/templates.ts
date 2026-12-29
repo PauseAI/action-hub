@@ -46,7 +46,7 @@ const ScratchTemplateSchema = z.object({
   timeCommitmentHoursPerWeek: z.number().int().min(0).max(1000).nullable().optional(),
   urgency: z.string().nullable().optional(),
   collaborationLink: HttpUrlSchema.nullable().optional(),
-  reach: z.enum(['COUNTRY_WIDE', 'REMOTE']).optional(),
+  reach: z.enum(['NATIONWIDE', 'REMOTE']).optional(),
   durationDays: z.number().int().min(0).max(3650).nullable().optional(),
   tasks: z.array(ScratchTaskSchema).max(1000).optional(),
 })
@@ -231,7 +231,7 @@ export const templatesRouter = {
         timeCommitmentHoursPerWeek: input.template.timeCommitmentHoursPerWeek ?? null,
         urgency: input.template.urgency ?? 'medium',
         collaborationLink: input.template.collaborationLink ?? null,
-        reach: input.template.reach ?? 'COUNTRY_WIDE',
+        reach: input.template.reach ?? 'REMOTE',
         startOffsetDays: null,
         durationDays: input.template.durationDays ?? null,
         skills: [],
@@ -273,15 +273,25 @@ export const templatesRouter = {
         id: z.number().int(),
         title: z.string().min(1).max(300).optional(),
         description: z.string().max(20_000).nullable().optional(),
+        /** Whether its projects happen online or in person. */
+        reach: z.enum(['NATIONWIDE', 'REMOTE']).optional(),
       }),
     )
     .handler(async ({ input, context }) => {
-      await editableTemplate(context.access, context.volunteer.id, input.id)
+      const template = await editableTemplate(context.access, context.volunteer.id, input.id)
       await prisma.template.update({
         where: { id: input.id },
         data: {
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.reach !== undefined
+            ? {
+                structure: JSON.stringify({
+                  ...JSON.parse(template.structure),
+                  reach: input.reach,
+                }),
+              }
+            : {}),
           updatedAt: new Date(),
         },
       })

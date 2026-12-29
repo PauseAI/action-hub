@@ -17,6 +17,8 @@ import { P } from '@/components/Text'
 import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 import PersonName from '@/components/PersonName'
+import FirstStepEditor from '@/components/FirstStepEditor'
+import { inviteOriginLabel } from '@/lib/team-access'
 
 const ACTION_LABELS: Record<ChapterAuditAction, string> = {
   CHAPTER_CREATED: 'opened the chapter',
@@ -46,6 +48,10 @@ const ACTION_LABELS: Record<ChapterAuditAction, string> = {
   MEMBER_SUSPENDED: 'suspended:',
   MEMBER_UNSUSPENDED: 'lifted the suspension of:',
   TRANSFER_REQUESTED: 'asked to move a member:',
+  TEAM_LEADER_APPOINTED: 'made a team leader:',
+  TEAM_LEADER_REMOVED: 'removed a team leader:',
+  TEAM_DEPUTY_APPOINTED: 'made a team deputy:',
+  TEAM_DEPUTY_REMOVED: 'removed a team deputy:',
 }
 
 const NONE = ''
@@ -319,6 +325,7 @@ export default function AdminChapterPage({ params }: { params: Promise<{ id: str
                     m.email,
                     m.duplicateOf && `duplicate of ${m.duplicateOf.name}`,
                     m.suspendedAt && 'suspended',
+                    inviteOriginLabel(m),
                   ]}
                 />
               </span>
@@ -342,6 +349,15 @@ export default function AdminChapterPage({ params }: { params: Promise<{ id: str
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className={`card ${SECTION_CARD} mb-5`}>
+        <H2 className="mt-0">First steps</H2>
+        <P className="text-text-light">
+          Shown on Home to this chapter&apos;s members, after any for everyone and for their
+          country. Each member can tick them off or dismiss them.
+        </P>
+        <FirstStepEditor scope={{ kind: 'chapter', chapterId: chapter.id }} />
       </section>
 
       <section className={`card ${SECTION_CARD}`}>

@@ -2,37 +2,15 @@
 
 import Link from 'next/link'
 import { useRequireStaff } from '@/lib/hooks/auth'
-import { adminAreaName } from '@/lib/chapter-access'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { orpc } from '@/lib/orpc'
-import { Badge } from '@/components/Badge'
 import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
-interface AdminLink {
-  href: string
-  label: string
-  /** For global admins only; a chapter's staff run just their own chapter. */
-  globalOnly?: boolean
-  count?: number
-  /** Opens outside the app's own pages — a plain link, not client-side navigation. */
-  external?: boolean
-}
-
-interface AdminGroup {
-  title: string
-  links: AdminLink[]
-}
-
 export default function AdminLandingPage() {
   const { user, loading } = useRequireStaff()
   const queryClient = useQueryClient()
-
-  const { data: counts } = useQuery({
-    ...orpc.admin.overview.counts.queryOptions(),
-    enabled: !!user,
-  })
 
   const { data: stats, isLoading: loadingStats } = useQuery({
     ...orpc.admin.stats.get.queryOptions(),
@@ -64,76 +42,12 @@ export default function AdminLandingPage() {
 
   const unreadCount = notifications.filter((n) => !n.readAt).length
 
-  const groups: AdminGroup[] = [
-    {
-      title: 'People',
-      links: [
-        {
-          href: '/admin/applications',
-          label: 'Manage applications',
-          count: counts?.pendingApplications,
-        },
-        ...(user.chapter && user.access.role
-          ? [
-              {
-                href: `/admin/chapters/${user.chapter.id}`,
-                label: `${user.chapter.name} chapter: deputies and members`,
-              },
-            ]
-          : []),
-        { href: '/admin/transfers', label: 'Chapter moves' },
-        { href: '/admin/chapters', label: 'National chapters', globalOnly: true },
-        {
-          href: '/admin/duplicates',
-          label: 'Possible duplicates',
-          count: counts?.possibleDuplicates,
-          globalOnly: true,
-        },
-        { href: '/admin/required-actions', label: 'Outstanding actions', globalOnly: true },
-        { href: '/admin/team', label: 'Global admins and coordinators', globalOnly: true },
-      ],
-    },
-    {
-      title: 'Projects',
-      links: [
-        { href: '/admin/triage', label: 'Triage queue', count: counts?.pendingTriage },
-        { href: '/admin/projects', label: 'Org projects' },
-        { href: '/admin/roles', label: 'Roles and permissions' },
-      ],
-    },
-    {
-      title: 'Content & support',
-      links: [
-        { href: '/admin/skills', label: 'Manage skills', globalOnly: true },
-        { href: '/admin/local-groups', label: 'Manage local groups' },
-        { href: '/admin/teams', label: 'Manage teams' },
-        {
-          href: '/admin/bugs',
-          label: 'Bug reports',
-          count: counts?.openBugReports,
-          globalOnly: true,
-        },
-        {
-          href: '/admin/people-for-a-pause-protest-journalist-outreach',
-          label: 'Journalist outreach',
-          globalOnly: true,
-        },
-      ],
-    },
-    {
-      title: 'Platform',
-      links: [
-        { href: '/admin/platform-settings', label: 'Platform settings', globalOnly: true },
-        { href: '/admin/cron-runs', label: 'Cron job runs', globalOnly: true },
-        { href: '/admin/api-tokens', label: 'API tokens', globalOnly: true },
-        { href: '/admin/storybook/view/', label: 'Storybook', globalOnly: true, external: true },
-      ],
-    },
-  ]
-
   return (
     <main className="container-wide py-5 pb-15">
-      <H1>{adminAreaName(user.access, user.chapter)}</H1>
+      <H1 className="mb-1">Overview</H1>
+      <P className="text-text-light mb-6">
+        {user.access.globalAdmin || !user.chapter ? 'All chapters' : `${user.chapter.name} chapter`}
+      </P>
 
       {!loadingStats && stats && (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-6 max-[500px]:grid-cols-1">
@@ -217,7 +131,7 @@ export default function AdminLandingPage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[2fr_minmax(0,1fr)]">
+      <div>
         <div className="border border-brand-border rounded-lg p-5 h-fit">
           <div className="flex justify-between items-center mb-3">
             <H2 className="text-sm font-semibold uppercase tracking-wide text-text-light m-0">
@@ -263,49 +177,6 @@ export default function AdminLandingPage() {
               ))}
             </div>
           )}
-        </div>
-
-        <div className="grid gap-5 content-start">
-          {groups.map((group) => {
-            const links = group.links.filter((l) => !l.globalOnly || user.isAdmin)
-            if (links.length === 0) return null
-            return (
-              <div key={group.title} className="border border-brand-border rounded-lg p-5 h-fit">
-                <H2 className="text-sm font-semibold uppercase tracking-wide text-text-light m-0 mb-3">
-                  {group.title}
-                </H2>
-                <div className="flex flex-col gap-1 -mx-2">
-                  {links.map((link) => {
-                    const className =
-                      'flex items-center justify-between gap-3 px-2 py-2 rounded-md no-underline text-brand-text hover:bg-accent transition-colors'
-                    const content = (
-                      <>
-                        <span>{link.label}</span>
-                        {!!link.count && (
-                          <Badge variant={link.count > 0 ? 'info' : 'neutral'}>{link.count}</Badge>
-                        )}
-                      </>
-                    )
-                    return link.external ? (
-                      <a
-                        key={link.label}
-                        href={link.href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={className}
-                      >
-                        {content}
-                      </a>
-                    ) : (
-                      <Link key={link.label} href={link.href} className={className}>
-                        {content}
-                      </Link>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
         </div>
       </div>
     </main>

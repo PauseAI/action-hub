@@ -243,7 +243,7 @@ export default function AdminLocalGroupsPage() {
 
   function openAdd() {
     setAddName('')
-    setAddCountry('')
+    setAddCountry(groupCountries.length === 1 ? groupCountries[0].value : '')
     setShowAdd(true)
   }
 
@@ -458,6 +458,7 @@ export default function AdminLocalGroupsPage() {
                     ariaLabel="Select country/group"
                     value={addCountry}
                     options={groupCountries}
+                    placeholderLabel="Choose a country"
                     onChange={setAddCountry}
                     searchable
                   />
@@ -510,6 +511,7 @@ export default function AdminLocalGroupsPage() {
                     ariaLabel="Select country/group"
                     value={editCountry}
                     options={groupCountries}
+                    placeholderLabel="Choose a country"
                     onChange={setEditCountry}
                     searchable
                   />

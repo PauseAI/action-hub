@@ -5,8 +5,7 @@ import { ThemeProvider } from '@/components/ThemeProvider'
 import { ToastProvider } from '@/lib/toast'
 import { RequiredActionsProvider } from '@/lib/required-actions-context'
 import Providers from '@/components/Providers'
-import FloatingActions from '@/components/FloatingActions'
-import Header from '@/components/Header'
+import AppShell from '@/components/nav/AppShell'
 import MaintenanceGate from '@/components/MaintenanceGate'
 import Footer from '@/components/Footer'
 import Analytics from '@/components/Analytics'
@@ -81,11 +80,11 @@ export default function RootLayout({
               <ToastProvider>
                 <RequiredActionsProvider>
                   <MaintenanceGate>
-                    <Header />
-                    <RequiredActions />
-                    <main id="main-content">{children}</main>
-                    <Footer />
-                    <FloatingActions />
+                    <AppShell>
+                      <RequiredActions />
+                      <main id="main-content">{children}</main>
+                      <Footer />
+                    </AppShell>
                     <Analytics />
                     <UpdatePrompt />
                   </MaintenanceGate>

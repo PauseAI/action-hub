@@ -1,4 +1,10 @@
-import { LumaClient, type LumaEvent, type LumaEventInput } from '@/lib/luma'
+import {
+  LUMA_CDN,
+  LumaClient,
+  type LumaEvent,
+  type LumaEventInput,
+  type LumaImageType,
+} from '@/lib/luma'
 
 type FakeEvent = LumaEventInput & {
   id: string
@@ -14,6 +20,8 @@ type FakeEvent = LumaEventInput & {
  */
 export class MemoryLuma extends LumaClient {
   readonly events = new Map<string, FakeEvent>()
+  /** Images put on the CDN, by URL. */
+  readonly images = new Map<string, { bytes: Uint8Array; contentType: LumaImageType }>()
   private seq = 0
   private failures = 0
 
@@ -34,6 +42,7 @@ export class MemoryLuma extends LumaClient {
 
   reset(): void {
     this.events.clear()
+    this.images.clear()
     this.failures = 0
   }
 
@@ -82,6 +91,13 @@ export class MemoryLuma extends LumaClient {
     this.maybeFail()
     const event = this.get(id)
     event.hosts = event.hosts.filter((h) => h !== email)
+  }
+
+  async uploadImage(image: Uint8Array<ArrayBuffer>, contentType: LumaImageType): Promise<string> {
+    this.maybeFail()
+    const url = `${LUMA_CDN}uploads/image-${++this.seq}.${contentType.split('/')[1]}`
+    this.images.set(url, { bytes: image, contentType })
+    return url
   }
 }
 

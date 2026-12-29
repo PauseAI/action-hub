@@ -20,8 +20,16 @@ const copy = migration.slice(
   migration.indexOf('-- END muted categories'),
 )
 
-/** Emails that went out directly, never through the mute, so muting kept them coming. */
-const NEVER_MUTED = ['local_group_suggestion_reviewed', 'account_deleted_impact']
+/**
+ * Emails that went out directly, never through the mute, so muting kept them coming, and types
+ * added after the migration ran.
+ */
+const NEVER_MUTED = [
+  'local_group_suggestion_reviewed',
+  'account_deleted_impact',
+  'chapter_reassigned',
+  'team_invite',
+]
 
 describe('migrating muted categories', () => {
   it('names every type a muted category stopped emailing', () => {

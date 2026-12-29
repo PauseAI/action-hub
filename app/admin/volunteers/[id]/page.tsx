@@ -17,6 +17,7 @@ import { P } from '@/components/Text'
 import FormLabel from '@/components/FormLabel'
 import Textarea from '@/components/ui/Textarea'
 import PersonName from '@/components/PersonName'
+import { formatDate } from '@/lib/format-date'
 
 interface Skill {
   id: number
@@ -78,6 +79,11 @@ interface VolunteerDetail {
   projectHistory: ProjectHistory[]
   duplicateOf: Account | null
   duplicates: Account[]
+  approvedViaInvite: {
+    createdAt: string
+    team: { id: number; name: string }
+    invitedBy: { id: number; name: string }
+  } | null
 }
 
 const NOTE_CATEGORIES = [
@@ -278,6 +284,20 @@ export default function AdminVolunteerDetailPage({ params }: { params: Promise<{
             </div>
           </div>
           {vol.bio && <P className="mb-0 whitespace-pre-wrap">{vol.bio}</P>}
+          {vol.approvedViaInvite && (
+            <P className="mt-3 mb-0 text-sm text-text-light">
+              Approved by an invite from{' '}
+              <PersonName
+                id={vol.approvedViaInvite.invitedBy.id}
+                name={vol.approvedViaInvite.invitedBy.name}
+              />{' '}
+              to{' '}
+              <Link href={`/teams/${vol.approvedViaInvite.team.id}`}>
+                {vol.approvedViaInvite.team.name}
+              </Link>
+              , sent {formatDate(vol.approvedViaInvite.createdAt)}
+            </P>
+          )}
         </div>
 
         <DuplicateAccounts

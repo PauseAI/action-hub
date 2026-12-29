@@ -9,6 +9,8 @@ import {
   createProject,
   createTeam,
   createLocalGroup,
+  createChapter,
+  createMember,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import { navigation } from '@/test/next-navigation'
@@ -104,6 +106,8 @@ describe('team detail', () => {
       as: me,
     })
     await screen.findByRole('heading', { name: 'My Team' })
+    // A member proposes a project from the projects pages; its reviewers choose the team.
+    expect(screen.queryByRole('link', { name: 'New project for this team' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
     await confirmLeave()
     await screen.findByText('Left team')
@@ -127,6 +131,21 @@ describe('team detail', () => {
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(led.id) })} />, { as: me })
     await screen.findByRole('heading', { name: /Led Team/ })
     expect(screen.getByRole('button', { name: 'Manage members' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+      'href',
+      `/suggest/new?team=${led.id}`,
+    )
+    cleanup()
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(led.id) })} />, {
+      as: await createAdmin(),
+    })
+    // An admin starts an org project, which needs no review.
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+        'href',
+        `/admin/projects/new?team=${led.id}`,
+      ),
+    )
     cleanup()
     await prisma.teamMembership.create({ data: { teamId: pending.id, volunteerId: me.id } })
     await prisma.team.update({
@@ -155,6 +174,21 @@ describe('team detail', () => {
     cleanup()
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: '999999' })} />, { as: me })
     await screen.findByText(/not found/i)
+  })
+
+  it("offers a team's deputy a new project for it, as it does its leader", async () => {
+    const { me, mine } = await setup()
+    await prisma.teamMembership.update({
+      where: { teamId_volunteerId: { teamId: mine.id, volunteerId: me.id } },
+      data: { role: 'deputy' },
+    })
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(mine.id) })} />, {
+      as: me,
+    })
+    expect(await screen.findByRole('link', { name: 'New project for this team' })).toHaveAttribute(
+      'href',
+      `/suggest/new?team=${mine.id}`,
+    )
   })
 
   it('reports a failed apply', async () => {
@@ -207,7 +241,7 @@ describe('local group adoption', () => {
 })
 
 describe('team detail — messaging a leader', () => {
-  it('offers each leader Message or Request contact, and shows members and projects to members', async () => {
+  it('offers the leader and each deputy Message or Request contact, and shows members and projects to members', async () => {
     const { me, leader, open, led } = await setup()
     await connect(me, leader)
     const hidden = await createVolunteer({
@@ -217,15 +251,17 @@ describe('team detail — messaging a leader', () => {
     const stranger = await createVolunteer({ name: 'Stranger Lead' })
     await prisma.teamMembership.createMany({
       data: [
-        { teamId: open.id, volunteerId: hidden.id, role: 'leader' },
-        { teamId: open.id, volunteerId: stranger.id, role: 'leader' },
+        { teamId: open.id, volunteerId: hidden.id, role: 'deputy' },
+        { teamId: open.id, volunteerId: stranger.id, role: 'deputy' },
       ],
     })
     await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(open.id) })} />, {
       as: me,
     })
-    const leaders = await screen.findByRole('list', { name: 'Leaders' })
+    const leaders = await screen.findByRole('list', { name: 'Leader and deputies' })
     const row = (name: string) => within(within(leaders).getByText(name).closest('li')!)
+    expect(row('Lead Person').getByText('Leader')).toBeInTheDocument()
+    expect(row('Shy').getByText('Deputy')).toBeInTheDocument()
     await userEvent.click(row('Lead Person').getByRole('button', { name: 'Message' }))
     const dialog = await screen.findByRole('dialog', { name: 'Message Lead Person' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
@@ -254,11 +290,78 @@ describe('team detail — messaging a leader', () => {
       as: me,
     })
     await screen.findByRole('heading', { name: /Led Team/ })
-    expect(screen.queryByRole('list', { name: 'Leaders' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Leader and deputies' })).toBeNull()
     expect(await screen.findByRole('heading', { name: 'Members' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Team stall' })).toHaveAttribute(
       'href',
       `/projects/${teamProject.id}`,
+    )
+  })
+})
+
+describe('team detail — an invite', () => {
+  async function invitedTo(teamName: string) {
+    const chapter = await createChapter()
+    const team = await createTeam({ name: teamName, nationalChapterId: chapter.id })
+    const leader = await createMember(chapter, { name: 'Ivy Inviter' })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: leader.id, role: 'leader' },
+    })
+    const project = await createProject({
+      title: 'Invited work',
+      teamId: team.id,
+      status: 'in_progress',
+    })
+    // In another chapter: the invite alone shows them the team.
+    const me = await createVolunteer({
+      email: `${teamName.replace(' ', '').toLowerCase()}@example.org`,
+    })
+    const invite = await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        projectId: project.id,
+        email: me.email!,
+        invitedById: leader.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    return { team, me, project, invite }
+  }
+
+  it('lets someone invited join the team, and sends them to the project', async () => {
+    const { team, me, project } = await invitedTo('Joining Team')
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(team.id) })} />, {
+      as: me,
+    })
+    const banner = await screen.findByRole('region', { name: 'Your invite' })
+    // Invited, they answer the invite rather than apply.
+    expect(screen.queryByRole('button', { name: 'Apply to join' })).toBeNull()
+    expect(banner).toHaveTextContent(
+      'Ivy Inviter invited you to join this team and work on Invited work.',
+    )
+    await userEvent.click(within(banner).getByRole('button', { name: 'Join team' }))
+    await screen.findByText("You've joined the team")
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/projects/${project.id}`))
+    expect(
+      await prisma.teamMembership.count({ where: { teamId: team.id, volunteerId: me.id } }),
+    ).toBe(1)
+  })
+
+  it('lets someone invited decline, and says when an answer fails', async () => {
+    const { team, me, invite } = await invitedTo('Declining Team')
+    await renderApp(<TeamDetailPage params={Promise.resolve({ id: String(team.id) })} />, {
+      as: me,
+    })
+    const banner = await screen.findByRole('region', { name: 'Your invite' })
+    await prisma.teamInvite.update({ where: { id: invite.id }, data: { status: 'withdrawn' } })
+    await userEvent.click(within(banner).getByRole('button', { name: 'Join team' }))
+    await screen.findByText('This invite can no longer be accepted')
+    await prisma.teamInvite.update({ where: { id: invite.id }, data: { status: 'pending' } })
+    await userEvent.click(within(banner).getByRole('button', { name: 'Decline' }))
+    await screen.findByText('Invite declined')
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/teams'))
+    expect((await prisma.teamInvite.findUniqueOrThrow({ where: { id: invite.id } })).status).toBe(
+      'declined',
     )
   })
 })

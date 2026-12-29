@@ -45,6 +45,7 @@ export const MERGE_REFERENCES = {
   'bug_reports.reporter_id': 'move',
   'bug_reports.resolved_by_id': 'move',
   'call_dismissals.volunteer_id': 'move',
+  'first_steps_settled.volunteer_id': 'move',
   'onboarding_calls.host_id': 'move',
   'onboarding_members.volunteer_id': 'refuse',
   'call_responses.volunteer_id': 'move',
@@ -82,6 +83,8 @@ export const MERGE_REFERENCES = {
   'sessions.volunteer_id': 'delete',
   'skill_endorsements.endorsed_by_id': 'move',
   'skill_endorsements.volunteer_id': 'move',
+  'team_invites.accepted_by_id': 'move',
+  'team_invites.invited_by_id': 'move',
   'team_join_requests.reviewed_by_id': 'move',
   'team_join_requests.volunteer_id': 'move',
   'team_memberships.volunteer_id': 'move',
@@ -183,6 +186,7 @@ const ACCOUNT_SELECT = {
   approvalStatus: true,
   createdAt: true,
   lastActiveAt: true,
+  dismissedProfileSteps: true,
   ...(Object.fromEntries(MERGE_FIELDS.map((f) => [f, true])) as Record<MergeField, true>),
 } as const satisfies Prisma.VolunteerSelect
 
@@ -237,6 +241,11 @@ export function mergeProfiles(kept: Account, merged: Account) {
   }
   if (merged.lastActiveAt && (!kept.lastActiveAt || merged.lastActiveAt > kept.lastActiveAt)) {
     update.lastActiveAt = merged.lastActiveAt
+  }
+  // A first step dismissed on either account stays dismissed.
+  const dismissed = [...new Set([...kept.dismissedProfileSteps, ...merged.dismissedProfileSteps])]
+  if (dismissed.length > kept.dismissedProfileSteps.length) {
+    update.dismissedProfileSteps = dismissed
   }
   return { update, conflicts }
 }

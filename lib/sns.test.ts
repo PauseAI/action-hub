@@ -4,6 +4,7 @@ import {
   HttpSnsGateway,
   SnsGateway,
   isSnsUrl,
+  topicRegion,
   setSnsGateway,
   snsGateway,
   verifySnsMessage,
@@ -102,12 +103,26 @@ describe('HttpSnsGateway', () => {
 })
 
 describe('isSnsUrl', () => {
-  it('accepts only https on an SNS host, including China regions', () => {
-    expect(isSnsUrl('https://sns.us-east-1.amazonaws.com/x.pem', /\.pem$/)).toBe(true)
-    expect(isSnsUrl('https://sns.cn-north-1.amazonaws.com.cn/x')).toBe(true)
-    expect(isSnsUrl('https://sns.amazonaws.com/x')).toBe(false)
-    expect(isSnsUrl('https://xsns.us-east-1.amazonaws.com/x')).toBe(false)
-    expect(isSnsUrl(undefined)).toBe(false)
+  it('accepts only https on the SNS host of the given region, including China regions', () => {
+    expect(isSnsUrl('https://sns.us-east-1.amazonaws.com/x.pem', 'us-east-1', /\.pem$/)).toBe(true)
+    expect(isSnsUrl('https://sns.us-east-1.amazonaws.com/x.txt', 'us-east-1', /\.pem$/)).toBe(false)
+    expect(isSnsUrl('https://sns.cn-north-1.amazonaws.com.cn/x', 'cn-north-1')).toBe(true)
+    expect(isSnsUrl('https://sns.us-east-1.amazonaws.com/x', 'eu-west-1')).toBe(false)
+    expect(isSnsUrl('https://sns.amazonaws.com/x', 'eu-west-1')).toBe(false)
+    expect(isSnsUrl('https://xsns.us-east-1.amazonaws.com/x', 'us-east-1')).toBe(false)
+    expect(isSnsUrl('https://sns.us-east-1.amazonaws.com/x', undefined)).toBe(false)
+    expect(isSnsUrl(undefined, 'us-east-1')).toBe(false)
+  })
+})
+
+describe('topicRegion', () => {
+  it('reads the region out of a topic ARN', () => {
+    expect(topicRegion('arn:aws:sns:eu-west-1:719154425282:ses-action-hub-feedback')).toBe(
+      'eu-west-1',
+    )
+    expect(topicRegion('arn:aws:sns::1:t')).toBeUndefined()
+    expect(topicRegion('arn:aws:sns:eu.evil.example/x:1:t')).toBeUndefined()
+    expect(topicRegion('not an arn')).toBeUndefined()
   })
 })
 

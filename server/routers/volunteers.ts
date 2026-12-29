@@ -24,6 +24,7 @@ import { isActiveRecently } from '@/lib/activity'
 import { askingChapter, decidingChapter } from '@/lib/chapter-transfers'
 import { NOT_NOW_MESSAGE, dismissFastTrack, setFastTrack } from '@/lib/fast-track'
 import { approvedProcedure, authedProcedure } from '../procedures'
+import { approvedViaInviteSelect } from '@/lib/team-invites'
 import {
   ApprovalStatus,
   ChapterTransferKind,
@@ -258,6 +259,8 @@ export const volunteersRouter = {
         /** A global admin's or coordinator's choice of chapter; everyone else sees their own. */
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroup: z.string().optional(),
+        /** Only the members of this group, unlike `localGroup`, which also takes in location. */
+        localGroupId: z.number().int().optional(),
         limit: z.number().int().min(1).max(100).optional().default(50),
         offset: z.number().int().min(0).optional().default(0),
       }),
@@ -286,6 +289,9 @@ export const volunteersRouter = {
         textConditions.push(
           Prisma.sql`(local_group_id IN (SELECT id FROM local_groups WHERE name = ${input.localGroup}) OR (local_group_id IS NULL AND public.unaccent(COALESCE(location, '')) ILIKE public.unaccent(${like})))`,
         )
+      }
+      if (input.localGroupId !== undefined) {
+        textConditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
       }
       const matchingIds = textConditions.length
         ? (
@@ -322,6 +328,8 @@ export const volunteersRouter = {
             otherSkills: true,
             group: { select: { name: true } },
             duplicateOf: { select: { id: true, name: true } },
+            nationalChapterId: true,
+            approvedViaInvite: approvedViaInviteSelect,
             createdAt: true,
             lastActiveAt: true,
             consentMakeProfileVisibleInDirectory: true,
@@ -353,6 +361,10 @@ export const volunteersRouter = {
           activeRecently: isActiveRecently(v.lastActiveAt),
           name: v.name,
           ...(globalAdmin ? { email: v.email, duplicateOf: v.duplicateOf } : {}),
+          // How they came in, for whoever reviews their chapter's people.
+          approvedViaInvite: canAdminChapter(context.access, v.nationalChapterId)
+            ? v.approvedViaInvite
+            : null,
           bio: v.bio,
           availabilityHoursPerWeek: v.availabilityHoursPerWeek,
           location: v.location,
@@ -603,6 +615,7 @@ export const volunteersRouter = {
       'otherSkills',
       'emailDigest',
       'dailySummary',
+      'onlineOnly',
       'timeZone',
       'digestFrequency',
       'digestHour',

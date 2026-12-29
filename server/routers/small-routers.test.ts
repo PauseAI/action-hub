@@ -100,6 +100,7 @@ describe('admin.overview.counts', () => {
     await createVolunteer({ name: 'Counted Twin' })
     await createProject({ status: 'pending_review' })
     await createProject({ status: 'needs_discussion' })
+    await createProject({ status: 'ready', reach: 'COUNTRY_WIDE' })
     await createVolunteer({ approvalStatus: 'pending' })
     await createVolunteer({ approvalStatus: 'under_review', deletedAt: new Date() })
     await prisma.bugReport.create({
@@ -118,6 +119,7 @@ describe('admin.overview.counts', () => {
       openBugReports: 1,
       unreadNotifications: 1,
       possibleDuplicates: 1,
+      unplacedProjects: 1,
     })
   })
 })

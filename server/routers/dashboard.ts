@@ -6,6 +6,7 @@ import { isStaff, type ChapterAccess } from '@/lib/chapter-access'
 import { loadTaskStatusViews, projectScopeWhere, type ProjectViewer } from '@/lib/work-item'
 import type { TaskDisplayStatus, TaskRef } from '@/lib/task-status'
 import { authedProcedure } from '../procedures'
+import type { TeamRole } from '@/lib/team-access'
 import {
   ADVERTISABLE_STATUSES,
   SEEKING_HELP_WHERE,
@@ -27,11 +28,11 @@ import {
   InterestStatus,
   ProjectStatus,
   TaskStatus,
-  TeamMembershipRole,
   WorkItemType,
   ProjectReach,
 } from '@/generated/prisma/enums'
 import type { Prisma } from '@/generated/prisma/client'
+import { ONLINE_ONLY_REACHES } from '@/lib/project-reach'
 
 // Home orders the page as: what needs me, what I'm doing, then what I could pick up.
 
@@ -106,6 +107,12 @@ export type WorkRow = {
   attention?: string | null
 }
 
+const TEAM_WORK_ROLES: Record<TeamRole, WorkRow['role']> = {
+  leader: 'Lead',
+  deputy: 'Deputy',
+  member: 'Member',
+}
+
 /** Earliest deadline first, rows without one last; otherwise the order they came in. */
 function byDeadline(a: WorkRow, b: WorkRow): number {
   const at = (r: WorkRow) => (r.deadline ? new Date(r.deadline).getTime() : Infinity)
@@ -121,7 +128,12 @@ const FIND_ROW_SIZE = 3
 /** A project task someone holds and has not handed in: claimed, whether or not started. */
 const HELD_TASK_STATUSES: TaskStatus[] = [TaskStatus.not_started, TaskStatus.in_progress]
 
-type Viewer = ProjectViewer & { id: number; localGroupId: number | null; access: ChapterAccess }
+type Viewer = ProjectViewer & {
+  id: number
+  localGroupId: number | null
+  onlineOnly: boolean
+  access: ChapterAccess
+}
 
 /** Where a claimed task is worked on; a task with no project has nowhere better. */
 function taskHref(t: { id: number; parentId: number | null }): string {
@@ -574,7 +586,7 @@ async function workFor(viewer: Viewer): Promise<WorkRow[]> {
     kind: 'team',
     title: m.team.name,
     href: `/teams/${m.team.id}`,
-    role: m.role === TeamMembershipRole.leader ? 'Lead' : 'Member',
+    role: TEAM_WORK_ROLES[m.role],
     status: null,
     context: null,
     done: false,
@@ -610,6 +622,7 @@ async function findWheres(viewer: Viewer, skillIds: number[]) {
       { OR: [{ creatorId: null }, { creatorId: { not: viewer.id } }] },
       projectScopeWhere(viewer),
     ],
+    ...(viewer.onlineOnly ? { reach: { in: ONLINE_ONLY_REACHES } } : {}),
   }
   const matchWhere: Prisma.WorkItemWhereInput = {
     ...open,
@@ -653,12 +666,13 @@ async function findFor(
     id: true,
     title: true,
     reach: true,
+    city: true,
     group: { select: { id: true, name: true } },
     chapter: { select: { name: true } },
   } satisfies Prisma.WorkItemSelect
 
   const [places, requests, matchCount, matches, nearCount, near] = await Promise.all([
-    openHelperPlaces(viewer, { limit: FIND_ROW_SIZE }),
+    openHelperPlaces(viewer, { limit: FIND_ROW_SIZE, onlineOnly: viewer.onlineOnly }),
     openRequests(viewer),
     skillIds.length > 0 ? prisma.workItem.count({ where: matchWhere }) : 0,
     skillIds.length > 0
@@ -726,11 +740,12 @@ async function findFor(
         id: p.id,
         title: p.title,
         href: `/projects/${p.id}`,
-        reason: p.group
-          ? `${p.group.name}, ${p.chapter?.name}`
-          : p.reach === ProjectReach.REMOTE
-            ? `Remote, ${p.chapter?.name}`
-            : `Across ${p.chapter?.name}`,
+        reason:
+          p.reach === ProjectReach.REMOTE
+            ? `Online, ${p.chapter?.name}`
+            : p.reach === ProjectReach.COUNTRY_WIDE
+              ? `Location not set, ${p.chapter?.name}`
+              : `In person, ${p.group?.name ?? p.city ?? `anywhere in ${p.chapter?.name}`}`,
       })),
     },
   }
@@ -744,6 +759,7 @@ export const dashboardRouter = {
       isAdmin: Boolean(volunteer.isAdmin),
       nationalChapterId: volunteer.nationalChapterId,
       localGroupId: volunteer.localGroupId,
+      onlineOnly: volunteer.onlineOnly,
       access: context.access,
     }
 

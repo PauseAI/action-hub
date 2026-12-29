@@ -1,4 +1,5 @@
 import { InterestStatus, TaskStatus, WorkItemType } from '@/generated/prisma/enums'
+import { ONLINE_ONLY_REACHES } from './project-reach'
 import { prisma } from './prisma'
 import { CLAIM_BLOCKING_INTEREST, projectScopeWhere, resolveClaimViewers } from './work-item'
 import { TERMINAL_STATUSES, UNAPPROVED_STATUSES } from './project-status'
@@ -37,11 +38,11 @@ type Viewer = {
 /**
  * Tasks in projects `viewer` can see that still want helpers, newest first: not handed in or
  * done, on a live project they do not run and that has not turned them away, and not ones they
- * lead, help on or have offered for already.
+ * lead, help on or have offered for already. `onlineOnly` keeps to what an online-only volunteer is shown (ONLINE_ONLY_REACHES).
  */
 export async function openHelperPlaces(
   viewer: Viewer,
-  { limit }: { limit?: number } = {},
+  { limit, onlineOnly = false }: { limit?: number; onlineOnly?: boolean } = {},
 ): Promise<{ items: OpenHelperPlace[]; total: number }> {
   const blocked = await prisma.workItemInterest.findMany({
     where: {
@@ -69,6 +70,7 @@ export async function openHelperPlaces(
         // A project still in Planning advertises no helper places, as it advertises no call
         // for helpers (SEEKING_HELP_WHERE).
         plannedAt: { not: null },
+        ...(onlineOnly ? { reach: { in: ONLINE_ONLY_REACHES } } : {}),
         AND: [
           projectScopeWhere({ ...viewer, isAdmin: false }),
           // Not the projects they run: there they add helpers rather than offer.

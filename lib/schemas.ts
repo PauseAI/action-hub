@@ -3,6 +3,7 @@ import { EMAIL_DELIVERIES } from './notification-types'
 import { DIGEST_FREQUENCIES } from './notification-digest'
 import { isTimeZone } from './time-zone'
 import { isHttpUrl } from './url'
+import { PRIORITIES } from './project-priority'
 import {
   AdminInviteSchema,
   AdminNoteSchema,
@@ -128,7 +129,7 @@ export const SignupSchema = VolunteerSchema.pick({
       .string()
       .min(20, 'Please write at least 20 characters')
       .max(5000, 'Application message must be no more than 5000 characters'),
-    bio: BioSchema,
+    bio: BioSchema.optional(),
     country: z.string().min(1, 'Country is required').max(100),
     availabilityHoursPerWeek: AvailabilitySchema,
   })
@@ -199,6 +200,9 @@ const PROJECT_INPUT_FIELDS = {
 /** A global admin's choice of chapter for a project; null is the holding pool. */
 const PROJECT_CHAPTER_FIELD = { chapterId: z.number().int().nullable().optional() }
 
+/** The town or city an in-person project happens in, when it has no local group. */
+const PROJECT_CITY_FIELD = { city: z.string().trim().max(100).nullable().optional() }
+
 /** A user-supplied link, empty allowed; the caller decides whether empty means null. */
 export const HttpUrlSchema = z
   .string()
@@ -212,6 +216,7 @@ export const CreateProjectSchema = WorkItemSchema.pick(PROJECT_INPUT_FIELDS)
   .partial({ reach: true, localGroupId: true, teamId: true, ...SCHEDULE_INPUT_FIELDS })
   .extend({
     ...PROJECT_CHAPTER_FIELD,
+    ...PROJECT_CITY_FIELD,
     collaborationLink: HttpUrlSchema.nullable(),
     tasks: z.array(TaskInputSchema).optional().default([]),
     wantToOwn: z.boolean().optional().default(false),
@@ -234,6 +239,7 @@ export const UpdateProjectSchema = WorkItemSchema.pick({
   .partial()
   .extend({
     ...PROJECT_CHAPTER_FIELD,
+    ...PROJECT_CITY_FIELD,
     collaborationLink: HttpUrlSchema.nullable().optional(),
     estimatedTotalHours: z
       .number()
@@ -355,6 +361,7 @@ export const AdminCreateProjectSchema = WorkItemSchema.pick(PROJECT_INPUT_FIELDS
   .partial({ reach: true, localGroupId: true, teamId: true, ...SCHEDULE_INPUT_FIELDS })
   .extend({
     ...PROJECT_CHAPTER_FIELD,
+    ...PROJECT_CITY_FIELD,
     tasks: z.array(TaskInputSchema).optional().default([]),
     wantToOwn: z.boolean().optional().default(false),
     skillIds: z.array(z.number().int()).optional().default([]),
@@ -368,6 +375,8 @@ export const ReviewProjectSchema = z.object({
   }),
   reviewNotes: z.string().optional().nullable(),
   comment: z.string().optional().nullable(),
+  urgency: z.enum(PRIORITIES).optional(),
+  teamId: z.number().int().nullable().optional(),
 })
 
 export const OutcomeProjectSchema = z.object({

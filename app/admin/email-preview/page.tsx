@@ -6,10 +6,16 @@ import { useQueries } from '@tanstack/react-query'
 import { orpc } from '@/lib/orpc'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
+import SendTestEmail from '@/components/SendTestEmail'
 
 type Param = string | number | boolean
 
 const EMAIL_TYPES: { value: string; label: string; params: Record<string, Param> }[] = [
+  {
+    value: 'test-email',
+    label: 'Test email',
+    params: { name: 'Alex' },
+  },
   {
     value: 'welcome-and-confirm',
     label: 'Welcome and confirm email',
@@ -268,6 +274,7 @@ export default function EmailPreviewPage() {
       <main className="container pt-8 pb-16">
         <H1 className="mb-1">Email previews</H1>
         <P className="text-gray-500 mb-0">All transactional emails rendered with sample data.</P>
+        <SendTestEmail email={user.email} />
         {EMAIL_TYPES.map((t, i) => (
           <EmailRow key={t.value} type={t} preview={results[i].data} />
         ))}

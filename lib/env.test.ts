@@ -19,7 +19,14 @@ const SAFE_PROD = {
   ...PROD,
   APP_URL: 'https://x',
   CRON_SECRET: 's',
-  RESEND_API_KEY: 'k',
+  EMAIL_PROVIDER: 'ses',
+  AWS_REGION: 'eu-west-1',
+  AWS_ACCESS_KEY_ID: 'id',
+  AWS_SECRET_ACCESS_KEY: 'secret',
+  SES_CONFIGURATION_SET: 'action-hub',
+  SES_FEEDBACK_TOPIC_ARN: 'arn:aws:sns:eu-west-1:1:ses-action-hub-feedback',
+  EMAIL_HASH_SECRET: 'secret',
+  FROM_EMAIL: 'Action Hub <noreply@action.pauseai.info>',
   STUB_GOOGLE: '',
   STUB_EMAIL: '',
   DISABLE_RATE_LIMIT: '',
@@ -74,19 +81,19 @@ describe('validateEnv', () => {
       ...PROD,
       APP_URL: '',
       CRON_SECRET: '',
-      RESEND_API_KEY: '',
+      AWS_REGION: '',
       STUB_GOOGLE: 'true',
       STUB_EMAIL: 'true',
       DISABLE_RATE_LIMIT: 'true',
     })
     expect(() => validateEnv()).toThrow(
-      /APP_URL[\s\S]*CRON_SECRET[\s\S]*RESEND_API_KEY[\s\S]*STUB_GOOGLE[\s\S]*STUB_EMAIL[\s\S]*DISABLE_RATE_LIMIT/,
+      /APP_URL[\s\S]*CRON_SECRET[\s\S]*AWS_REGION[\s\S]*STUB_GOOGLE[\s\S]*STUB_EMAIL[\s\S]*DISABLE_RATE_LIMIT/,
     )
   })
 })
 
 describe('email provider settings', () => {
-  it('defaults to Resend with a 1000-an-hour cap, and reads SES settings', () => {
+  it('defaults to SES with a 1000-an-hour cap, and reads SES settings', () => {
     const { env } = loadEnv({
       EMAIL_PROVIDER: undefined,
       EMAIL_HOURLY_CAP: undefined,
@@ -95,7 +102,7 @@ describe('email provider settings', () => {
       SES_CONFIGURATION_SET: undefined,
       AWS_REGION: undefined,
     })
-    expect(env.EMAIL_PROVIDER).toBe('resend')
+    expect(env.EMAIL_PROVIDER).toBe('ses')
     expect(env.EMAIL_HOURLY_CAP).toBe(1000)
     expect(env.EMAIL_ESSENTIAL_HOURLY_CAP).toBe(200)
     expect(env.SES_FEEDBACK_TOPIC_ARN).toBeUndefined()
@@ -123,38 +130,34 @@ describe('email provider settings', () => {
     expect(loadEnv({ EMAIL_HOURLY_CAP: '0' }).env.EMAIL_HOURLY_CAP).toBe(0)
   })
 
-  it('requires the AWS settings, not a Resend key, when sending through SES', () => {
-    const ses = {
-      ...SAFE_PROD,
-      EMAIL_PROVIDER: 'ses',
-      RESEND_API_KEY: '',
-      AWS_REGION: 'eu-west-1',
-      AWS_ACCESS_KEY_ID: 'id',
-      AWS_SECRET_ACCESS_KEY: 'secret',
-      SES_CONFIGURATION_SET: 'action-hub',
-      EMAIL_HASH_SECRET: 'secret',
-      FROM_EMAIL: 'Action Hub <noreply@action.pauseai.info>',
-      SES_FEEDBACK_TOPIC_ARN: 'arn:aws:sns:eu-west-1:1:ses-action-hub-feedback',
+  it('starts in production on the SES settings alone, whether or not EMAIL_PROVIDER is set', () => {
+    for (const EMAIL_PROVIDER of ['ses', '', undefined])
+      loadEnv({ ...SAFE_PROD, EMAIL_PROVIDER }).validateEnv()
+  })
+
+  it.each([
+    'AWS_REGION',
+    'AWS_ACCESS_KEY_ID',
+    'AWS_SECRET_ACCESS_KEY',
+    'SES_CONFIGURATION_SET',
+    'SES_FEEDBACK_TOPIC_ARN',
+    'EMAIL_HASH_SECRET',
+    'FROM_EMAIL',
+  ])('refuses to start in production without %s, even with EMAIL_PROVIDER unset', (name) => {
+    for (const EMAIL_PROVIDER of ['ses', undefined]) {
+      for (const value of [undefined, '', ' ']) {
+        const { env, validateEnv } = loadEnv({ ...SAFE_PROD, EMAIL_PROVIDER, [name]: value })
+        expect(env.MISSING_EMAIL_SETTINGS).toEqual([name])
+        expect(() => validateEnv()).toThrow(`- ${name}: required to send email through SES`)
+      }
     }
-    loadEnv(ses).validateEnv()
-    const { validateEnv } = loadEnv({
-      ...ses,
-      AWS_REGION: '',
-      AWS_ACCESS_KEY_ID: '',
-      AWS_SECRET_ACCESS_KEY: '',
-      SES_CONFIGURATION_SET: '',
-      EMAIL_HASH_SECRET: '',
-      FROM_EMAIL: '',
-      SES_FEEDBACK_TOPIC_ARN: '',
-    })
-    expect(() => validateEnv()).toThrow(
-      /AWS_REGION[\s\S]*AWS_ACCESS_KEY_ID[\s\S]*AWS_SECRET_ACCESS_KEY[\s\S]*SES_CONFIGURATION_SET[\s\S]*EMAIL_HASH_SECRET[\s\S]*FROM_EMAIL[\s\S]*SES_FEEDBACK_TOPIC_ARN/,
-    )
-    expect(() => validateEnv()).not.toThrow(/RESEND_API_KEY/)
   })
 
   it('refuses a provider it does not know', () => {
-    const { validateEnv } = loadEnv({ ...SAFE_PROD, EMAIL_PROVIDER: 'postmark' })
-    expect(() => validateEnv()).toThrow(/EMAIL_PROVIDER: must be resend or ses/)
+    for (const EMAIL_PROVIDER of ['postmark', 'constructor']) {
+      const { env, validateEnv } = loadEnv({ ...SAFE_PROD, EMAIL_PROVIDER })
+      expect(env.MISSING_EMAIL_SETTINGS).toEqual(['EMAIL_PROVIDER'])
+      expect(() => validateEnv()).toThrow(/EMAIL_PROVIDER: must be ses$/)
+    }
   })
 })

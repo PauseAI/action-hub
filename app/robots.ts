@@ -1,6 +1,9 @@
 import type { MetadataRoute } from 'next'
 import { env } from '@/lib/env'
 
+// Per request, for the same reason as sitemap.ts.
+export const dynamic = 'force-dynamic'
+
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
@@ -13,7 +16,6 @@ export default function robots(): MetadataRoute.Robots {
         '/settings',
         '/profile',
         '/bugs',
-        '/component-preview',
         '/projects',
         '/quick-tasks',
         '/tasks',

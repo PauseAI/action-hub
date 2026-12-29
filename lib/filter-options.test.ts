@@ -53,13 +53,18 @@ describe('countryName', () => {
 })
 
 describe('projectLocationParts', () => {
-  it('builds the location line parts', () => {
-    expect(projectLocationParts('LOCAL', 'London')).toEqual(['London'])
-    expect(projectLocationParts('REMOTE', null, 'United Kingdom')).toEqual([
-      'United Kingdom',
-      'Remote',
+  it('says whether a project is online or in person, and where', () => {
+    expect(projectLocationParts({ reach: 'LOCAL', localGroup: 'London' })).toEqual([
+      'In person',
+      'London',
     ])
-    expect(projectLocationParts('COUNTRY_WIDE', null)).toEqual([])
+    expect(projectLocationParts({ reach: 'CITY', city: 'Leeds' })).toEqual(['In person', 'Leeds'])
+    expect(projectLocationParts({ reach: 'NATIONWIDE' })).toEqual(['In person', 'Nationwide'])
+    expect(projectLocationParts({ reach: 'COUNTRY_WIDE' })).toEqual(['Location not set'])
+    expect(projectLocationParts({ reach: 'REMOTE' }, 'United Kingdom')).toEqual([
+      'United Kingdom',
+      'Online',
+    ])
   })
 })
 

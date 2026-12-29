@@ -56,6 +56,12 @@ const SORT_OPTIONS = [
   { value: 'urgency', label: 'Most urgent' },
 ] as const
 
+const WHERE_OPTIONS = [
+  { value: 'all', label: 'Online and in person' },
+  { value: 'online', label: 'Online' },
+  { value: 'in_person', label: 'In person' },
+]
+
 type ApprovedUser = NonNullable<ReturnType<typeof useRequireApproved>['user']>
 
 function ProjectsPageContent({ user }: { user: ApprovedUser }) {
@@ -66,6 +72,11 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
   const [needsFilter, setNeedsFilter] = useUrlParam('needs')
   const [urgencyFilter, setUrgencyFilter] = useUrlParam('urgency')
   const [locationFilter, setLocationFilter] = useUrlParam('group')
+  // Online only (a volunteer's setting) shows online projects until they ask for everything.
+  const [whereParam, setWhereParam] = useUrlParam('where')
+  const whereDefault = user.onlineOnly ? 'online' : 'all'
+  const where = whereParam || whereDefault
+  const whereInput = where === 'online' || where === 'in_person' ? where : undefined
   const [chapterParam, setChapterParam] = useUrlParam('chapter')
   const isGlobal = user.access.globalAdmin
   const [teamFilter, setTeamFilter] = useUrlParam('team')
@@ -107,6 +118,7 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
     needsFilter,
     urgencyFilter,
     locationFilter,
+    whereParam,
     chapterParam,
     teamFilter,
     sortBy,
@@ -164,7 +176,10 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
   else if (needsFilter === 'not_seeking') projectsInput.notSeeking = true
   if (urgencyFilter) projectsInput.urgency = urgencyFilter
   if (isGlobal && chapterParam) projectsInput.chapter = chapterSelection(chapterParam)
-  if (locationFilter) projectsInput.localGroupId = Number(locationFilter)
+  // Online projects are in no group, so a group left in the URL is dropped while showing them.
+  const groupInput = locationFilter && where !== 'online' ? Number(locationFilter) : undefined
+  if (groupInput) projectsInput.localGroupId = groupInput
+  if (whereInput) projectsInput.where = whereInput
   if (teamFilter) projectsInput.teamId = Number(teamFilter)
   if (sortBy) projectsInput.sortBy = sortBy
   if (isFlatView) {
@@ -199,7 +214,8 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
   if (urlSearch) groupedInput.search = urlSearch
   if (urgencyFilter) groupedInput.urgency = urgencyFilter
   if (isGlobal && chapterParam) groupedInput.chapter = chapterSelection(chapterParam)
-  if (locationFilter) groupedInput.localGroupId = Number(locationFilter)
+  if (groupInput) groupedInput.localGroupId = groupInput
+  if (whereInput) groupedInput.where = whereInput
   if (teamFilter) groupedInput.teamId = Number(teamFilter)
 
   const { data: groupedData, isPending: loadingGroupedProjects } = useQuery({
@@ -217,6 +233,7 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
     needsFilter ||
     urgencyFilter ||
     locationFilter ||
+    whereParam ||
     chapterParam ||
     teamFilter ||
     sortBy
@@ -381,7 +398,18 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
                     }}
                   />
                 )}
-                {localGroups.length > 0 && (
+                <FilterDropdown
+                  id="where-filter"
+                  label="Where"
+                  ariaLabel="Online or in person filter"
+                  value={where}
+                  options={WHERE_OPTIONS}
+                  onChange={(v) => {
+                    setWhereParam(v === whereDefault ? '' : v)
+                    if (v === 'online') setLocationFilter('')
+                  }}
+                />
+                {localGroups.length > 0 && where !== 'online' && (
                   <FilterDropdown
                     id="location-filter"
                     label="Local group"
@@ -424,6 +452,18 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
                 )}
               </div>
             </div>
+            {user.onlineOnly && !whereParam && (
+              <P className="text-sm text-text-light mb-4">
+                Showing online projects only, as your settings ask.{' '}
+                <button
+                  type="button"
+                  className="text-primary-text underline"
+                  onClick={() => setWhereParam('all')}
+                >
+                  Show everything
+                </button>
+              </P>
+            )}
           </>
         )}
 

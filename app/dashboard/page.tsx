@@ -11,6 +11,8 @@ import { orpc } from '@/lib/orpc'
 import Button from '@/components/Button'
 import Count from '@/components/Count'
 import DashboardCalls from '@/components/DashboardCalls'
+import EmailDeliveryNotice from '@/components/EmailDeliveryNotice'
+import FirstSteps from '@/components/FirstSteps'
 import { DueChip, ProjectStatusBadge, WorkStatusBadge } from '@/components/StatusBadges'
 import { handedIn } from '@/lib/overdue'
 import WorkRow, { PersonAvatar, STRETCHED_LINK } from '@/components/WorkRow'
@@ -257,6 +259,11 @@ export default function HomePage() {
       count: adminCounts?.possibleDuplicates,
     },
     {
+      href: '/admin/project-locations',
+      label: 'Projects and templates not saying online or in person',
+      count: adminCounts?.unplacedProjects,
+    },
+    {
       href: '/admin',
       label: 'Unread admin notifications',
       count: adminCounts?.unreadNotifications,
@@ -431,6 +438,13 @@ export default function HomePage() {
           {isMember && <Button href="/suggest">Propose a project</Button>}
         </div>
 
+        <EmailDeliveryNotice
+          email={user.email}
+          reason={user.emailSuppressed}
+          hasPassword={user.hasPassword}
+          changeHref="/settings?tab=account"
+        />
+
         {user.approvalStatus === ApprovalStatus.needs_info && (
           <div className="flex items-center justify-between gap-3 p-4 rounded-lg mb-5 bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800">
             <span>We need a bit more information before we can review your application.</span>
@@ -463,6 +477,8 @@ export default function HomePage() {
         {data.gettingStarted && (
           <GettingStarted steps={data.gettingStarted} email={user.email ?? null} />
         )}
+
+        <FirstSteps />
 
         {data.waiting && (
           <ApplicantWelcome
@@ -593,12 +609,12 @@ export default function HomePage() {
                   }
                 />
                 <FindRowView
-                  label="Near you"
+                  label={user.onlineOnly ? 'Online in your country' : 'Near you'}
                   row={data.find.nearYou}
                   seeAll="/projects"
                   empty={
                     user.country ? (
-                      'No projects in your country right now.'
+                      `No ${user.onlineOnly ? 'online ' : ''}projects in your country right now.`
                     ) : (
                       <>
                         <Link className="text-primary-text underline" href="/settings">
@@ -609,6 +625,19 @@ export default function HomePage() {
                     )
                   }
                 />
+                {user.onlineOnly && (
+                  <P className="text-sm text-text-light">
+                    You see online projects only.{' '}
+                    <Link className="text-primary-text underline" href="/projects?where=all">
+                      See everything
+                    </Link>{' '}
+                    or{' '}
+                    <Link className="text-primary-text underline" href="/settings">
+                      change this in Settings
+                    </Link>
+                    .
+                  </P>
+                )}
               </div>
             )}
           </section>

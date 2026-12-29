@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
+import EmailDeliveryNotice from '@/components/EmailDeliveryNotice'
 import Radio from '@/components/Radio'
 import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
 import SkillPicker from '@/components/SkillPicker'
@@ -67,6 +68,8 @@ const DIGEST_EVERY: Record<DigestFrequency, string> = {
 
 const TIME_ZONES = Intl.supportedValuesOf('timeZone')
 
+/** BioSchema's limit in `lib/schemas.ts`. */
+const BIO_MAX = 2000
 const SUBHEADING = 'mt-6 mb-3'
 const HINT =
   'bg-brand-bg border border-brand-border rounded-lg px-4 py-3 mb-3 text-sm text-text-light'
@@ -97,6 +100,7 @@ function SettingsPageContent() {
   const [name, setName] = useState('')
   const [bio, setBio] = useState('')
   const [location, setLocation] = useState('')
+  const [onlineOnly, setOnlineOnly] = useState(false)
   const [countryValue, setCountryValue] = useState('')
   const [localGroupValue, setLocalGroupValue] = useState('')
   const [hours, setHours] = useState('')
@@ -190,7 +194,8 @@ function SettingsPageContent() {
 
   const { data: myApplication } = useQuery({
     ...orpc.volunteers.myApplication.queryOptions(),
-    enabled: !!user && user.approvalStatus === 'needs_info',
+    // Also read while there is no bio, which can start from the application.
+    enabled: !!user && (user.approvalStatus === 'needs_info' || (!!me && !me.bio?.trim())),
   })
   const [applicationMessage, setApplicationMessage] = useState('')
   const [syncedApplicationMessage, setSyncedApplicationMessage] = useState(false)
@@ -239,6 +244,7 @@ function SettingsPageContent() {
     setName(me.name ?? '')
     setBio(me.bio ?? '')
     setLocation(me.location ?? '')
+    setOnlineOnly(Boolean(me.onlineOnly))
     setCountryValue(me.country ?? '')
     setLocalGroupValue(me.localGroup ?? (me.location ? NO_LOCAL_GROUP : ''))
     setHours(me.availabilityHoursPerWeek !== null ? String(me.availabilityHoursPerWeek) : '')
@@ -266,6 +272,7 @@ function SettingsPageContent() {
       await queryClient.invalidateQueries({ queryKey: orpc.auth.me.key() })
       await refreshUser()
       showToast('Profile updated!', 'success')
+      await queryClient.invalidateQueries({ queryKey: orpc.dashboard.get.key() })
       await queryClient.invalidateQueries({ queryKey: orpc.notifications.preferences.key() })
       await queryClient.invalidateQueries({ queryKey: orpc.notifications.digestSettings.key() })
       setDeliveries({})
@@ -282,6 +289,7 @@ function SettingsPageContent() {
       showToast(data.message, 'success')
       setNewEmail('')
       setEmailPassword('')
+      void refreshUser()
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Email change failed', 'error')
@@ -369,6 +377,7 @@ function SettingsPageContent() {
       name: name.trim(),
       bio: bio.trim() || null,
       location: location.trim() || null,
+      onlineOnly,
       country: countryValue || null,
       localGroup: localGroupValue && localGroupValue !== NO_LOCAL_GROUP ? localGroupValue : null,
       availabilityHoursPerWeek: hours ? Number(hours) : null,
@@ -546,10 +555,22 @@ function SettingsPageContent() {
               <Textarea
                 id="bio"
                 rows={4}
+                maxLength={BIO_MAX}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Your background and what brings you to PauseAI…"
               />
+              {!bio.trim() && myApplication?.applicationMessage && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => setBio((myApplication.applicationMessage ?? '').slice(0, BIO_MAX))}
+                >
+                  Use my application message
+                </Button>
+              )}
             </div>
 
             <H3 className={SUBHEADING}>Contact information</H3>
@@ -698,6 +719,20 @@ function SettingsPageContent() {
               </Link>
               .
             </P>
+            <div className="mb-5">
+              <Checkbox
+                id="online_only"
+                checked={onlineOnly}
+                onChange={(e) => setOnlineOnly(e.target.checked)}
+              >
+                Online only
+              </Checkbox>
+              <P className="text-sm text-text-light mt-1 ml-7">
+                Show me online projects only, on Home and in the projects list, along with those
+                that don&apos;t say yet, marked &ldquo;location not set&rdquo;. You can still see
+                everything from the projects list whenever you want.
+              </P>
+            </div>
 
             {saveLocationButton}
           </SectionCard>
@@ -705,6 +740,11 @@ function SettingsPageContent() {
 
         {activeTab === 'account' && (
           <>
+            <EmailDeliveryNotice
+              email={user.email}
+              reason={user.emailSuppressed}
+              hasPassword={user.hasPassword}
+            />
             <SectionCard
               title="Change email"
               description={
@@ -713,31 +753,37 @@ function SettingsPageContent() {
                 </>
               }
             >
-              <form method="post" onSubmit={handleChangeEmail}>
-                <div className="mb-5">
-                  <FormLabel htmlFor="newEmail">New email address</FormLabel>
-                  <Input
-                    type="email"
-                    id="newEmail"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="mb-5">
-                  <FormLabel htmlFor="email_password">Your password</FormLabel>
-                  <Input
-                    type="password"
-                    id="email_password"
-                    value={emailPassword}
-                    onChange={(e) => setEmailPassword(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button type="submit" disabled={changeEmailMutation.isPending}>
-                  {changeEmailMutation.isPending ? 'Changing…' : 'Change email'}
-                </Button>
-              </form>
+              {user.hasPassword ? (
+                <form method="post" onSubmit={handleChangeEmail}>
+                  <div className="mb-5">
+                    <FormLabel htmlFor="newEmail">New email address</FormLabel>
+                    <Input
+                      type="email"
+                      id="newEmail"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="mb-5">
+                    <FormLabel htmlFor="email_password">Your password</FormLabel>
+                    <Input
+                      type="password"
+                      id="email_password"
+                      value={emailPassword}
+                      onChange={(e) => setEmailPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" disabled={changeEmailMutation.isPending}>
+                    {changeEmailMutation.isPending ? 'Changing…' : 'Change email'}
+                  </Button>
+                </form>
+              ) : (
+                <P className="m-0 text-sm text-text-light">
+                  Changing your email address needs your password. Set one below first.
+                </P>
+              )}
             </SectionCard>
 
             {user.hasPassword ? (

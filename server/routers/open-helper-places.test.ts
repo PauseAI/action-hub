@@ -75,6 +75,15 @@ describe('tasks with open helper places', () => {
       href: `/projects/${project.id}/tasks/${led.id}`,
       reason: 'Lee Lead is asking for 2 helpers · Sam has offered',
     })
+
+    // Someone who wants online work only is not offered an in-person project's work.
+    await createTask(project.id, { title: 'Quick one', featuredAsQuickTask: true })
+    const onlineOnly = clientAs({ ...me, onlineOnly: true })
+    expect((await onlineOnly.dashboard.get()).find?.helpersWanted.count).toBe(2)
+    expect((await onlineOnly.requests.feed()).map((t) => t.title)).toContain('Quick one')
+    await prisma.workItem.update({ where: { id: project.id }, data: { reach: 'NATIONWIDE' } })
+    expect((await onlineOnly.dashboard.get()).find?.helpersWanted.count).toBe(0)
+    expect(await onlineOnly.requests.feed()).toEqual([])
   })
 
   it('leaves out places that are gone, not theirs to take, or out of reach', async () => {

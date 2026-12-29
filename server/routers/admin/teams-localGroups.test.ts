@@ -96,7 +96,7 @@ describe('admin.teams', () => {
     const s = await teamSuggestion(vol.id, { description: 'orig' })
     await expect(
       c.admin.teams.reviewSuggestion({ id: s.id, action: 'accept', leaderId: 999_999 }),
-    ).rejects.toMatchObject({ message: 'Leader not found' })
+    ).rejects.toMatchObject({ message: 'Volunteer not found' })
     expect(
       await c.admin.teams.reviewSuggestion({
         id: s.id,
@@ -218,7 +218,7 @@ describe('admin.localGroups', () => {
     ).toBeNull()
     expect(await prisma.workItem.findUniqueOrThrow({ where: { id: local.id } })).toMatchObject({
       localGroupId: null,
-      reach: 'COUNTRY_WIDE',
+      reach: 'NATIONWIDE',
     })
     expect(
       await c.admin.localGroups.update({ id: g.id, name: 'Zeta3', country: 'France' }),
@@ -242,7 +242,7 @@ describe('admin.localGroups', () => {
     ).toBeNull()
     expect(await prisma.workItem.findUniqueOrThrow({ where: { id: project.id } })).toMatchObject({
       localGroupId: null,
-      reach: 'COUNTRY_WIDE',
+      reach: 'NATIONWIDE',
     })
     expect(
       await prisma.volunteer.findUniqueOrThrow({ where: { id: frenchMember.id } }),

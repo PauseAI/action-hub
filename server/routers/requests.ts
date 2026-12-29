@@ -12,6 +12,7 @@ import { openHelperPlaces } from '@/lib/open-helper-places'
 import { TERMINAL_STATUSES, UNAPPROVED_STATUSES } from '@/lib/project-status'
 import { approvedProcedure } from '../procedures'
 import { TaskStatus, TaskTiming, WorkItemType } from '@/generated/prisma/enums'
+import { ONLINE_ONLY_REACHES } from '@/lib/project-reach'
 
 export const requestsRouter = {
   /**
@@ -42,6 +43,7 @@ export const requestsRouter = {
           parent: {
             standingRequests: false,
             status: { notIn: [...TERMINAL_STATUSES, ...UNAPPROVED_STATUSES] },
+            ...(viewer.onlineOnly ? { reach: { in: ONLINE_ONLY_REACHES } } : {}),
             AND: [projectScopeWhere({ ...viewer, isAdmin: false })],
           },
         },
@@ -65,7 +67,9 @@ export const requestsRouter = {
       viewer,
     )
     const listed = new Set([...requests, ...featured].map((t) => t.id))
-    const helperPlaces = (await openHelperPlaces(viewer)).items.filter((t) => !listed.has(t.id))
+    const helperPlaces = (
+      await openHelperPlaces(viewer, { onlineOnly: viewer.onlineOnly })
+    ).items.filter((t) => !listed.has(t.id))
     return [
       ...requests,
       ...featured.flatMap((t) =>

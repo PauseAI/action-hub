@@ -9,6 +9,7 @@ import { anon } from '@/test/rpc'
 import { emails, linkParam } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
 import { SET_PASSWORD_SUBJECT } from '@/lib/email'
+import { suppressAddresses } from '@/lib/email-suppression'
 import SettingsPage from './page'
 import { dismissToast } from '@/test/toast'
 
@@ -62,6 +63,8 @@ describe('settings — profile tab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Select local group' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Settings Town' }))
     expect(screen.queryByLabelText('City / area')).toBeNull()
+    expect(screen.getByLabelText('Online only')).not.toBeChecked()
+    await userEvent.click(screen.getByLabelText('Online only'))
     await userEvent.click(screen.getByRole('button', { name: 'Save location' }))
     await screen.findByText('Profile updated!')
     await waitFor(async () =>
@@ -69,6 +72,7 @@ describe('settings — profile tab', () => {
         country: 'UK',
         nationalChapterId: town.nationalChapterId,
         localGroupId: town.id,
+        onlineOnly: true,
       }),
     )
 
@@ -91,6 +95,29 @@ describe('settings — profile tab', () => {
     const vol = await createVolunteer({ country: 'ZB' })
     await renderApp(<SettingsPage />, { as: vol, url: '/settings' })
     expect(await screen.findByText('Zubrowka · Holding pool')).toBeInTheDocument()
+  })
+
+  it('cuts a long application message to the bio limit', async () => {
+    const long = await createVolunteer({ bio: null, applicationMessage: 'x'.repeat(3000) })
+    await renderApp(<SettingsPage />, { as: long, url: '/settings' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use my application message' }))
+    expect(screen.getByLabelText('About you')).toHaveValue('x'.repeat(2000))
+  })
+
+  it('starts an empty bio from the application message', async () => {
+    const vol = await createVolunteer({
+      bio: null,
+      applicationMessage: 'I organise local events and want to help with campaigns.',
+    })
+    await renderApp(<SettingsPage />, { as: vol, url: '/settings' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Use my application message' }))
+    expect(screen.getByLabelText('About you')).toHaveValue(
+      'I organise local events and want to help with campaigns.',
+    )
+    expect(screen.queryByRole('button', { name: 'Use my application message' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await dismissToast('Profile updated!')
+    expect((await me(vol.id)).bio).toBe('I organise local events and want to help with campaigns.')
   })
 
   it('lets a needs-info applicant update and resubmit their application', async () => {
@@ -193,13 +220,27 @@ describe('settings — account tab', () => {
     expect((await me(vol.id)).deletedAt).not.toBeNull()
   })
 
+  it('says a spam complaint stopped our mail, until they change to another address', async () => {
+    const vol = await createVolunteer({ email: 'complained@example.com' })
+    await suppressAddresses(['complained@example.com'], 'complaint', 'abuse')
+    await renderApp(<SettingsPage />, { as: vol, url: '/settings?tab=account' })
+    const notice = await screen.findByRole('status')
+    expect(notice).toHaveTextContent(/stopped emailing complained@example\.com/)
+    expect(notice).toHaveTextContent(/marked as spam/)
+    expect(notice).toHaveTextContent(/change your email address below/)
+    await userEvent.type(screen.getByLabelText('New email address'), 'working@example.com')
+    await userEvent.type(screen.getByLabelText('Your password'), TEST_PASSWORD)
+    await userEvent.click(screen.getByRole('button', { name: 'Change email' }))
+    await screen.findByText('working@example.com')
+    expect(screen.queryByText(/stopped emailing/)).toBeNull()
+  })
+
   it('handles a passwordless (Google) account, and reports failures', async () => {
     const vol = await createVolunteer({ passwordHash: null })
     await renderApp(<SettingsPage />, { as: vol, url: '/settings?tab=account' })
-    await userEvent.type(await screen.findByLabelText('New email address'), 'x@example.com')
-    await userEvent.type(screen.getByLabelText('Your password'), 'anything')
-    await userEvent.click(screen.getByRole('button', { name: 'Change email' }))
-    await screen.findByText(/without a password/)
+    // changeEmail needs a password, so there is no form for it until they set one.
+    await screen.findByText(/Changing your email address needs your password/)
+    expect(screen.queryByLabelText('New email address')).toBeNull()
 
     // With no password to give, the account tab offers to email a link that sets one.
     expect(screen.queryByLabelText('Current password')).toBeNull()

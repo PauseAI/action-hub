@@ -71,7 +71,7 @@ describe('runDigestJob', () => {
     expect(emails.to(bounced.email!)).toEqual([])
   })
 
-  it('checks no suppression list without the secret that keys it, as with Resend', async () => {
+  it('checks no suppression list without the secret that keys it, as in development', async () => {
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     await createProject()
     await subscribers(1)

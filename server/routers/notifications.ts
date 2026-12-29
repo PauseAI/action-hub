@@ -14,7 +14,6 @@ import {
   ContactRequestStatus,
   InterestStatus,
   TeamJoinRequestStatus,
-  TeamMembershipRole,
 } from '@/generated/prisma/enums'
 import type { Prisma } from '@/generated/prisma/client'
 import { canAdminChapter, isStaff, type ChapterAccess } from '@/lib/chapter-access'
@@ -23,6 +22,7 @@ import { loadWorkItemSummaries, workItemIdFromLink } from '@/lib/work-item-summa
 import { preferenceRows } from '@/lib/notification-types'
 import { chosenDeliveries, digestScheduleOf, heldRoles } from '@/lib/notification-preferences'
 import { nextDigestAt } from '@/lib/notification-digest'
+import { TEAM_RUNNER_ROLES } from '@/lib/team-access'
 
 type Viewer = { id: number; isAdmin: boolean | null }
 
@@ -89,7 +89,7 @@ async function actionsFor(
           ? {}
           : {
               team: {
-                members: { some: { volunteerId: viewer.id, role: TeamMembershipRole.leader } },
+                members: { some: { volunteerId: viewer.id, role: { in: TEAM_RUNNER_ROLES } } },
               },
             }),
       },

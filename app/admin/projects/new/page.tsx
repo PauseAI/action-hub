@@ -1,12 +1,19 @@
 'use client'
 
+import { use } from 'react'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { useRouter } from 'next/navigation'
 import ProjectEditor from '@/components/ProjectEditor'
 import { H1 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
-export default function AdminCreateProjectPage() {
+/** `?team=` starts the project in that team, from the team's page. */
+export default function AdminCreateProjectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ team?: string }>
+}) {
+  const team = Number(use(searchParams).team) || undefined
   const router = useRouter()
   const { user, loading } = useRequireStaff()
 
@@ -20,7 +27,11 @@ export default function AdminCreateProjectPage() {
       </P>
 
       <div className="max-w-4xl">
-        <ProjectEditor variant="admin" onCancel={() => router.push('/admin/projects')} />
+        <ProjectEditor
+          variant="admin"
+          teamId={team}
+          onCancel={() => router.push('/admin/projects')}
+        />
       </div>
     </main>
   )

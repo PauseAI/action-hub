@@ -1,17 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { ThemeProvider, useTheme } from './ThemeProvider'
 import { ThemeToggle } from './ThemeToggle'
 import Modal from './ui/Modal'
-import FloatingActions from './FloatingActions'
 import SkillPicker from './SkillPicker'
 import FilterDropdown, { useFilterOptions, type FilterOption } from './FilterDropdown'
 import { renderApp } from '@/test/render'
-import { createAdmin, createVolunteer } from '@/test/factories'
 import { prisma } from '@/lib/prisma'
-import { navigation } from '@/test/next-navigation'
 
 function mockMatchMedia(dark: boolean) {
   const listeners = new Set<() => void>()
@@ -105,77 +102,6 @@ describe('Modal', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole('dialog').parentElement!)
     expect(onClose).toHaveBeenCalledTimes(3)
-  })
-})
-
-describe('FloatingActions', () => {
-  it('offers the theme toggle, dev toasts, and the bug dialog for signed-in users', async () => {
-    mockMatchMedia(false)
-    vi.stubEnv('NODE_ENV', 'development')
-    const vol = await createVolunteer()
-    await renderApp(
-      <ThemeProvider>
-        <FloatingActions />
-      </ThemeProvider>,
-      { as: vol },
-    )
-    await userEvent.click(screen.getByText('✓'))
-    await userEvent.click(screen.getByText('✕'))
-    await userEvent.click(screen.getByText('ℹ'))
-    expect(screen.getAllByRole('alert')).toHaveLength(3)
-    const bug = await screen.findByLabelText('Report a bug or give feedback')
-    expect(bug.parentElement).toHaveClass('bottom-4')
-    await userEvent.click(bug)
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    await userEvent.click(screen.getByLabelText('Close'))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    vi.unstubAllEnvs()
-  })
-
-  it('hides dev toasts and the bug button outside development / when signed out', async () => {
-    mockMatchMedia(false)
-    vi.stubEnv('NODE_ENV', 'production')
-    await renderApp(
-      <ThemeProvider>
-        <FloatingActions />
-      </ThemeProvider>,
-    )
-    expect(screen.queryByText('✓')).toBeNull()
-    expect(screen.queryByLabelText('Report a bug or give feedback')).toBeNull()
-    vi.unstubAllEnvs()
-  })
-
-  it('lets an admin switch between the admin and volunteer views', async () => {
-    mockMatchMedia(false)
-    const admin = await createAdmin()
-    await renderApp(
-      <ThemeProvider>
-        <FloatingActions />
-      </ThemeProvider>,
-      { as: admin, url: '/admin' },
-    )
-    await userEvent.click(await screen.findByRole('button', { name: 'Viewing as admin' }))
-    const toVolunteer = await screen.findByRole('button', { name: 'Viewing as volunteer' })
-    expect(toVolunteer).toHaveAttribute('aria-pressed', 'true')
-    expect(localStorage.getItem('viewAs')).toBe('volunteer')
-    expect(navigation.push).toHaveBeenCalledWith('/dashboard')
-
-    await userEvent.click(toVolunteer)
-    expect(await screen.findByRole('button', { name: 'Viewing as admin' })).toBeEnabled()
-    expect(localStorage.getItem('viewAs')).toBeNull()
-    expect(navigation.push).toHaveBeenCalledTimes(1)
-  })
-
-  it('offers no view switch to a volunteer', async () => {
-    mockMatchMedia(false)
-    await renderApp(
-      <ThemeProvider>
-        <FloatingActions />
-      </ThemeProvider>,
-      { as: await createVolunteer() },
-    )
-    await screen.findByLabelText('Report a bug or give feedback')
-    expect(screen.queryByRole('button', { name: /^Viewing as/ })).toBeNull()
   })
 })
 

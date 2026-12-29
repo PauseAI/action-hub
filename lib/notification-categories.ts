@@ -13,6 +13,7 @@ export const CATEGORY_LABELS: Record<NotificationCategory, string> = {
 const NEEDS_ACTION_TYPES = [
   'new_interest',
   'team_join_request',
+  'team_invite',
   'project_needs_discussion',
   'project_resubmitted',
   'mention',

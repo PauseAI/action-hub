@@ -16,6 +16,7 @@ import { P } from '@/components/Text'
 import FormLabel from '@/components/FormLabel'
 import Textarea from '@/components/ui/Textarea'
 import PersonName from '@/components/PersonName'
+import { inviteOriginLabel } from '@/lib/team-access'
 
 /** Each step of an application's trail (`APPLICATION_STEPS`), as its History reads it. */
 const STEP_LABELS = {
@@ -127,6 +128,7 @@ export default function ApplicationReviewPage() {
     locationParts.length ? locationParts.join(' · ') : null,
     app.createdAt ? `Applied ${formatDate(app.createdAt)}` : null,
     app.reviewer ? `Reviewer: ${app.reviewer.name}` : null,
+    inviteOriginLabel(app),
   ].filter(Boolean)
 
   const canAction =

@@ -146,8 +146,8 @@ test.describe('Directory-hidden volunteer access', () => {
       teams: { id: number; name: string }[]
     }
     const team = teams.teams.find((t) => t.name === teamName) as { id: number }
-    const assigned = await adminApi.teams.assignMember({
-      body: { teamId: team.id, volunteerId: leaderId, role: 'leader' },
+    const assigned = await adminApi.admin.teams.setLeader({
+      body: { teamId: team.id, volunteerId: leaderId },
     })
     expect(assigned.status).toBe(200)
 

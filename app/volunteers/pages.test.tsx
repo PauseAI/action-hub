@@ -17,6 +17,7 @@ import {
   createSkill,
   createLocalGroup,
   chapterFor,
+  createTeam,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import { clientAs } from '@/test/rpc'
@@ -101,6 +102,63 @@ describe('volunteer directory', () => {
     await userEvent.click(await screen.findByRole('option', { name: chapter.name }))
     await screen.findByRole('link', { name: 'Hidden Person' })
     expect(await screen.findByRole('button', { name: 'Local group filter' })).toBeInTheDocument()
+  })
+
+  it("lists only a group's members when opened from the nav's local group link", async () => {
+    const uk = await chapterFor('UK')
+    const group = await createLocalGroup({ name: 'Members Only Group', nationalChapterId: uk.id })
+    const me = await createMember(uk, { localGroupId: group.id })
+    await createMember(uk, { name: 'Group Member', localGroupId: group.id })
+    await createMember(uk, { name: 'Only Nearby', location: 'Members Only Group' })
+    await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${group.id}` })
+    expect(await screen.findByText('Members of Members Only Group')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Group Member' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Only Nearby' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+
+    // Picking a group from the filter leaves the members-only view.
+    await userEvent.click(screen.getByRole('button', { name: 'Local group filter' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Members Only Group' }))
+    await screen.findByRole('link', { name: 'Only Nearby' })
+    expect(window.location.search).not.toContain('groupId')
+    expect(screen.queryByText('Members of Members Only Group')).toBeNull()
+  })
+
+  it('names a filtered local group that is not in the list', async () => {
+    const uk = await chapterFor('UK')
+    await createLocalGroup({ name: 'Listed Town', nationalChapterId: uk.id })
+    const me = await createMember(uk)
+    await renderApp(<VolunteersPage />, { as: me, url: '/volunteers?group=Gone%20Town' })
+    expect(await screen.findByRole('button', { name: 'Local group filter' })).toHaveTextContent(
+      'Gone Town',
+    )
+  })
+
+  it("says when the group asked for can't be shown", async () => {
+    const elsewhere = await createLocalGroup({ nationalChapterId: (await createChapter()).id })
+    const me = await createMember(await chapterFor('UK'))
+    await renderApp(<VolunteersPage />, { as: me, url: `/volunteers?groupId=${elsewhere.id}` })
+    expect(await screen.findByText("That local group can't be shown.")).toBeInTheDocument()
+  })
+
+  it('tells a global admin who came in by a team invite', async () => {
+    const inviter = await createVolunteer({ name: 'Ivy Inviter' })
+    const team = await createTeam({ name: 'Welcome Team' })
+    const invite = await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: 'came-in@example.org',
+        invitedById: inviter.id,
+        status: 'accepted',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await createVolunteer({ name: 'Invitee Person', approvedViaInviteId: invite.id })
+    await renderApp(<VolunteersPage />, { as: await createAdmin(), url: '/volunteers?q=Invitee' })
+    const card = (await screen.findByRole('link', { name: 'Invitee Person' })).closest(
+      '.card',
+    ) as HTMLElement
+    expect(within(card).getByText('Invited by Ivy Inviter (Welcome Team)')).toBeInTheDocument()
   })
 
   it('keeps a duplicate account listed, marked for a global admin', async () => {
@@ -667,6 +725,9 @@ describe('volunteer profile', () => {
   it('lets a global admin move a member to another chapter or the pool', async () => {
     const from = await createChapter()
     const to = await createChapter()
+    const group = await prisma.localGroup.create({
+      data: { name: 'Riverside', country: to.country, nationalChapterId: to.id },
+    })
     const member = await createMember(from, { name: 'Moving Member' })
     await openProfile(member, await createAdmin())
 
@@ -679,12 +740,20 @@ describe('volunteer profile', () => {
     expect(within(select).queryByRole('option', { name: from.name })).toBeNull()
     await userEvent.selectOptions(select, 'pool')
     expect(dialog).toHaveTextContent('They join the holding pool.')
+    // The pool has no local groups to offer.
+    expect(within(dialog).queryByLabelText('Local group (optional)')).toBeNull()
     await userEvent.selectOptions(select, String(to.id))
     expect(dialog).toHaveTextContent(`They join ${to.name}.`)
+    // A chapter offers its own local groups.
+    const groupSelect = await within(dialog).findByLabelText('Local group (optional)')
+    expect(groupSelect).toHaveValue('')
+    await userEvent.selectOptions(groupSelect, String(group.id))
+    expect(dialog).toHaveTextContent(`They join ${to.name}, in Riverside.`)
     await confirmIn(dialog, 'Move')
     await screen.findByText('Moved')
     expect(await prisma.volunteer.findUnique({ where: { id: member.id } })).toMatchObject({
       nationalChapterId: to.id,
+      localGroupId: group.id,
     })
     // Opened again, it starts from nothing rather than the chapter they are now in.
     await userEvent.click(screen.getByRole('button', { name: 'Move to another chapter' }))
@@ -1083,6 +1152,10 @@ describe('volunteer profile', () => {
       'MEMBER_UNSUSPENDED',
       'ACCOUNT_MERGED',
       'TRANSFER_REQUESTED',
+      'TEAM_LEADER_APPOINTED',
+      'TEAM_LEADER_REMOVED',
+      'TEAM_DEPUTY_APPOINTED',
+      'TEAM_DEPUTY_REMOVED',
     ] as const
     await prisma.chapterAuditEvent.createMany({
       data: actions.map((action) => ({
@@ -1132,6 +1205,10 @@ describe('volunteer profile', () => {
       'lifted their suspension',
       'merged another account into theirs',
       `asked, for ${at}, to move them`,
+      'made them leader of a team',
+      'removed them as leader of a team',
+      'made them deputy of a team',
+      'removed them as deputy of a team',
       'approved their move to the holding pool',
       'removed them as a deputy of a chapter since closed',
     ]) {

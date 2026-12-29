@@ -583,6 +583,10 @@ const DONE_TO_THEM: Record<ChapterAuditAction, (chapter: string) => string> = {
   MEMBER_UNSUSPENDED: () => 'lifted their suspension',
   ACCOUNT_MERGED: () => 'merged another account into theirs',
   TRANSFER_REQUESTED: (c) => `asked, for ${c}, to move them`,
+  TEAM_LEADER_APPOINTED: () => 'made them leader of a team',
+  TEAM_LEADER_REMOVED: () => 'removed them as leader of a team',
+  TEAM_DEPUTY_APPOINTED: () => 'made them deputy of a team',
+  TEAM_DEPUTY_REMOVED: () => 'removed them as deputy of a team',
 }
 
 const INTO_POOL = new Set<ChapterAuditAction>([
@@ -883,8 +887,19 @@ function MoveChapter({
   control: NonNullable<Manage['moveChapter']>
 }) {
   const [target, setTarget] = useState('')
-  const dialog = useDialog(() => setTarget(''))
+  const [group, setGroup] = useState('')
+  const dialog = useDialog(() => {
+    setTarget('')
+    setGroup('')
+  })
   const { data } = useQuery({ ...orpc.admin.chapters.list.queryOptions(), enabled: dialog.open })
+  const targetChapterId = target && target !== POOL ? Number(target) : null
+  const { data: groupData } = useQuery({
+    ...orpc.localGroups.list.queryOptions({ input: { chapterId: targetChapterId ?? undefined } }),
+    enabled: targetChapterId !== null,
+  })
+  const groups = targetChapterId === null ? [] : (groupData?.groups ?? [])
+  const groupName = groups.find((g) => String(g.id) === group)?.name
   const move = useMutation({
     ...orpc.admin.chapters.reassign.mutationOptions(),
     ...useManaged(dialog.close),
@@ -907,7 +922,14 @@ function MoveChapter({
         body={
           <>
             <FormLabel htmlFor="manage-move-to">Move to</FormLabel>
-            <Select id="manage-move-to" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <Select
+              id="manage-move-to"
+              value={target}
+              onChange={(e) => {
+                setTarget(e.target.value)
+                setGroup('')
+              }}
+            >
               <option value="">Choose a chapter…</option>
               {chapters.map((c) => (
                 <option key={c.id} value={String(c.id)}>
@@ -916,10 +938,29 @@ function MoveChapter({
               ))}
               {poolOffered && <option value={POOL}>Holding pool</option>}
             </Select>
+            {groups.length > 0 && (
+              <>
+                <FormLabel htmlFor="manage-move-group" className="mt-3">
+                  Local group (optional)
+                </FormLabel>
+                <Select
+                  id="manage-move-group"
+                  value={group}
+                  onChange={(e) => setGroup(e.target.value)}
+                >
+                  <option value="">No local group</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={String(g.id)}>
+                      {g.name}
+                    </option>
+                  ))}
+                </Select>
+              </>
+            )}
             <p className="mb-0">
-              They lose any chapter role, their local group and any pending transfer request. Their
-              projects and teams stay as they are.
-              {targetName && ` They join ${targetName}.`}
+              They lose any chapter role, their current local group and any pending transfer
+              request. Their projects and teams stay as they are.
+              {targetName && ` They join ${targetName}${groupName ? `, in ${groupName}` : ''}.`}
             </p>
           </>
         }
@@ -930,7 +971,8 @@ function MoveChapter({
         onConfirm={() =>
           move.mutate({
             volunteerId: member.id,
-            chapterId: target === POOL ? null : Number(target),
+            chapterId: targetChapterId,
+            localGroupId: groupName ? Number(group) : null,
           })
         }
         onClose={dialog.close}

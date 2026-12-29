@@ -1,5 +1,5 @@
 import { suppressAddresses, suppressionKey } from '@/lib/email-suppression'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
 import { logger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { MERGED_ACCOUNT_MESSAGE, mergeAccounts } from '@/lib/account-merge'
@@ -132,6 +132,25 @@ describe('auth.login', () => {
 })
 
 describe('auth.signup', () => {
+  it('takes an application with no bio or skills, by either route', async () => {
+    const { bio: _b, ...noBio } = signupInput('nobio@example.com')
+    await anon().auth.signup(noBio)
+    const { email: _e, password: _p, name: _n, ...form } = noBio
+    google.accept('no-bio', { email: 'nobio.google@example.com', name: 'No Bio' })
+    await anon().auth.completeGoogleSignup({ ...form, credential: 'no-bio' })
+    for (const email of ['nobio@example.com', 'nobio.google@example.com']) {
+      const row = await prisma.volunteer.findFirstOrThrow({
+        where: { email },
+        include: { skills: true },
+      })
+      expect(row).toMatchObject({ bio: null, approvalStatus: 'pending' })
+      expect(row.skills).toEqual([])
+    }
+    await expect(
+      anon().auth.signup({ ...signupInput('short@example.com'), bio: 'short' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+  })
+
   it('creates a pending applicant, sends a confirmation, and alerts admins', async () => {
     const admin = await createAdmin()
     const skill = await createSkill()
@@ -356,8 +375,38 @@ describe('sessions: logout, logoutOtherSessions, me', () => {
     expect(me.email).toBe(vol.email)
     expect(me.skills?.[0].id).toBe(skill.id)
     expect(me.endorsements?.[0].skillName).toBe(skill.name)
+    expect(me.emailSuppressed).toBeNull()
     await prisma.volunteer.delete({ where: { id: vol.id } })
     await expect(clientAs(vol).auth.me()).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('me says when mail to their address is held back by a bounce or complaint', async () => {
+    const bounced = await createVolunteer({ email: 'me-bounced@example.com' })
+    const complained = await createVolunteer({ email: 'me-complained@example.com' })
+    await suppressAddresses(['ME-Bounced@example.com'], 'bounce', 'Permanent/General')
+    await suppressAddresses(['me-complained@example.com'], 'complaint', 'abuse')
+    onTestFinished(async () => {
+      vi.unstubAllEnvs()
+      // deleteAccount's tests count every suppression in the file's database.
+      await prisma.emailSuppression.deleteMany({
+        where: {
+          emailHash: {
+            in: ['me-bounced@example.com', 'me-complained@example.com'].map(suppressionKey),
+          },
+        },
+      })
+    })
+    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBe('bounce')
+    expect((await clientAs(complained).auth.me()).emailSuppressed).toBe('complaint')
+    // A lapsed complaint no longer holds mail back.
+    await prisma.emailSuppression.updateMany({
+      where: { emailHash: suppressionKey('me-complained@example.com') },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    })
+    expect((await clientAs(complained).auth.me()).emailSuppressed).toBeNull()
+    // Without the key there is nothing to look up by, as in development.
+    vi.stubEnv('EMAIL_HASH_SECRET', '')
+    expect((await clientAs(bounced).auth.me()).emailSuppressed).toBeNull()
   })
 })
 

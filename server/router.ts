@@ -24,12 +24,14 @@ import { bugReportCommentsRouter } from './routers/bugReportComments'
 import { myRouter } from './routers/my'
 import { accountMergesRouter } from './routers/accountMerges'
 import { requiredActionsRouter } from './routers/requiredActions'
+import { firstStepsRouter } from './routers/firstSteps'
 import { privacyRouter } from './routers/privacy'
 import { profilePicturesRouter } from './routers/profilePictures'
 import { contactRouter } from './routers/contact'
 import { adminApplicationsRouter } from './routers/admin/applications'
 import { adminVolunteersRouter } from './routers/admin/volunteers'
 import { adminRequiredActionsRouter } from './routers/admin/requiredActions'
+import { adminUnconfirmedEmailsRouter } from './routers/admin/unconfirmedEmails'
 import { adminNotesRouter } from './routers/admin/notes'
 import { adminProjectsRouter } from './routers/admin/projects'
 import { adminSkillsRouter } from './routers/admin/skills'
@@ -41,6 +43,7 @@ import { adminApiTokensRouter } from './routers/admin/apiTokens'
 import { adminAdminsRouter } from './routers/admin/admins'
 import { adminChaptersRouter } from './routers/admin/chapters'
 import { adminCountriesRouter } from './routers/admin/countries'
+import { adminFirstStepsRouter } from './routers/admin/firstSteps'
 import { adminPlatformSettingsRouter } from './routers/admin/platformSettings'
 import { adminStatsRouter } from './routers/admin/stats'
 import { adminTriageRouter } from './routers/admin/triage'
@@ -83,6 +86,7 @@ export const appRouter = {
   workItemComments: workItemCommentsRouter,
   my: myRouter,
   requiredActions: requiredActionsRouter,
+  firstSteps: firstStepsRouter,
   accountMerges: accountMergesRouter,
   privacy: privacyRouter,
   profilePictures: profilePicturesRouter,
@@ -108,7 +112,9 @@ export const appRouter = {
     admins: adminAdminsRouter,
     chapters: adminChaptersRouter,
     countries: adminCountriesRouter,
+    firstSteps: adminFirstStepsRouter,
     requiredActions: adminRequiredActionsRouter,
+    unconfirmedEmails: adminUnconfirmedEmailsRouter,
     platformSettings: adminPlatformSettingsRouter,
     stats: adminStatsRouter,
     triage: adminTriageRouter,

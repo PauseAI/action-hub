@@ -47,17 +47,17 @@ export function volunteerLocation(
 }
 
 /**
- * The parts of a project's location line, e.g. ['Remote'] or ['London'], with its chapter's name
- * first when given (for a global admin, who sees every chapter). Join with ' · ' and prefix with
- * 📍 to render.
+ * The parts of a project's location line, e.g. ['Online'] or ['In person', 'London'], with its
+ * chapter's name first when given (for a global admin, who sees every chapter). Join with ' · '
+ * and prefix with 📍 to render.
  */
 export function projectLocationParts(
-  reach: string,
-  localGroup: string | null | undefined,
+  p: { reach: string; localGroup?: string | null; city?: string | null },
   chapterName?: string | null,
 ): string[] {
   const parts = chapterName ? [chapterName] : []
-  if (reach === 'REMOTE') parts.push('Remote')
-  if (localGroup) parts.push(localGroup)
-  return parts
+  if (p.reach === 'REMOTE') return [...parts, 'Online']
+  if (p.reach === 'COUNTRY_WIDE') return [...parts, 'Location not set']
+  const place = p.reach === 'NATIONWIDE' ? 'Nationwide' : (p.localGroup ?? p.city)
+  return [...parts, 'In person', ...(place ? [place] : [])]
 }

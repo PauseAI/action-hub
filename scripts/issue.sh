@@ -347,7 +347,7 @@ fi
 echo "If the session ends unexpectedly, run 'npm run issue -- --continue' to resume with the sandbox active."
 echo ""
 
-unset RAILWAY_TOKEN RESEND_API_KEY GOOGLE_CLIENT_SECRET CRON_SECRET
+unset RAILWAY_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY EMAIL_HASH_SECRET GOOGLE_CLIENT_SECRET CRON_SECRET
 if $CONTINUE; then
   PATH="$TMPBIN:$PATH" claude --model "$MODEL" --continue --strict-mcp-config --dangerously-skip-permissions
 else

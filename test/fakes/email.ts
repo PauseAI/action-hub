@@ -1,3 +1,4 @@
+import type { Delivery } from '@/lib/email-delivery'
 import { EmailTransport, type OutgoingEmail } from '@/lib/email-transport'
 
 /**
@@ -6,17 +7,18 @@ import { EmailTransport, type OutgoingEmail } from '@/lib/email-transport'
  * `test/setup-db.ts` installs one per test file and empties it before each test.
  */
 export class MemoryEmailTransport extends EmailTransport {
+  readonly provider = 'stub'
   readonly sent: OutgoingEmail[] = []
   private pendingFailures = 0
   private isConfigured = true
 
-  async send(email: OutgoingEmail): Promise<boolean> {
+  async deliver(email: OutgoingEmail): Promise<Delivery> {
     if (this.pendingFailures > 0) {
       this.pendingFailures--
       throw new Error('stub email failure')
     }
     this.sent.push(email)
-    return true
+    return { accepted: true, provider: this.provider }
   }
 
   configured(): boolean {

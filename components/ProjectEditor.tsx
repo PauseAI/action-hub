@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { isCancelledError, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferRouterInputs } from '@orpc/server'
-import { useRequireAuth } from '@/lib/hooks/auth'
+import { isStaffUser, useRequireAuth } from '@/lib/hooks/auth'
 import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
 import Radio from '@/components/Radio'
@@ -19,9 +19,13 @@ import Input from '@/components/ui/Input'
 import { P } from '@/components/Text'
 import Textarea from '@/components/ui/Textarea'
 import NewTaskForm, { type NewTask } from '@/components/NewTaskForm'
+import DraftTaskRow, { type TaskDraft } from '@/components/DraftTaskRow'
 import { useToast } from '@/lib/toast'
 import { toDateInputValue, fromDateInputValue } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
+import { PRIORITY_OPTIONS } from '@/lib/project-priority'
+import { UNAPPROVED_STATUSES } from '@/lib/project-status'
+import { runsTeam } from '@/lib/team-access'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import type { AppRouter } from '@/server/router'
 
@@ -36,12 +40,6 @@ interface SelectedSkill {
   proficiencyLevel: string
 }
 
-const URGENCY_OPTIONS = [
-  { value: 'low', label: 'Low - Nice to have' },
-  { value: 'medium', label: 'Medium - Should do soon' },
-  { value: 'high', label: 'High - Urgent / time-sensitive' },
-]
-
 const PROJECT_TYPES = [
   { value: '', label: 'Select a project type…' },
   { value: 'sprint', label: 'Sprint (1-2 weeks) - Focused burst of work with clear deliverable' },
@@ -50,11 +48,19 @@ const PROJECT_TYPES = [
   { value: 'one_off', label: 'One-off task - Single deliverable, minimal coordination' },
 ]
 
-type Reach = 'COUNTRY_WIDE' | 'LOCAL' | 'REMOTE'
-const REACH_OPTIONS: { value: Reach; label: string }[] = [
-  { value: 'COUNTRY_WIDE', label: 'Across the country' },
+// COUNTRY_WIDE is an older project's "Across the country", which says neither; never chosen.
+type Reach = 'COUNTRY_WIDE' | 'NATIONWIDE' | 'LOCAL' | 'CITY' | 'REMOTE'
+type InPerson = Exclude<Reach, 'REMOTE' | 'COUNTRY_WIDE'>
+const mode = (reach: Reach) =>
+  reach === 'REMOTE' ? 'online' : reach === 'COUNTRY_WIDE' ? '' : 'in_person'
+const MODE_OPTIONS = [
+  { value: 'online', label: 'Online' },
+  { value: 'in_person', label: 'In person' },
+]
+const IN_PERSON_OPTIONS: { value: InPerson; label: string }[] = [
+  { value: 'NATIONWIDE', label: 'Anywhere in the country' },
   { value: 'LOCAL', label: 'In a local group' },
-  { value: 'REMOTE', label: 'Remote' },
+  { value: 'CITY', label: 'In a town or city' },
 ]
 const POOL = 'pool'
 
@@ -80,7 +86,13 @@ function changedSince(
 
 type ProjectEditorProps =
   | { projectId: number; variant?: undefined; onCancel?: never }
-  | { projectId?: undefined; variant: 'volunteer' | 'admin'; onCancel?: () => void }
+  | {
+      projectId?: undefined
+      variant: 'volunteer' | 'admin'
+      onCancel?: () => void
+      /** The team a new project starts in, from its team's page. */
+      teamId?: number
+    }
 
 export default function ProjectEditor(props: ProjectEditorProps) {
   const router = useRouter()
@@ -107,9 +119,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     projectId: number
     taskId: number
   } | null>(null)
-  const [taskDrafts, setTaskDrafts] = useState<
-    Record<number, { title: string; description: string }>
-  >({})
+  const [taskDrafts, setTaskDrafts] = useState<Record<number, TaskDraft>>({})
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -117,8 +127,11 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   const [hoursPerWeek, setHoursPerWeek] = useState('')
   const [totalHours, setTotalHours] = useState('')
   const [urgency, setUrgency] = useState('medium')
-  const [reach, setReach] = useState<Reach>('COUNTRY_WIDE')
+  const [reach, setReach] = useState<Reach>('REMOTE')
   const [localGroupId, setLocalGroupId] = useState('')
+  const [city, setCity] = useState('')
+  // The town last saved, to put back when the field is emptied: a town is required.
+  const savedCity = useRef('')
   // A global admin's choice of chapter; everyone else's projects are in their own.
   const [chapterValue, setChapterValue] = useState('')
   const [teamId, setTeamId] = useState('')
@@ -163,7 +176,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   })
   const chapterGroups = chapterInView === null ? [] : (localGroupsData?.groups ?? [])
 
-  const isDraft = projectId === undefined ? true : projectData?.status === 'draft'
+  // Until a draft this screen created has loaded, it is still the draft being written: its task
+  // form must stay mounted, or what is typed into it is lost when the autosave lands.
+  const isDraft = projectData ? projectData.status === 'draft' : initialVariant !== undefined
   // Owner-only fields (deadline, show timeline): the server holds the same line.
   const canEditOwnerFields =
     canEdit && (projectId === undefined || projectData?.permissions.includes('project.manage'))
@@ -173,10 +188,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
   // Org-proposed AND template-originated drafts both skip review and publish straight live —
   // see the self-publish gate in server/routers/projects.ts:publishDraft. A template-originated
   // draft can't exist before a project id does, so `initialVariant` never needs to cover it.
-  const isOrgDraft =
-    projectId === undefined
-      ? initialVariant === 'admin'
-      : projectData?.isOrgProposed === true || (projectData?.templateOriginId ?? null) !== null
+  const isOrgDraft = projectData
+    ? projectData.isOrgProposed || projectData.templateOriginId !== null
+    : initialVariant === 'admin'
   // A volunteer's proposal is a skeleton: the idea, why, and a rough outline. Effort, dates and
   // skills wait for Planning, once it is approved. Org and template drafts skip Planning.
   // Until a lazily created draft has loaded, the variant that opened the screen decides. A
@@ -186,6 +200,55 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     (projectData
       ? projectData.stage === 'proposal' && projectData.plannedAt === null
       : initialVariant !== 'admin')
+  // Its reviewers set a project's priority, and choose a team for a proposal; its proposer may
+  // put it in a team they run. A new project goes in the creator's chapter, where staff triage.
+  const canTriage = projectData
+    ? projectData.permissions.includes('project.triage')
+    : isStaffUser(user)
+  // The server's line: until approved, anyone else moves a proposal only among the teams they
+  // run (lead or deputise) in its chapter, and leaves alone a team its reviewers chose.
+  const isProposal = projectData ? UNAPPROVED_STATUSES.includes(projectData.status) : true
+  const runTeams = teams.filter(
+    (t) => runsTeam(t.viewerRole) && t.nationalChapterId === chapterInView,
+  )
+  const teamOptions =
+    canTriage || !isProposal
+      ? teams
+      : teamId === '' || runTeams.some((t) => String(t.id) === teamId)
+        ? runTeams
+        : []
+
+  // A new project starts in the team it was opened from, or a proposal in the one team its
+  // proposer runs. A global admin's goes in that team's chapter.
+  const teamDefaulted = useRef(false)
+  const startingTeamId = props.projectId === undefined ? props.teamId : undefined
+  useEffect(() => {
+    if (teamDefaulted.current || projectId !== undefined || !teamsData || !user) return
+    teamDefaulted.current = true
+    const startable = isGlobal
+      ? teams
+      : canTriage
+        ? teams.filter((t) => t.nationalChapterId === chapterInView)
+        : runTeams
+    const start =
+      startable.find((t) => t.id === startingTeamId) ??
+      (!canTriage && runTeams.length === 1 ? runTeams[0] : null)
+    if (!start) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTeamId(String(start.id))
+    if (isGlobal)
+      setChapterValue(start.nationalChapterId === null ? POOL : String(start.nationalChapterId))
+  }, [
+    teamsData,
+    user,
+    teams,
+    runTeams,
+    canTriage,
+    isGlobal,
+    chapterInView,
+    startingTeamId,
+    projectId,
+  ])
 
   useEffect(() => {
     if (!projectData || initialized) return
@@ -202,6 +265,8 @@ export default function ProjectEditor(props: ProjectEditorProps) {
     setUrgency(data.urgency ?? 'medium')
     setReach(data.reach)
     setLocalGroupId(data.localGroupId ? String(data.localGroupId) : '')
+    setCity(data.city ?? '')
+    savedCity.current = data.city ?? ''
     setChapterValue(data.nationalChapterId === null ? POOL : String(data.nationalChapterId))
     setTeamId(data.teamId ? String(data.teamId) : '')
     setDuration(data.estimatedDuration ?? '')
@@ -342,15 +407,17 @@ export default function ProjectEditor(props: ProjectEditorProps) {
 
   function buildCreatePayload(): CreateProjectInput {
     const local = reach === 'LOCAL' && localGroupId !== ''
+    const inCity = reach === 'CITY' && city.trim() !== ''
     return {
       title: title.trim() || 'Untitled draft',
       description: description.trim(),
       projectType: projectType || null,
       timeCommitmentHoursPerWeek: hoursPerWeek ? Number(hoursPerWeek) : null,
       urgency,
-      // A local project is only one once it has its group.
-      reach: local || reach !== 'LOCAL' ? reach : 'COUNTRY_WIDE',
+      // An in-person project in a group or town is only one once it names the place.
+      reach: local || inCity || (reach !== 'LOCAL' && reach !== 'CITY') ? reach : 'NATIONWIDE',
       localGroupId: local ? Number(localGroupId) : null,
+      city: inCity ? city.trim() : null,
       ...(isGlobal && chapterValue !== ''
         ? { chapterId: chapterValue === POOL ? null : Number(chapterValue) }
         : {}),
@@ -583,7 +650,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
       {isSaving && (
         <div
           aria-hidden="true"
-          className="bg-surface border-brand-border text-text-light fixed bottom-4 left-6 z-[150] flex items-center gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg"
+          className="bg-surface border-brand-border text-text-light fixed bottom-4 left-6 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:left-[17.5rem] z-[150] flex items-center gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg"
         >
           <span
             aria-hidden="true"
@@ -658,87 +725,93 @@ export default function ProjectEditor(props: ProjectEditorProps) {
           </P>
         </div>
 
-        <div className="mb-5">
-          <FilterDropdown
-            id="project-type"
-            label="Project type"
-            ariaLabel="Select project type"
-            value={projectType}
-            options={PROJECT_TYPES}
-            onChange={(v) => {
-              setProjectType(v)
-              commitField({ projectType: v || null })
-            }}
-          />
-          <P className="text-sm text-text-light mt-1">
-            This helps contributors understand the commitment involved
-          </P>
-        </div>
-
-        <div className="grid grid-cols-2 gap-5 mb-5 max-[600px]:grid-cols-1">
-          {!isSkeleton && (
-            <div>
-              <FormLabel htmlFor="total-hours">Total hours (estimate)</FormLabel>
-              <Input
-                id="total-hours"
-                type="number"
-                min={1}
-                placeholder="e.g., 40"
-                value={totalHours}
-                onChange={(e) => setTotalHours(e.target.value)}
-                onBlur={() => {
-                  const next = totalHours ? Number(totalHours) : null
-                  if (next === (projectData?.estimatedTotalHours ?? null)) return
-                  commitField({ estimatedTotalHours: next })
-                }}
-                disabled={!canEdit}
-              />
-              <P className="text-sm text-text-light mt-1">
-                Roughly how many hours the whole project will take, across everyone
-              </P>
-            </div>
-          )}
-
-          {!isSkeleton && (
-            <div>
-              <FormLabel htmlFor="hours-per-week">Hours per week</FormLabel>
-              <Input
-                id="hours-per-week"
-                type="number"
-                min={1}
-                max={40}
-                placeholder="e.g., 5"
-                value={hoursPerWeek}
-                onChange={(e) => {
-                  setHoursPerWeek(e.target.value)
-                }}
-                onBlur={() => {
-                  const next = hoursPerWeek ? Number(hoursPerWeek) : null
-                  if (next === (projectData?.timeCommitmentHoursPerWeek ?? null)) return
-                  commitField({ timeCommitmentHoursPerWeek: next })
-                }}
-                disabled={!canEdit}
-              />
-              <P className="text-sm text-text-light mt-1">
-                Minimum time commitment for project members
-              </P>
-            </div>
-          )}
-
-          <div>
+        {(canTriage || !isSkeleton) && (
+          <div className="mb-5">
             <FilterDropdown
-              id="urgency"
-              label="Priority"
-              ariaLabel="Select priority"
-              value={urgency}
-              options={URGENCY_OPTIONS}
+              id="project-type"
+              label="Project type"
+              ariaLabel="Select project type"
+              value={projectType}
+              options={PROJECT_TYPES}
               onChange={(v) => {
-                setUrgency(v)
-                commitField({ urgency: v })
+                setProjectType(v)
+                commitField({ projectType: v || null })
               }}
             />
+            <P className="text-sm text-text-light mt-1">
+              This helps contributors understand the commitment involved
+            </P>
           </div>
-        </div>
+        )}
+
+        {(canTriage || !isSkeleton) && (
+          <div className="grid grid-cols-2 gap-5 mb-5 max-[600px]:grid-cols-1">
+            {!isSkeleton && (
+              <div>
+                <FormLabel htmlFor="total-hours">Total hours (estimate)</FormLabel>
+                <Input
+                  id="total-hours"
+                  type="number"
+                  min={1}
+                  placeholder="e.g., 40"
+                  value={totalHours}
+                  onChange={(e) => setTotalHours(e.target.value)}
+                  onBlur={() => {
+                    const next = totalHours ? Number(totalHours) : null
+                    if (next === (projectData?.estimatedTotalHours ?? null)) return
+                    commitField({ estimatedTotalHours: next })
+                  }}
+                  disabled={!canEdit}
+                />
+                <P className="text-sm text-text-light mt-1">
+                  Roughly how many hours the whole project will take, across everyone
+                </P>
+              </div>
+            )}
+
+            {!isSkeleton && (
+              <div>
+                <FormLabel htmlFor="hours-per-week">Hours per week</FormLabel>
+                <Input
+                  id="hours-per-week"
+                  type="number"
+                  min={1}
+                  max={40}
+                  placeholder="e.g., 5"
+                  value={hoursPerWeek}
+                  onChange={(e) => {
+                    setHoursPerWeek(e.target.value)
+                  }}
+                  onBlur={() => {
+                    const next = hoursPerWeek ? Number(hoursPerWeek) : null
+                    if (next === (projectData?.timeCommitmentHoursPerWeek ?? null)) return
+                    commitField({ timeCommitmentHoursPerWeek: next })
+                  }}
+                  disabled={!canEdit}
+                />
+                <P className="text-sm text-text-light mt-1">
+                  Minimum time commitment for project members
+                </P>
+              </div>
+            )}
+
+            {canTriage && (
+              <div>
+                <FilterDropdown
+                  id="urgency"
+                  label="Priority"
+                  ariaLabel="Select priority"
+                  value={urgency}
+                  options={PRIORITY_OPTIONS}
+                  onChange={(v) => {
+                    setUrgency(v)
+                    commitField({ urgency: v })
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {!isSkeleton && ['sprint', 'container'].includes(projectType) && (
           <div className="mb-5">
@@ -779,7 +852,9 @@ export default function ProjectEditor(props: ProjectEditorProps) {
               onChange={(v) => {
                 setChapterValue(v)
                 setLocalGroupId('')
-                if (reach === 'LOCAL') setReach('COUNTRY_WIDE')
+                setCity('')
+                savedCity.current = ''
+                if (reach === 'LOCAL' || reach === 'CITY') setReach('NATIONWIDE')
                 commitField({ chapterId: v === POOL ? null : Number(v) })
               }}
               searchable
@@ -794,16 +869,69 @@ export default function ProjectEditor(props: ProjectEditorProps) {
           <FilterDropdown
             id="reach"
             label="Where"
-            ariaLabel="Select where the project happens"
-            value={reach}
-            options={REACH_OPTIONS.filter((o) => o.value !== 'LOCAL' || chapterGroups.length > 0)}
+            ariaLabel="Select whether the project happens online or in person"
+            value={mode(reach)}
+            placeholderLabel="Online or in person?"
+            options={MODE_OPTIONS}
             onChange={(v) => {
-              setReach(v)
-              // A local project is saved once its group is picked.
-              if (v !== 'LOCAL') commitField({ reach: v, localGroupId: null })
+              if (v === mode(reach)) return
+              const next = v === 'online' ? 'REMOTE' : 'NATIONWIDE'
+              setReach(next)
+              commitField({ reach: next, localGroupId: null, city: null })
             }}
           />
+          {reach === 'COUNTRY_WIDE' && (
+            <P role="status" className="text-sm text-warning-text mt-1">
+              This project says &ldquo;across the country&rdquo;, which doesn&apos;t say whether it
+              happens online or in person. Choose one.
+            </P>
+          )}
         </div>
+
+        {mode(reach) === 'in_person' && (
+          <div className="mb-5">
+            <FilterDropdown
+              id="in-person-place"
+              label="Where in person"
+              ariaLabel="Select where in person"
+              value={reach}
+              options={IN_PERSON_OPTIONS.filter(
+                (o) => o.value !== 'LOCAL' || chapterGroups.length > 0,
+              )}
+              onChange={(v) => {
+                setReach(v)
+                // A project in a group or town is saved once it names the place.
+                if (v === 'NATIONWIDE') {
+                  commitField({ reach: v, localGroupId: null, city: null })
+                } else if (v === 'CITY' && city.trim() !== '') {
+                  savedCity.current = city.trim()
+                  commitField({ reach: v, city: city.trim(), localGroupId: null })
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {reach === 'CITY' && (
+          <div className="mb-5">
+            <FormLabel htmlFor="project-city">Town or city</FormLabel>
+            <Input
+              id="project-city"
+              value={city}
+              maxLength={100}
+              onChange={(e) => setCity(e.target.value)}
+              onBlur={() => {
+                const next = city.trim()
+                if (next === '') setCity(savedCity.current)
+                if (next === '' || (projectData?.reach === 'CITY' && next === savedCity.current))
+                  return
+                savedCity.current = next
+                commitField({ reach: 'CITY', city: next, localGroupId: null })
+              }}
+              disabled={!canEdit}
+            />
+          </div>
+        )}
 
         {reach === 'LOCAL' && (
           <div className="mb-5">
@@ -816,7 +944,7 @@ export default function ProjectEditor(props: ProjectEditorProps) {
               options={chapterGroups.map((g) => ({ value: String(g.id), label: g.name }))}
               onChange={(v) => {
                 setLocalGroupId(v)
-                commitField({ reach: 'LOCAL', localGroupId: Number(v) })
+                commitField({ reach: 'LOCAL', localGroupId: Number(v), city: null })
               }}
               searchable
             />
@@ -828,26 +956,28 @@ export default function ProjectEditor(props: ProjectEditorProps) {
           </div>
         )}
 
-        <div className="mb-5">
-          <FilterDropdown
-            id="team"
-            label="Team"
-            ariaLabel="Select team"
-            value={teamId}
-            options={[
-              { value: '', label: 'No team: visible to everyone' },
-              ...teams.map((t) => ({ value: String(t.id), label: t.name })),
-            ]}
-            onChange={(v) => {
-              setTeamId(v)
-              commitField({ teamId: v ? Number(v) : null })
-            }}
-            searchable
-          />
-          <P className="text-sm text-text-light mt-1">
-            Assigning a team restricts visibility to that team, plus the owner and proposer.
-          </P>
-        </div>
+        {teamOptions.length > 0 && (
+          <div className="mb-5">
+            <FilterDropdown
+              id="team"
+              label="Team"
+              ariaLabel="Select team"
+              value={teamId}
+              options={[
+                { value: '', label: 'No team: visible to everyone' },
+                ...teamOptions.map((t) => ({ value: String(t.id), label: t.name })),
+              ]}
+              onChange={(v) => {
+                setTeamId(v)
+                commitField({ teamId: v ? Number(v) : null })
+              }}
+              searchable
+            />
+            <P className="text-sm text-text-light mt-1">
+              Assigning a team restricts visibility to that team, plus the owner and proposer.
+            </P>
+          </div>
+        )}
 
         {/* Timeline fields, for every project type once it is past being a proposal; a proposal
             is asked only for its deadline. */}
@@ -1098,58 +1228,17 @@ export default function ProjectEditor(props: ProjectEditorProps) {
                   description: task.description ?? '',
                 }
                 return (
-                  <div
+                  <DraftTaskRow
                     key={task.id}
-                    className="bg-brand-bg rounded-lg p-4 mb-3 border border-brand-border"
-                  >
-                    <div className="mb-3">
-                      <FormLabel htmlFor={`task-title-${task.id}`} className="text-sm" required>
-                        {isSkeleton ? 'Outline item' : 'Task title'}
-                      </FormLabel>
-                      <Input
-                        id={`task-title-${task.id}`}
-                        type="text"
-                        value={draft.title}
-                        onChange={(e) =>
-                          setTaskDrafts((prev) => ({
-                            ...prev,
-                            [task.id]: { ...draft, title: e.target.value },
-                          }))
-                        }
-                        onBlur={() => handleTaskFieldBlur(projectId, task)}
-                        placeholder="e.g. Draft copy for homepage"
-                      />
-                    </div>
-                    <div className="mb-2">
-                      <FormLabel htmlFor={`task-desc-${task.id}`} className="text-sm">
-                        {isSkeleton ? 'Note (optional)' : 'Details (optional)'}
-                      </FormLabel>
-                      <Textarea
-                        id={`task-desc-${task.id}`}
-                        value={draft.description}
-                        onChange={(e) =>
-                          setTaskDrafts((prev) => ({
-                            ...prev,
-                            [task.id]: { ...draft, description: e.target.value },
-                          }))
-                        }
-                        onBlur={() => handleTaskFieldBlur(projectId, task)}
-                        placeholder="More detail about what needs doing…"
-                        className="min-h-14"
-                      />
-                    </div>
-                    <div className="flex justify-end mt-2">
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        onClick={() => setDeleteTaskTarget({ projectId, taskId: task.id })}
-                        disabled={deleteTaskMutation.isPending}
-                      >
-                        {isSkeleton ? 'Remove' : 'Delete task'}
-                      </Button>
-                    </div>
-                  </div>
+                    id={task.id}
+                    savedTitle={task.title}
+                    draft={draft}
+                    outline={isSkeleton}
+                    onChange={(next) => setTaskDrafts((prev) => ({ ...prev, [task.id]: next }))}
+                    onBlur={() => handleTaskFieldBlur(projectId, task)}
+                    onDelete={() => setDeleteTaskTarget({ projectId, taskId: task.id })}
+                    deleting={deleteTaskMutation.isPending}
+                  />
                 )
               })}
             <NewTaskForm

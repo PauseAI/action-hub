@@ -91,7 +91,6 @@ async function startWorkerNextJs(parallelIndex: number, serverCount: number): Pr
       APP_URL: `http://localhost:${nextPort}`,
       DATABASE_URL: workerDbUrl(parallelIndex, serverCount),
       ADMIN_EMAILS: ADMIN_EMAIL,
-      RESEND_API_KEY: '',
       STUB_EMAIL: 'true',
       STUB_GOOGLE: 'true',
       DISABLE_RATE_LIMIT: 'true',

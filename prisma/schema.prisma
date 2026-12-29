@@ -46,10 +46,19 @@ enum TemplateSourceType {
   QUICK_TASK
 }
 
-/// Where a project or quick task happens, always within its chapter's country.
+/// Where a project or quick task happens: online, or in person somewhere in its chapter's
+/// country (anywhere in it, a local group's area, or a named town or city).
 enum ProjectReach {
+  /// "Across the country": from before a project said whether it is online or in person, and
+  /// not yet marked as either. Never chosen anew.
   COUNTRY_WIDE
+  /// In person, anywhere in the chapter's country.
+  NATIONWIDE
+  /// In person, in a local group's area (`localGroupId`).
   LOCAL
+  /// In person, in a town or city that has no local group (`city`).
+  CITY
+  /// Online.
   REMOTE
 }
 
@@ -101,6 +110,10 @@ enum ChapterAuditAction {
   MEMBER_SUSPENDED
   MEMBER_UNSUSPENDED
   TRANSFER_REQUESTED
+  TEAM_LEADER_APPOINTED
+  TEAM_LEADER_REMOVED
+  TEAM_DEPUTY_APPOINTED
+  TEAM_DEPUTY_REMOVED
 }
 
 /// One country's members and the people who run it. A volunteer with no chapter is in the
@@ -128,6 +141,7 @@ model NationalChapter {
   transfersIn           ChapterTransferRequest[] @relation("TransferTo")
   transfersOut          ChapterTransferRequest[] @relation("TransferFrom")
   auditEvents           ChapterAuditEvent[]
+  firstSteps            FirstStep[]
 
   @@map("national_chapters")
 }
@@ -708,10 +722,11 @@ model WorkItem {
   // MAX_TEMPLATE_DRAFTS cap, rather than the general volunteer draft pool.
   templateOriginId  Int?         @map("template_origin_id")
   // PROJECT and QUICK_TASK belong to a chapter (null: the holding pool); a TASK follows its
-  // parent. `localGroupId` is set only when `reach` is LOCAL.
+  // parent. `localGroupId` is set only when `reach` is LOCAL, `city` only when it is CITY.
   nationalChapterId Int?         @map("national_chapter_id")
-  reach             ProjectReach @default(COUNTRY_WIDE)
+  reach             ProjectReach @default(REMOTE)
   localGroupId      Int?         @map("local_group_id")
+  city              String?
   createdAt         DateTime?    @default(now()) @map("created_at")
   updatedAt         DateTime?    @default(now()) @map("updated_at")
 
@@ -737,6 +752,7 @@ model WorkItem {
   adminNotes           AdminNote[]
   messages             Message[]
   templatesSourcedFrom Template[]             @relation("TemplateSourceProject")
+  teamInvites          TeamInvite[]
 
   dependenciesAsPredecessor WorkItemDependency[] @relation("WorkItemDependencyPredecessor")
   dependenciesAsSuccessor   WorkItemDependency[] @relation("WorkItemDependencySuccessor")
@@ -985,9 +1001,12 @@ enum TeamSuggestionStatus {
   declined
 }
 
+/// A team has at most one leader, whom only a global admin sets (lib/team-roles.ts). The
+/// leader appoints deputies, who run the team alongside them.
 enum TeamMembershipRole {
   member
   leader
+  deputy
 }
 
 enum TeamJoinRequestStatus {
@@ -1012,6 +1031,7 @@ model Team {
   suggestions          TeamSuggestion[]  @relation("TeamSuggestionMergedInto")
   workItems            WorkItem[]
   templatesSourcedFrom Template[]        @relation("TemplateSourceTeam")
+  invites              TeamInvite[]
 
   @@index([nationalChapterId], map: "idx_teams_chapter")
   @@map("teams")
@@ -1051,6 +1071,42 @@ model TeamJoinRequest {
   @@index([teamId, status], map: "idx_team_join_requests_team_status")
   @@index([volunteerId], map: "idx_team_join_requests_volunteer")
   @@map("team_join_requests")
+}
+
+enum TeamInviteStatus {
+  pending
+  accepted
+  declined
+  withdrawn
+}
+
+/// A team's leader or deputy invites an address (lib/team-invites.ts). Someone who signs up with
+/// it and confirms it before `expiresAt` is approved and put on the team, and on `project` if one
+/// is named; someone who already had an account joins by accepting in the app. No token:
+/// confirming the address is the proof.
+model TeamInvite {
+  id           Int              @id @default(autoincrement())
+  teamId       Int              @map("team_id")
+  projectId    Int?             @map("project_id")
+  /// Lowercase.
+  email        String
+  status       TeamInviteStatus @default(pending)
+  invitedById  Int              @map("invited_by_id")
+  acceptedById Int?             @map("accepted_by_id")
+  acceptedAt   DateTime?        @map("accepted_at")
+  expiresAt    DateTime         @map("expires_at")
+  /// When the invite was last emailed; an address is emailed at most once a day.
+  emailedAt    DateTime?        @map("emailed_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  team         Team             @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project      WorkItem?        @relation(fields: [projectId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  invitedBy    Volunteer        @relation("TeamInviteInvitedBy", fields: [invitedById], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  acceptedBy   Volunteer?       @relation("TeamInviteAcceptedBy", fields: [acceptedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  approved     Volunteer[]      @relation("ApprovedViaTeamInvite")
+
+  @@index([email, status], map: "idx_team_invites_email_status")
+  @@index([teamId, status], map: "idx_team_invites_team_status")
+  @@map("team_invites")
 }
 
 model TeamSuggestion {
@@ -1234,6 +1290,9 @@ model Volunteer {
   fastTrackNextAskAt                      Int                      @default(3) @map("fast_track_next_ask_at")
   availabilityHoursPerWeek                Int?                     @map("availability_hours_per_week")
   location                                String?
+  /// Shows them online projects only, in project lists and Home's suggestions, until they ask
+  /// to see everything.
+  onlineOnly                              Boolean                  @default(false) @map("online_only")
   otherSkills                             String?                  @map("other_skills")
   consentMakeProfileVisibleInDirectory    Boolean?                 @default(false) @map("consent_make_profile_visible_in_directory")
   consentContactableByProjectOwners       Boolean?                 @default(false) @map("consent_contactable_by_project_owners")
@@ -1270,6 +1329,7 @@ model Volunteer {
   suspensionsMade                         Volunteer[]              @relation("SuspendedBy")
   country                                 String?
   emailDigest                             String?                  @default("none") @map("email_digest") // TODO: enum — none, daily, weekly
+  dismissedProfileSteps                   ProfileStep[]            @default([]) @map("dismissed_profile_steps")
   /// IANA time zone, from their browser or chosen in Settings; null falls back by chapter country.
   timeZone                                String?                  @map("time_zone")
   digestFrequency                         DigestFrequency          @default(daily) @map("digest_frequency")
@@ -1309,6 +1369,7 @@ model Volunteer {
   callsSent                               Call[]                   @relation("CallSender")
   callResponses                           CallResponse[]           @relation("CallResponder")
   callDismissals                          CallDismissal[]
+  firstStepsSettled                       FirstStepSettled[]
   chapterDeputiesAppointed                ChapterDeputy[]          @relation("ChapterDeputyAppointedBy")
   chapterTransferRequests                 ChapterTransferRequest[] @relation("TransferVolunteer")
   chapterTransfersDecided                 ChapterTransferRequest[] @relation("TransferDecidedBy")
@@ -1321,6 +1382,11 @@ model Volunteer {
   applicationAdminNotes                   String?                  @map("application_admin_notes")
   applicationApplicantNotes               String?                  @map("application_applicant_notes")
   rejectedAt                              DateTime?                @map("rejected_at")
+  /// The team invite that approved them, when one did rather than a reviewer.
+  approvedViaInviteId                     Int?                     @map("approved_via_invite_id")
+  approvedViaInvite                       TeamInvite?              @relation("ApprovedViaTeamInvite", fields: [approvedViaInviteId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  teamInvitesSent                         TeamInvite[]             @relation("TeamInviteInvitedBy")
+  teamInvitesAccepted                     TeamInvite[]             @relation("TeamInviteAcceptedBy")
   reviewerId                              Int?                     @map("reviewer_id")
   reviewer                                Volunteer?               @relation("ApplicationReviewer", fields: [reviewerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reviewerOf                              Volunteer[]              @relation("ApplicationReviewer")
@@ -1452,10 +1518,11 @@ model AnonymisedEmail {
 /// store, e.g. "UK". A disabled country is offered in no picker, but values already stored still
 /// show its name.
 model Country {
-  code    String           @id
-  name    String
-  enabled Boolean          @default(true)
-  chapter NationalChapter?
+  code       String           @id
+  name       String
+  enabled    Boolean          @default(true)
+  chapter    NationalChapter?
+  firstSteps FirstStep[]
 
   @@map("countries")
 }
@@ -1746,23 +1813,23 @@ enum OnboardingRole {
 /// Someone on the Global Onboarding team. A global admin names the lead; the lead names
 /// deputies, and the lead or a deputy adds and removes members.
 model OnboardingMember {
-  volunteerId Int            @id @map("volunteer_id")
-  role        OnboardingRole @default(MEMBER)
+  volunteerId          Int            @id @map("volunteer_id")
+  role                 OnboardingRole @default(MEMBER)
   /// The confirmed address of their own Luma account, which they are added to events under;
   /// their Action Hub address when unset. Seen only by them, the lead and global admins.
-  lumaEmail   String?        @map("luma_email")
+  lumaEmail            String?        @map("luma_email")
   /// An address given for lumaEmail, used once someone follows the link emailed to it.
-  pendingLumaEmail     String?   @map("pending_luma_email")
+  pendingLumaEmail     String?        @map("pending_luma_email")
   /// Signs that link.
   /// @zod.custom.omit([model])
-  lumaEmailToken       String?   @unique @map("luma_email_token")
+  lumaEmailToken       String?        @unique @map("luma_email_token")
   /// When a Luma email was last given, confirmed or cleared; the link works for a week from it.
-  lumaEmailRequestedAt DateTime? @map("luma_email_requested_at")
+  lumaEmailRequestedAt DateTime?      @map("luma_email_requested_at")
   /// Signs their private calendar feed (app/api/onboarding/calendar); unset until they ask for one.
   /// @zod.custom.omit([model])
-  calendarToken        String?   @unique @map("calendar_token")
-  createdAt   DateTime       @default(now()) @map("created_at")
-  volunteer   Volunteer      @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  calendarToken        String?        @unique @map("calendar_token")
+  createdAt            DateTime       @default(now()) @map("created_at")
+  volunteer            Volunteer      @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("onboarding_members")
 }
@@ -1826,12 +1893,67 @@ model OnboardingCall {
 /// Singleton (id 1): what every onboarding call's Luma event says, and the Google Meet link it
 /// uses, owned by globalonboarding@. Unset fields fall back to lib/onboarding.ts.
 model OnboardingSettings {
-  id              Int     @id @default(1)
-  meetLink        String? @map("meet_link")
-  lumaTitle       String? @map("luma_title")
-  lumaDescription String? @map("luma_description")
+  id              Int       @id @default(1)
+  meetLink        String?   @map("meet_link")
+  lumaTitle       String?   @map("luma_title")
+  lumaDescription String?   @map("luma_description")
+  /// The cover image uploaded to Luma's CDN; DEFAULT_LUMA_COVER_URL when unset.
+  lumaCoverUrl    String?   @map("luma_cover_url")
   /// A run of the hourly job is talking to Luma until then, so another leaves it alone.
   lumaLeaseUntil  DateTime? @map("luma_lease_until")
 
   @@map("onboarding_settings")
+}
+
+/// A first step on a volunteer's Home, with a link to follow. Shown to everyone when neither
+/// `country` nor `nationalChapterId` is set, otherwise to that country's people or that chapter's
+/// members; never both (lib/first-steps.ts).
+model FirstStep {
+  id                Int      @id @default(autoincrement())
+  title             String
+  body              String?
+  url               String
+  position          Int
+  enabled           Boolean  @default(true)
+  /// Shown only to people who signed up after the step was made; editing it changes neither.
+  onlyNewVolunteers Boolean  @default(false) @map("only_new_volunteers")
+  country           String?
+  nationalChapterId Int?     @map("national_chapter_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
+
+  countryEntry Country?         @relation(fields: [country], references: [code], onDelete: Cascade, onUpdate: NoAction)
+  chapter      NationalChapter? @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  settled      FirstStepSettled[]
+
+  @@index([country], map: "idx_first_steps_country")
+  @@index([nationalChapterId], map: "idx_first_steps_chapter")
+  @@map("first_steps")
+}
+
+enum FirstStepOutcome {
+  DONE
+  DISMISSED
+}
+
+/// A built-in first step about the person's own profile, shown on Home until done or dismissed.
+enum ProfileStep {
+  SKILLS
+  BIO
+  PHOTO
+}
+
+/// A first step someone ticked off or dismissed. Their card goes once every step is one or the other.
+model FirstStepSettled {
+  firstStepId Int              @map("first_step_id")
+  volunteerId Int              @map("volunteer_id")
+  outcome     FirstStepOutcome
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  firstStep FirstStep @relation(fields: [firstStepId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  volunteer Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([firstStepId, volunteerId])
+  @@index([volunteerId], map: "idx_first_steps_settled_volunteer")
+  @@map("first_steps_settled")
 }

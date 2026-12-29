@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
-import { createAdmin, createVolunteer, createLocalGroup, createProject } from '@/test/factories'
+import {
+  createAdmin,
+  createVolunteer,
+  createLocalGroup,
+  createProject,
+  createChapter,
+  createChapterLead,
+} from '@/test/factories'
 import { fullText, renderApp } from '@/test/render'
 import AdminLocalGroupsPage from './page'
 
@@ -83,6 +90,9 @@ describe('admin local groups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await userEvent.click(screen.getByRole('button', { name: 'Add local group' }))
     expect(screen.getByRole('button', { name: 'Add group' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Select country/group' })).toHaveTextContent(
+      'Choose a country',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Select country/group' }))
     await userEvent.type(screen.getByPlaceholderText('Search…'), 'United K')
     await userEvent.click(await screen.findByRole('option', { name: 'United Kingdom' }))
@@ -227,6 +237,23 @@ describe('admin local groups', () => {
     )
     await waitFor(() => expect(screen.queryByText(/Checking affected projects/)).toBeNull())
     expect(screen.queryByText(/will have their local group removed/)).toBeNull()
+  })
+
+  it("starts a chapter lead's new group in their own country", async () => {
+    const chapter = await createChapter()
+    const lead = await createChapterLead(chapter)
+    await renderApp(<AdminLocalGroupsPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('button', { name: 'Add local group' }))
+    expect(screen.getByRole('button', { name: 'Select country/group' })).toHaveTextContent(
+      (await prisma.country.findUniqueOrThrow({ where: { code: chapter.country } })).name,
+    )
+    await userEvent.type(screen.getByLabelText('Group name'), 'Zz Lead Town')
+    await userEvent.click(screen.getByRole('button', { name: 'Add group' }))
+    await screen.findByText('Local group added')
+    expect(await prisma.localGroup.findFirst({ where: { name: 'Zz Lead Town' } })).toMatchObject({
+      country: chapter.country,
+      nationalChapterId: chapter.id,
+    })
   })
 
   it('shows the empty state and reports failures', async () => {

@@ -4,23 +4,50 @@ import { prisma } from '@/lib/prisma'
 import { assertActive, assertActiveById } from '@/lib/suspension'
 import type { Prisma } from '@/generated/prisma/client'
 import { canAdminChapter, inChapter, type ChapterAccess } from '@/lib/chapter-access'
+import {
+  canAppointTeamDeputies,
+  canManageTeam,
+  canSetTeamLeader,
+  runsTeam,
+  type TeamRole,
+} from '@/lib/team-access'
+import { removeTeamMember, setTeamDeputy } from '@/lib/team-roles'
+import {
+  acceptTeamInvite,
+  declineTeamInvite,
+  invitableProject,
+  inviteFor,
+  inviteToTeam,
+  parseInviteEmails,
+  withdrawInvite,
+  withdrawInvitesIfNotManaging,
+} from '@/lib/team-invites'
+import { checkRateLimit } from '@/lib/rate-limit'
+import { TEAM_INVITE_MAX } from '@/lib/team-access'
 import { clearNotifications, notifyUser } from '@/lib/notify'
 import { html } from '@/lib/email'
 import { TeamBodySchema } from '@/lib/schemas'
-import { authedProcedure, approvedProcedure } from '../procedures'
+import { authedProcedure, approvedProcedure, confirmedProcedure } from '../procedures'
 import { contactRelations, type ContactRelations } from '@/lib/contact'
 import { ADVERTISABLE_STATUSES } from '@/lib/project-status'
-import { TeamMembershipRole, TeamJoinRequestStatus, WorkItemType } from '@/generated/prisma/enums'
+import {
+  TeamInviteStatus,
+  TeamMembershipRole,
+  TeamJoinRequestStatus,
+  WorkItemType,
+} from '@/generated/prisma/enums'
 
-const leaderIds = (teams: { members: { volunteerId: number; role: TeamMembershipRole }[] }[]) =>
-  teams.flatMap((t) =>
-    t.members.filter((m) => m.role === TeamMembershipRole.leader).map((m) => m.volunteerId),
-  )
+const runnerIds = (teams: { members: { volunteerId: number; role: TeamMembershipRole }[] }[]) =>
+  teams.flatMap((t) => t.members.filter((m) => runsTeam(m.role)).map((m) => m.volunteerId))
+
+/** The leader first, then the deputies. */
+const RUNNER_ORDER: Record<TeamRole, number> = { leader: 0, deputy: 1, member: 2 }
 
 function serializeTeam(
   team: {
     id: number
     name: string
+    nationalChapterId: number | null
     description: string | null
     lumaUrl: string | null
     docUrl: string | null
@@ -45,15 +72,19 @@ function serializeTeam(
   return {
     id: team.id,
     name: team.name,
+    nationalChapterId: team.nationalChapterId,
     description: team.description,
     lumaUrl: isPrivy ? team.lumaUrl : null,
     docUrl: isPrivy ? team.docUrl : null,
     memberCount: team.members.length,
-    leaders: team.members
-      .filter((m) => m.role === TeamMembershipRole.leader)
+    // Who to ask about the team: its leader and deputies.
+    runners: team.members
+      .filter((m) => runsTeam(m.role))
+      .sort((a, b) => RUNNER_ORDER[a.role] - RUNNER_ORDER[b.role])
       .map((m) => ({
         id: m.volunteer.id,
         name: m.volunteer.name,
+        role: m.role,
         canMessage: m.volunteer.id !== viewerId && relations.reachable.has(m.volunteer.id),
         canRequestContact:
           m.volunteer.id !== viewerId &&
@@ -82,39 +113,58 @@ async function findTeam(teamId: number) {
   return team
 }
 
-/**
- * Team leader (of this team), its chapter's staff or a global admin — who may review join
- * requests and manage membership.
- */
+async function roleIn(teamId: number, volunteerId: number): Promise<TeamRole | null> {
+  const membership = await prisma.teamMembership.findUnique({
+    where: { teamId_volunteerId: { teamId, volunteerId } },
+    select: { role: true },
+  })
+  return membership?.role ?? null
+}
+
+/** Refuses anyone who may not manage the team (canManageTeam); the viewer's role in it otherwise. */
 async function assertCanManageTeam(
   team: { id: number; nationalChapterId: number | null },
   volunteer: { id: number },
   access: ChapterAccess,
 ) {
-  if (canAdminChapter(access, team.nationalChapterId)) return
-  const membership = await prisma.teamMembership.findUnique({
-    where: { teamId_volunteerId: { teamId: team.id, volunteerId: volunteer.id } },
-  })
-  if (membership?.role !== TeamMembershipRole.leader) {
-    throw new ORPCError('FORBIDDEN', { message: 'Only a team leader or admin can do this' })
+  const role = await roleIn(team.id, volunteer.id)
+  if (!canManageTeam(access, team, role)) {
+    throw new ORPCError('FORBIDDEN', { message: 'Only a team leader, deputy or admin can do this' })
   }
+  return role
 }
 
-/** A team reaches its chapter's members, and anyone already in it. */
-const visibleTeams = (access: ChapterAccess, viewerId: number): Prisma.TeamWhereInput =>
+/** A team reaches its chapter's members, anyone already in it, and anyone invited to it. */
+const visibleTeams = (
+  access: ChapterAccess,
+  viewer: { id: number; email: string | null; emailConfirmed: boolean | null },
+): Prisma.TeamWhereInput =>
   access.globalAdmin
     ? {}
     : {
         OR: [
           { nationalChapterId: access.chapterId },
-          { members: { some: { volunteerId: viewerId } } },
+          { members: { some: { volunteerId: viewer.id } } },
+          ...(viewer.emailConfirmed && viewer.email
+            ? [
+                {
+                  invites: {
+                    some: {
+                      email: viewer.email.toLowerCase(),
+                      status: TeamInviteStatus.pending,
+                      expiresAt: { gt: new Date() },
+                    },
+                  },
+                },
+              ]
+            : []),
         ],
       }
 
 export const teamsRouter = {
   list: authedProcedure.handler(async ({ context }) => {
     const teams = await prisma.team.findMany({
-      where: visibleTeams(context.access, context.volunteer.id),
+      where: visibleTeams(context.access, context.volunteer),
       orderBy: { name: 'asc' },
       include: {
         members: {
@@ -134,7 +184,7 @@ export const teamsRouter = {
         })
       : []
     const pendingByTeam = new Map(pendingRequests.map((r) => [r.teamId, r.status]))
-    const relations = await contactRelations(context.volunteer, context.access, leaderIds(teams))
+    const relations = await contactRelations(context.volunteer, context.access, runnerIds(teams))
     return {
       teams: teams.map((t) =>
         serializeTeam(
@@ -152,7 +202,7 @@ export const teamsRouter = {
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
       const team = await prisma.team.findFirst({
-        where: { id: input.id, ...visibleTeams(context.access, context.volunteer.id) },
+        where: { id: input.id, ...visibleTeams(context.access, context.volunteer) },
         include: {
           members: {
             include: {
@@ -179,16 +229,25 @@ export const teamsRouter = {
             },
           })
         : null
-      return serializeTeam(
-        team,
-        await contactRelations(context.volunteer, context.access, leaderIds([team])),
-        viewerId,
-        pending?.status ?? null,
-        canAdminChapter(context.access, team.nationalChapterId),
-      )
+      const invite = await inviteFor(context.volunteer, team.id)
+      return {
+        ...serializeTeam(
+          team,
+          await contactRelations(context.volunteer, context.access, runnerIds([team])),
+          viewerId,
+          pending?.status ?? null,
+          canAdminChapter(context.access, team.nationalChapterId),
+        ),
+        // An invite to the viewer's address, for them to accept or decline.
+        viewerInvite: invite && {
+          id: invite.id,
+          invitedBy: invite.invitedBy,
+          project: invite.project,
+        },
+      }
     }),
 
-  /** Full team detail for management — admin or that team's leader only. */
+  /** Full team detail for whoever may manage it (canManageTeam). */
   getManageable: approvedProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
@@ -196,10 +255,15 @@ export const teamsRouter = {
         where: { id: input.id },
         include: {
           members: { include: { volunteer: { select: { id: true, name: true, email: true } } } },
+          workItems: {
+            where: { type: WorkItemType.PROJECT, status: { in: ADVERTISABLE_STATUSES } },
+            select: { id: true, title: true },
+            orderBy: { title: 'asc' },
+          },
         },
       })
       if (!team) throw new ORPCError('NOT_FOUND', { message: 'Team not found' })
-      await assertCanManageTeam(team, context.volunteer, context.access)
+      const role = await assertCanManageTeam(team, context.volunteer, context.access)
       return {
         id: team.id,
         name: team.name,
@@ -208,16 +272,21 @@ export const teamsRouter = {
         docUrl: team.docUrl,
         nationalChapterId: team.nationalChapterId,
         viewerCanAdmin: canAdminChapter(context.access, team.nationalChapterId),
+        viewerRole: role,
+        viewerCanAppointDeputies: canAppointTeamDeputies(context.access, team, role),
+        viewerCanSetLeader: canSetTeamLeader(context.access),
         members: team.members.map((m) => ({
           id: m.volunteer.id,
           name: m.volunteer.name,
           email: m.volunteer.email,
           role: m.role,
         })),
+        // The projects an invite may name (lib/team-invites.ts).
+        projects: team.workItems,
       }
     }),
 
-  /** Edit team details — admin or that team's leader only. Deleting a team stays admin-only. */
+  /** Edit team details (canManageTeam). Deleting a team stays admin-only. */
   update: approvedProcedure
     .input(z.object({ id: z.number().int() }).merge(TeamBodySchema))
     .handler(async ({ input, context }) => {
@@ -269,11 +338,14 @@ export const teamsRouter = {
         },
       })
 
-      const leaders = await prisma.teamMembership.findMany({
-        where: { teamId: input.id, role: TeamMembershipRole.leader },
+      const runners = await prisma.teamMembership.findMany({
+        where: {
+          teamId: input.id,
+          role: { in: [TeamMembershipRole.leader, TeamMembershipRole.deputy] },
+        },
         select: { volunteerId: true },
       })
-      const recipientIds = leaders.length > 0 ? leaders.map((l) => l.volunteerId) : null
+      const recipientIds = runners.length > 0 ? runners.map((l) => l.volunteerId) : null
       if (recipientIds) {
         const title = `${context.volunteer.name} applied to join ${team.name}`
         await Promise.all(
@@ -305,8 +377,12 @@ export const teamsRouter = {
   leave: approvedProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
-      await prisma.teamMembership.deleteMany({
-        where: { teamId: input.id, volunteerId: context.volunteer.id },
+      await prisma.$transaction(async (tx) => {
+        await tx.teamMembership.deleteMany({
+          where: { teamId: input.id, volunteerId: context.volunteer.id },
+        })
+        // Leaving, they no longer invite anyone to it.
+        await withdrawInvitesIfNotManaging(tx, context.volunteer.id, input.id)
       })
       return { message: 'Left team' }
     }),
@@ -367,7 +443,7 @@ export const teamsRouter = {
           : []),
       ])
 
-      // Every leader was told; once one answers, the request leaves each of their inboxes.
+      // The leader and deputies were all told; once one answers, it leaves each of their inboxes.
       await clearNotifications('team_join_request', request.id)
       const team = await prisma.team.findUnique({ where: { id: request.teamId } })
       await notifyUser(
@@ -383,15 +459,9 @@ export const teamsRouter = {
       return { message: `Request ${input.action === 'accept' ? 'accepted' : 'declined'}` }
     }),
 
-  /** Admin or team leader adds a volunteer directly — skips the apply/review flow. */
+  /** Whoever manages the team adds a volunteer directly, skipping the apply/review flow. */
   assignMember: approvedProcedure
-    .input(
-      z.object({
-        teamId: z.number().int(),
-        volunteerId: z.number().int(),
-        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.leader]).optional(),
-      }),
-    )
+    .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int() }))
     .handler(async ({ input, context }) => {
       await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
       const volunteer = await prisma.volunteer.findUnique({ where: { id: input.volunteerId } })
@@ -401,55 +471,141 @@ export const teamsRouter = {
       if (!context.access.globalAdmin && volunteer.nationalChapterId !== team.nationalChapterId) {
         throw new ORPCError('BAD_REQUEST', { message: 'They are in another national chapter' })
       }
-
-      // Prisma only issues a single, race-safe `INSERT … ON CONFLICT` when `update` has
-      // something to set; an empty update falls back to select-then-insert, which two
-      // concurrent requests can both pass.
-      if (input.role) {
-        await prisma.teamMembership.upsert({
-          where: { teamId_volunteerId: { teamId: input.teamId, volunteerId: input.volunteerId } },
-          create: { teamId: input.teamId, volunteerId: input.volunteerId, role: input.role },
-          update: { role: input.role },
-        })
-      } else {
-        await prisma.teamMembership.createMany({
-          data: { teamId: input.teamId, volunteerId: input.volunteerId },
-          skipDuplicates: true,
-        })
-      }
+      await prisma.teamMembership.createMany({
+        data: { teamId: input.teamId, volunteerId: input.volunteerId },
+        skipDuplicates: true,
+      })
       return { message: 'Volunteer added to team' }
     }),
 
+  /** Makes a member a deputy or a deputy a member (canAppointTeamDeputies). */
   setMemberRole: approvedProcedure
     .input(
       z.object({
         teamId: z.number().int(),
         volunteerId: z.number().int(),
-        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.leader]),
+        role: z.enum([TeamMembershipRole.member, TeamMembershipRole.deputy]),
       }),
     )
     .handler(async ({ input, context }) => {
-      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
-      const membership = await prisma.teamMembership.findUnique({
-        where: { teamId_volunteerId: { teamId: input.teamId, volunteerId: input.volunteerId } },
-      })
-      if (!membership) throw new ORPCError('NOT_FOUND', { message: 'Not a team member' })
-      if (input.role === TeamMembershipRole.leader) await assertActiveById(input.volunteerId)
-
-      await prisma.teamMembership.update({
-        where: { id: membership.id },
-        data: { role: input.role },
-      })
+      const actor = { id: context.volunteer.id, access: context.access }
+      const deputy = input.role === TeamMembershipRole.deputy
+      await prisma.$transaction((tx) =>
+        setTeamDeputy(tx, input.teamId, input.volunteerId, deputy, actor),
+      )
       return { message: 'Role updated' }
     }),
 
   removeMember: approvedProcedure
     .input(z.object({ teamId: z.number().int(), volunteerId: z.number().int() }))
     .handler(async ({ input, context }) => {
-      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
-      await prisma.teamMembership.deleteMany({
-        where: { teamId: input.teamId, volunteerId: input.volunteerId },
-      })
+      const actor = { id: context.volunteer.id, access: context.access }
+      await prisma.$transaction((tx) =>
+        removeTeamMember(tx, input.teamId, input.volunteerId, actor),
+      )
       return { message: 'Member removed' }
+    }),
+
+  /**
+   * Invites pasted addresses to the team, and to one of its projects if named
+   * (lib/team-invites.ts). Says only how many were invited, whatever became of each.
+   */
+  invite: approvedProcedure
+    .input(
+      z.object({
+        teamId: z.number().int(),
+        projectId: z.number().int().nullable().optional(),
+        emails: z.string().max(20_000),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const team = await prisma.team.findUnique({ where: { id: input.teamId } })
+      if (!team) throw new ORPCError('NOT_FOUND', { message: 'Team not found' })
+      await assertCanManageTeam(team, context.volunteer, context.access)
+      const { emails, invalid } = parseInviteEmails(input.emails)
+      if (invalid.length > 0) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: `Not email addresses: ${invalid.join(', ')}`,
+        })
+      }
+      if (emails.length === 0) {
+        throw new ORPCError('BAD_REQUEST', { message: 'Paste at least one email address' })
+      }
+      if (emails.length > TEAM_INVITE_MAX) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: `Invite at most ${TEAM_INVITE_MAX} addresses at a time`,
+        })
+      }
+      const project = input.projectId ? await invitableProject(team.id, input.projectId) : null
+      if (input.projectId && !project) {
+        throw new ORPCError('BAD_REQUEST', { message: "Choose one of the team's open projects" })
+      }
+      const { allowed } = checkRateLimit(context.request, `team-invite:${context.volunteer.id}`, {
+        limit: 10,
+        windowMs: 60 * 60 * 1000,
+      })
+      if (!allowed) {
+        throw new ORPCError('TOO_MANY_REQUESTS', { message: 'Too many invites; try again later' })
+      }
+      await inviteToTeam({ team, project, emails, inviter: context.volunteer })
+      // The same reply whatever became of each address, which it does not reveal.
+      return {
+        message: `Invited ${emails.length} ${emails.length === 1 ? 'address' : 'addresses'}`,
+      }
+    }),
+
+  /** The team's invites still waiting for someone to confirm their address. */
+  listInvites: approvedProcedure
+    .input(z.object({ teamId: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      await assertCanManageTeam(await findTeam(input.teamId), context.volunteer, context.access)
+      const invites = await prisma.teamInvite.findMany({
+        where: {
+          teamId: input.teamId,
+          status: TeamInviteStatus.pending,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          project: { select: { id: true, title: true } },
+          invitedBy: { select: { id: true, name: true } },
+        },
+      })
+      return {
+        invites: invites.map((i) => ({
+          id: i.id,
+          email: i.email,
+          expiresAt: i.expiresAt,
+          project: i.project,
+          invitedBy: i.invitedBy,
+        })),
+      }
+    }),
+
+  withdrawInvite: approvedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const invite = await prisma.teamInvite.findUnique({ where: { id: input.id } })
+      if (!invite) throw new ORPCError('NOT_FOUND', { message: 'Invite not found' })
+      await assertCanManageTeam(await findTeam(invite.teamId), context.volunteer, context.access)
+      const withdrawn = await prisma.$transaction((tx) => withdrawInvite(tx, invite.id))
+      if (!withdrawn)
+        throw new ORPCError('BAD_REQUEST', { message: 'That invite was already used' })
+      return { message: `Invite to ${invite.email} withdrawn` }
+    }),
+
+  /** The signed-in volunteer accepts an invite to their address (lib/team-invites.ts). */
+  acceptInvite: confirmedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      const landing = await acceptTeamInvite(context.volunteer, input.id)
+      return { message: "You've joined the team", landing }
+    }),
+
+  declineInvite: authedProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      await declineTeamInvite(context.volunteer, input.id)
+      return { message: 'Invite declined' }
     }),
 }

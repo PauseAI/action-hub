@@ -46,6 +46,10 @@ export const PERMISSIONS = {
     summary: 'Give it any status, Archived included, and move a proposal before it is triaged',
   },
   'project.delete': { scope: 'project', summary: 'Delete it outright' },
+  'project.triage': {
+    scope: 'project',
+    summary: "Set its priority, and put a proposal in any of its chapter's teams",
+  },
   'project.publishDraft': {
     scope: 'project',
     summary: 'Submit or publish a draft, or delete it',
@@ -110,6 +114,7 @@ const PROJECT_ADMIN: readonly Permission[] = [
   'project.changeStatus',
   'project.changeAnyStatus',
   'project.delete',
+  'project.triage',
   'project.publishDraft',
   'project.seeChangeRequests',
   'project.recruit',

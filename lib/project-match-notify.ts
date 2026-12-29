@@ -2,6 +2,7 @@ import { prisma } from './prisma'
 import { sendDigestEmail, isEmailConfigured } from './email'
 import { calculateMatchScore, matchGradeLabel, MATCH_GRADES } from './matching'
 import { WorkItemType } from '@/generated/prisma/enums'
+import { ONLINE_ONLY_REACHES } from './project-reach'
 import { logger } from './logger'
 
 const NOTIFIABLE_GRADES = new Set(MATCH_GRADES.filter((g) => g.notifiable).map((g) => g.label))
@@ -31,6 +32,7 @@ export async function notifyMatchingVolunteers(projectId: number): Promise<void>
       suspendedAt: null,
       // A project is news only within its own chapter.
       nationalChapterId: project.nationalChapterId,
+      ...(ONLINE_ONLY_REACHES.includes(project.reach) ? {} : { onlineOnly: false }),
       skills: { some: { skillId: { in: requiredSkillIds } } },
     },
     include: { skills: true },

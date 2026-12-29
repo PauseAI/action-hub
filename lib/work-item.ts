@@ -437,6 +437,7 @@ export type EnrichedProject = ScheduleFieldsLike & {
   nationalChapterId: number | null
   reach: ProjectReach
   localGroupId: number | null
+  city: string | null
   teamId: number | null
   chapter: { id: number; name: string } | null
   group: { id: number; name: string } | null
@@ -504,6 +505,7 @@ export function withProjectExtras(
     reach: p.reach,
     localGroupId: p.localGroupId,
     localGroup: p.group?.name ?? null,
+    city: p.city,
     teamId: p.teamId,
     team: p.team,
     isMyTeam: p.teamId !== null && Boolean(viewerTeamIds?.has(p.teamId)),

@@ -128,24 +128,16 @@ export default function ApplicantWelcome({
             </li>
           ))}
         </ul>
-        <P className="text-sm text-text-light mt-4 mb-0">
-          {hasSkills ? (
-            <>
-              Your{' '}
-              <Link className="text-primary-text underline" href="/settings">
-                skills and availability
-              </Link>{' '}
-              decide which projects we suggest to you first. Keep them up to date.
-            </>
-          ) : (
-            <>
-              <Link className="text-primary-text underline" href="/settings">
-                Add your skills
-              </Link>{' '}
-              so the projects that need them are waiting at the top of your list.
-            </>
-          )}
-        </P>
+        {/* Someone with no skills yet is asked for them on the First steps card. */}
+        {hasSkills && (
+          <P className="text-sm text-text-light mt-4 mb-0">
+            Your{' '}
+            <Link className="text-primary-text underline" href="/settings">
+              skills and availability
+            </Link>{' '}
+            decide which projects we suggest to you first. Keep them up to date.
+          </P>
+        )}
         <P className="text-sm text-text-light mt-2 mb-0">
           Questions? Contact{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="text-primary-text underline">

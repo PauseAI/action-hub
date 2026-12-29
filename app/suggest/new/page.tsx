@@ -1,11 +1,18 @@
 'use client'
 
+import { use } from 'react'
 import { useRequireAuth } from '@/lib/hooks/auth'
 import ProjectEditor from '@/components/ProjectEditor'
 import { H1 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
-export default function SuggestNewProjectPage() {
+/** `?team=` starts the project in that team, from the team's page. */
+export default function SuggestNewProjectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ team?: string }>
+}) {
+  const team = Number(use(searchParams).team) || undefined
   const { user, loading } = useRequireAuth()
 
   if (loading || !user) return null
@@ -20,7 +27,7 @@ export default function SuggestNewProjectPage() {
       </P>
 
       <div className="max-w-4xl">
-        <ProjectEditor variant="volunteer" />
+        <ProjectEditor variant="volunteer" teamId={team} />
       </div>
     </main>
   )

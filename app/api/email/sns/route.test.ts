@@ -99,6 +99,25 @@ describe('SNS email events', () => {
     expect(await prisma.emailSuppression.count()).toBe(0)
   })
 
+  it("suppresses mail SES dropped for an address on the account's suppression list", async () => {
+    // SES reports the drop as a bounce or a complaint, after why the address was listed.
+    const bounce = sesBounce(['a@example.com']) as { bounce: object }
+    bounce.bounce = { ...bounce.bounce, bounceSubType: 'OnAccountSuppressionList' }
+    const complaint = {
+      eventType: 'Complaint',
+      complaint: {
+        complainedRecipients: [{ emailAddress: 'b@example.com' }],
+        complaintSubType: 'OnAccountSuppressionList',
+      },
+    }
+    expect((await post(sns.notification(bounce))).status).toBe(200)
+    expect((await post(sns.notification(complaint))).status).toBe(200)
+    expect(await suppressed()).toEqual([
+      { email: 'a@example.com', reason: 'bounce', detail: 'Permanent/OnAccountSuppressionList' },
+      { email: 'b@example.com', reason: 'complaint', detail: 'OnAccountSuppressionList' },
+    ])
+  })
+
   it('accepts a message with a Subject, but only SignatureVersion 2', async () => {
     const subject = { Subject: 'Amazon SES Email Event Notification' }
     const v1 = sns.notification(sesBounce(['v1@example.com']), {
@@ -186,6 +205,8 @@ describe('SNS email events', () => {
       'https://sns.eu-west-1.amazonaws.com/cert.pem',
       'https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-abc.pem/../x',
       'https://sns.eu-west-1.amazonaws.com/cert.txt',
+      // A real SNS host, but not the region the trusted topic lives in.
+      CERT_URL.replace('eu-west-1', 'us-east-1'),
       'not a url',
     ]) {
       const res = await post(
@@ -223,8 +244,13 @@ describe('SNS email events', () => {
   })
 
   it('refuses a SubscribeURL that is not an SNS endpoint', async () => {
-    const message = sns.subscriptionConfirmation({ SubscribeURL: 'https://evil.example.com/hook' })
-    expect((await post(message)).status).toBe(403)
+    for (const SubscribeURL of [
+      'https://evil.example.com/hook',
+      'https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=t',
+    ]) {
+      const message = sns.subscriptionConfirmation({ SubscribeURL })
+      expect((await post(message)).status, SubscribeURL).toBe(403)
+    }
     expect(sns.confirmed).toEqual([])
   })
 

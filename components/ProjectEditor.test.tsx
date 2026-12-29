@@ -11,6 +11,7 @@ import {
   createTeam,
   createChapter,
   createMember,
+  createChapterLead,
   createLocalGroup,
 } from '@/test/factories'
 import { renderApp } from '@/test/render'
@@ -143,12 +144,14 @@ describe('ProjectEditor — new volunteer proposal', () => {
       expect(await prisma.workItem.count({ where: { parentId: draft.id } })).toBe(1),
     )
     // The just-created draft's first load may have raced the task insert; the editor must still show it.
-    await waitFor(() => expect(screen.getByDisplayValue('First task')).toBeInTheDocument())
+    const edit = await screen.findByRole('button', { name: 'Edit First task' })
     expect(await prisma.workItem.findFirstOrThrow({ where: { parentId: draft.id } })).toMatchObject(
       { title: 'First task', isOutline: true, helpersWanted: null, featuredAsQuickTask: false },
     )
     expect(screen.getByLabelText('Outline item', { selector: '#new-task-title' })).toHaveValue('')
-    // Each item can carry a note.
+    // Each item is one line until opened, and can carry a note.
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull()
+    await userEvent.click(edit)
     expect(screen.getByLabelText('Note (optional)')).toBeInTheDocument()
   })
 
@@ -270,7 +273,7 @@ describe('ProjectEditor — new volunteer proposal', () => {
     )
     // Submit before the task's save lands would read the draft before the task is in it.
     // Remove only renders for a saved outline item.
-    await screen.findByRole('button', { name: 'Remove' }, { timeout: 20_000 })
+    await screen.findByRole('button', { name: 'Remove First step' }, { timeout: 20_000 })
     const submit = await screen.findByRole('button', { name: 'Submit' })
     await waitFor(() => expect(submit).toBeEnabled())
     await userEvent.click(submit)
@@ -324,12 +327,16 @@ describe('ProjectEditor — new volunteer proposal', () => {
     await userEvent.type(screen.getByLabelText('What to submit (optional)'), 'A link')
     // Not yet live, so its tasks can't go on the quick tasks page.
     expect(screen.queryByRole('checkbox', { name: /quick task/i })).toBeNull()
-    // The button reads "Adding…" while the title's autosave creates the draft.
+    // The title's autosave turns the button into a disabled "Adding…" while it creates the draft,
+    // which can happen between finding the button and clicking it, so the draft comes first.
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/\d+\/edit$/), {
+      timeout: 20_000,
+    })
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
     )
     // Publish counts the saved tasks, so it waits for the saved task's row.
-    await screen.findByRole('button', { name: 'Delete task' }, { timeout: 20_000 })
+    await screen.findByRole('button', { name: 'Delete task T1' }, { timeout: 20_000 })
     expect(screen.queryByRole('alert')).toBeNull()
     const draft = await prisma.workItem.findFirstOrThrow({
       where: { creatorId: admin.id, type: 'PROJECT' },
@@ -358,6 +365,159 @@ describe('ProjectEditor — new volunteer proposal', () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/projects/${draft.id}`), {
       timeout: 3000,
     })
+  })
+})
+
+/** Types enough for a new project to save itself, and returns it once it has. */
+async function writeDraft(creatorId: number) {
+  await userEvent.type(screen.getByLabelText('Project title'), 'Team idea')
+  await userEvent.type(screen.getByLabelText('Description'), 'Enough words to save a draft.')
+  return waitFor(() => prisma.workItem.findFirstOrThrow({ where: { creatorId } }), {
+    timeout: 20_000,
+  })
+}
+
+describe('ProjectEditor — priority, type and team on a proposal', () => {
+  it('leaves them to the reviewers when the proposer runs no team', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({ data: { teamId: team.id, volunteerId: me.id } })
+    await mount({ variant: 'volunteer' }, me)
+    await screen.findByLabelText('Project title')
+    // The team list has loaded by the time a draft exists.
+    const draft = await writeDraft(me.id)
+    expect(draft).toMatchObject({ urgency: 'medium', teamId: null })
+    for (const name of ['Select priority', 'Select project type', 'Select team'])
+      expect(screen.queryByRole('button', { name })).toBeNull()
+  })
+
+  it('starts a team leader in the one team they lead, and offers only teams they lead', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const [led, joined] = [
+      await createTeam({ nationalChapterId: chapter.id }),
+      await createTeam({ nationalChapterId: chapter.id }),
+    ]
+    await prisma.teamMembership.createMany({
+      data: [
+        { teamId: led.id, volunteerId: me.id, role: 'leader' },
+        { teamId: joined.id, volunteerId: me.id },
+      ],
+    })
+    await mount({ variant: 'volunteer' }, me)
+    // The team list loads after the form, and the default follows it.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(led.name),
+    )
+    expect(screen.queryByRole('button', { name: 'Select priority' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Select team' }))
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'No team: visible to everyone',
+      led.name,
+    ])
+    await userEvent.keyboard('{Escape}')
+    expect((await writeDraft(me.id)).teamId).toBe(led.id)
+  })
+
+  it('starts a team deputy in the team they deputise for, as it does a leader', async () => {
+    const chapter = await createChapter()
+    const me = await createMember(chapter)
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: me.id, role: 'deputy' },
+    })
+    await mount({ variant: 'volunteer', teamId: team.id }, me)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(team.name),
+    )
+    expect((await writeDraft(me.id)).teamId).toBe(team.id)
+  })
+
+  it('offers no team a leader leads in another chapter, nor moves one a reviewer chose', async () => {
+    const [chapter, other] = [await createChapter(), await createChapter()]
+    const me = await createMember(chapter)
+    const abroad = await createTeam({ nationalChapterId: other.id })
+    const chosen = await createTeam({ nationalChapterId: chapter.id })
+    await prisma.teamMembership.create({
+      data: { teamId: abroad.id, volunteerId: me.id, role: 'leader' },
+    })
+    await mount({ variant: 'volunteer', teamId: abroad.id }, me)
+    await screen.findByLabelText('Project title')
+    expect((await writeDraft(me.id)).teamId).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+
+    cleanup()
+    const project = await createProject({
+      creatorId: me.id,
+      assigneeId: me.id,
+      status: 'needs_discussion',
+      nationalChapterId: chapter.id,
+      teamId: chosen.id,
+      title: 'Placed',
+    })
+    await mount({ projectId: project.id }, me)
+    await screen.findByDisplayValue('Placed')
+    expect(screen.queryByRole('button', { name: 'Select team' })).toBeNull()
+  })
+
+  it('puts a global admin’s project in the chapter of the team it was opened from', async () => {
+    const admin = await createAdmin()
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    await mount({ variant: 'admin', teamId: team.id }, admin)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select chapter' })).toHaveTextContent(
+        chapter.name,
+      ),
+    )
+    expect(await writeDraft(admin.id)).toMatchObject({
+      teamId: team.id,
+      nationalChapterId: chapter.id,
+    })
+  })
+
+  it('starts in the team it was opened from, and lets staff set the priority', async () => {
+    const chapter = await createChapter()
+    const me = await createChapterLead(chapter)
+    await createTeam({ nationalChapterId: chapter.id })
+    const second = await createTeam({ nationalChapterId: chapter.id })
+    await mount({ variant: 'volunteer', teamId: second.id }, me)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Select team' })).toHaveTextContent(second.name),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
+    await userEvent.click(screen.getByRole('option', { name: /High/ }))
+    expect(screen.getByRole('button', { name: 'Select project type' })).toBeInTheDocument()
+    expect(await writeDraft(me.id)).toMatchObject({ teamId: second.id, urgency: 'high' })
+  })
+})
+
+describe('ProjectEditor — a first task typed while the autosave lands', () => {
+  it('keeps what was typed while the new draft loads', async () => {
+    const admin = await createAdmin()
+    await mount({ variant: 'admin' }, admin)
+    await waitFor(() => expect(localStorage.getItem('authToken')).toBeTruthy())
+    // The draft's first read is held, so the gap between its create and its load stays open.
+    const release = holdNextFetch('projects/getById')
+    await userEvent.type(screen.getByLabelText('Project title'), 'Org thing')
+    await userEvent.type(screen.getByLabelText('Task title'), 'T1')
+    await userEvent.click(screen.getByRole('button', { name: 'More details' }))
+    await userEvent.type(screen.getByLabelText('Details (optional)'), 'detail')
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/projects\/\d+\/edit$/), {
+      timeout: 20_000,
+    })
+    expect(screen.getByLabelText('Task title')).toHaveValue('T1')
+    expect(screen.getByLabelText('Details (optional)')).toHaveValue('detail')
+    release()
+    await waitFor(() => expect(requestsTo('projects/getById')).toHaveLength(1))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Add task' }, { timeout: 20_000 }),
+    )
+    expect(await screen.findByRole('button', { name: 'Delete task T1' })).toBeInTheDocument()
+    expect(
+      await prisma.workItem.findFirst({ where: { title: 'T1', creatorId: admin.id } }),
+    ).toMatchObject({ description: 'detail' })
   })
 })
 
@@ -398,7 +558,7 @@ describe('ProjectEditor — editing an existing project', () => {
       country: chapter.country,
       nationalChapterId: chapter.id,
     })
-    const me = await createMember(chapter)
+    const me = await createChapterLead(chapter)
     const team = await createTeam({ nationalChapterId: chapter.id })
     const skill = await createSkill()
     // An org draft has the whole form: it skips review and Planning.
@@ -453,18 +613,55 @@ describe('ProjectEditor — editing an existing project', () => {
     await userEvent.click(screen.getByRole('option', { name: /High/ }))
     await waitFor(async () => expect((await row(project.id)).urgency).toBe('high'))
 
-    // A local project is saved once its group is chosen; the chapter's groups are offered.
-    const where = { name: 'Select where the project happens' }
+    // In person is anywhere in the country until it names a place; a local group or a town is
+    // saved once named, and the chapter's groups are offered.
+    const where = { name: 'Select whether the project happens online or in person' }
+    const place = { name: 'Select where in person' }
+    expect((await row(project.id)).reach).toBe('REMOTE')
     await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'Online' }))
+    await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await waitFor(async () => expect((await row(project.id)).reach).toBe('NATIONWIDE'))
+    await userEvent.click(screen.getByRole('button', where))
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await userEvent.click(screen.getByRole('button', place))
     await userEvent.click(await screen.findByRole('option', { name: 'In a local group' }))
-    expect((await row(project.id)).reach).toBe('COUNTRY_WIDE')
+    expect((await row(project.id)).reach).toBe('NATIONWIDE')
     await userEvent.click(screen.getByRole('button', { name: 'Select local group' }))
     await userEvent.click(await screen.findByRole('option', { name: group.name }))
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({ reach: 'LOCAL', localGroupId: group.id }),
     )
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a town or city' }))
+    const town = screen.getByLabelText('Town or city')
+    blur(town) // nothing named yet → no write
+    fireEvent.change(town, { target: { value: ' Leeds ' } })
+    blur(town)
+    await waitFor(async () =>
+      expect(await row(project.id)).toMatchObject({
+        reach: 'CITY',
+        city: 'Leeds',
+        localGroupId: null,
+      }),
+    )
+    blur(town) // unchanged → no write
+    // A town is required: emptying it puts back the saved one.
+    fireEvent.change(town, { target: { value: '' } })
+    blur(town)
+    expect(town).toHaveValue('Leeds')
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a local group' }))
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'In a town or city' }))
+    await userEvent.click(screen.getByRole('button', place))
+    await userEvent.click(await screen.findByRole('option', { name: 'Anywhere in the country' }))
+    await waitFor(async () =>
+      expect(await row(project.id)).toMatchObject({ reach: 'NATIONWIDE', city: null }),
+    )
     await userEvent.click(screen.getByRole('button', where))
-    await userEvent.click(await screen.findByRole('option', { name: 'Remote' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Online' }))
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({ reach: 'REMOTE', localGroupId: null }),
     )
@@ -520,22 +717,38 @@ describe('ProjectEditor — editing an existing project', () => {
     await userEvent.click(screen.getByLabelText('This project needs an owner / lead'))
     await waitFor(async () => expect((await row(project.id)).assigneeId).toBeNull())
 
+    // A task is one line, its title opening it as well as Edit; Done folds it away again.
+    expect(screen.queryByDisplayValue('Old title')).toBeNull()
+    await userEvent.click(screen.getByText('Old title'))
+    expect(screen.getByDisplayValue('Old title')).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing Old title' }))
+    expect(screen.queryByDisplayValue('Old title')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Old title' }))
+
     // Task edits save on blur only when changed; delete asks for confirmation.
     const taskTitle = screen.getByDisplayValue('Old title')
     blur(taskTitle)
     fireEvent.change(taskTitle, { target: { value: 'New title' } })
     blur(taskTitle)
     await waitFor(async () => expect((await row(task.id)).title).toBe('New title'))
+    // A blank title is never saved: the row goes on naming the task as saved, and folding it
+    // away puts the saved title back in the field.
     fireEvent.change(taskTitle, { target: { value: '   ' } })
     blur(taskTitle)
+    await userEvent.click(await screen.findByRole('button', { name: 'Done editing New title' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit New title' }))
+    expect(screen.getByDisplayValue('New title')).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('New title'), { target: { value: '   ' } })
     const taskDesc = screen.getByLabelText('Details (optional)', {
       selector: `#task-desc-${task.id}`,
     })
     fireEvent.change(taskDesc, { target: { value: 'more' } })
-    fireEvent.change(taskTitle, { target: { value: 'New title' } })
+    fireEvent.change(screen.getByLabelText('Task title', { selector: `#task-title-${task.id}` }), {
+      target: { value: 'New title' },
+    })
     blur(taskDesc)
     await waitFor(async () => expect((await row(task.id)).description).toBe('more'))
-    const deleteTaskButton = screen.getByRole('button', { name: 'Delete task' })
+    const deleteTaskButton = screen.getByRole('button', { name: 'Delete task New title' })
     await userEvent.click(deleteTaskButton)
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
@@ -570,8 +783,12 @@ describe('ProjectEditor — editing an existing project', () => {
       `/projects/${project.id}`,
     )
     // Dropdowns are not disabled, so a change reaches the server and is refused there.
-    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
-    await userEvent.click(screen.getByRole('option', { name: /Low/ }))
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Select whether the project happens online or in person',
+      }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'In person' }))
     expect(await screen.findByText('Not authorized to edit this project')).toBeInTheDocument()
     await userEvent.click(
       await screen.findByLabelText((await prisma.skill.findFirstOrThrow()).name),
@@ -615,11 +832,14 @@ describe('ProjectEditor — editing an existing project', () => {
     await screen.findByDisplayValue('Fragile')
     // Pull the rug: the project disappears underneath the editor.
     await prisma.workItem.delete({ where: { id: draft.id } })
+    await userEvent.click(screen.getByRole('button', { name: 'Edit T' }))
     const taskTitle = screen.getByDisplayValue('T')
     fireEvent.change(taskTitle, { target: { value: 'T2' } })
     blur(taskTitle)
     expect(await screen.findByText('Project or task not found')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    // The row names the task as saved, not the edit that failed.
+    expect(screen.getByRole('button', { name: 'Done editing T' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove T' }))
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }),
     )
@@ -723,7 +943,7 @@ describe('ProjectEditor — a global admin', () => {
     await waitFor(async () =>
       expect(await row(project.id)).toMatchObject({
         nationalChapterId: to.id,
-        reach: 'COUNTRY_WIDE',
+        reach: 'NATIONWIDE',
         localGroupId: null,
       }),
     )
@@ -731,8 +951,33 @@ describe('ProjectEditor — a global admin', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Holding pool' }))
     await waitFor(async () => expect((await row(project.id)).nationalChapterId).toBeNull())
     // The pool has no local groups to be local in.
-    await userEvent.click(screen.getByRole('button', { name: 'Select where the project happens' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select where in person' }))
     expect(screen.queryByRole('option', { name: 'In a local group' })).toBeNull()
+  })
+})
+
+describe('ProjectEditor — a project saying only "across the country"', () => {
+  it('asks whether it is online or in person, and no longer offers the old choice', async () => {
+    const me = await createVolunteer()
+    const project = await createProject({
+      creatorId: me.id,
+      status: 'draft',
+      title: 'Unset',
+      reach: 'COUNTRY_WIDE',
+    })
+    await mount({ projectId: project.id }, me)
+    await screen.findByDisplayValue('Unset')
+    expect(
+      screen.getByText(/doesn.t say whether it happens online or in person/),
+    ).toBeInTheDocument()
+    const where = { name: 'Select whether the project happens online or in person' }
+    expect(screen.getByRole('button', where)).toHaveTextContent('Online or in person?')
+    expect(screen.queryByRole('button', { name: 'Select where in person' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', where))
+    expect(screen.queryByRole('option', { name: /across the country/i })).toBeNull()
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await waitFor(async () => expect((await row(project.id)).reach).toBe('NATIONWIDE'))
+    expect(screen.queryByText(/doesn.t say whether/)).toBeNull()
   })
 })
 
@@ -772,6 +1017,6 @@ describe('ProjectEditor — a planned project sent back for changes', () => {
     await mount({ projectId: project.id }, me)
     await screen.findByDisplayValue('Planned before')
     expect(screen.getByLabelText('Start date')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Delete task' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete task Real task' })).toBeInTheDocument()
   })
 })

@@ -160,6 +160,49 @@ describe('projects directory', () => {
     expect(links).toEqual(['Sorted newer', 'Sorted older'])
   })
 
+  it('shows someone who wants online work only the online projects, until they ask for all', async () => {
+    const chapter = await createChapter()
+    const group = await createLocalGroup({
+      country: chapter.country,
+      nationalChapterId: chapter.id,
+    })
+    const me = await createMember(chapter, { onlineOnly: true })
+    const ready = { status: 'ready' as const, nationalChapterId: chapter.id }
+    await createProject({ ...ready, title: 'Where online', reach: 'REMOTE' })
+    await createProject({ ...ready, title: 'Where unset', reach: 'COUNTRY_WIDE' })
+    await createProject({ ...ready, title: 'Where town', reach: 'CITY', city: 'Leeds' })
+    await createProject({ ...ready, title: 'Where group', reach: 'LOCAL', localGroupId: group.id })
+    // A group left in the URL does not empty the online list.
+    await renderApp(<ProjectsPage />, { as: me, url: `/projects?q=Where&group=${group.id}` })
+    await screen.findByRole('link', { name: 'Where online' })
+    expect(screen.queryByRole('link', { name: 'Where town' })).toBeNull()
+    // Those not saying where are mostly online work, so they show, marked.
+    expect(screen.getByRole('link', { name: 'Where unset' })).toBeInTheDocument()
+    expect(screen.getByText(/Location not set/)).toBeInTheDocument()
+    // Online only hides the local group filter: no online project is in a group.
+    expect(screen.queryByRole('button', { name: 'Local group filter' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Show everything' }))
+    // Showing in-person projects too, the group in the URL applies again.
+    await screen.findByRole('link', { name: 'Where group' })
+    expect(screen.queryByRole('link', { name: 'Where town' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Local group filter' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'All local groups' }))
+    await screen.findByRole('link', { name: 'Where town' })
+    expect(screen.getByText(/In person · Leeds/)).toBeInTheDocument()
+    expect(screen.getByText(/Online$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Showing online projects only/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Online or in person filter' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'In person' }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Where online' })).toBeNull())
+    expect(screen.queryByRole('link', { name: 'Where unset' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Where group' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Online or in person filter' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Online' }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Where group' })).toBeNull())
+    // Online is their default, so choosing it again is no filter.
+    expect(screen.getByText(/Showing online projects only/)).toBeInTheDocument()
+  })
+
   it('clears the local group filter when a global admin switches chapters', async () => {
     const [chapterA, chapterB] = [await createChapter(), await createChapter()]
     const london = await createLocalGroup({

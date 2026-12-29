@@ -5,7 +5,7 @@ import { sendRelayMessage, isEmailConfigured } from '@/lib/email'
 import { emailIfChosen, heldForDigest, routeFor, type Route } from '@/lib/notify'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { canReach, seesFullProfile } from '@/lib/contact'
-import { inChapter } from '@/lib/chapter-access'
+import { canAdminChapter, inChapter } from '@/lib/chapter-access'
 import { loadAccess } from '@/lib/chapter-access-server'
 import { projectScopeWhere } from '@/lib/work-item'
 import { authedProcedure, approvedProcedure } from '../procedures'
@@ -150,15 +150,24 @@ async function loadThread(threadId: number, viewerId: number) {
   return { root, other }
 }
 
+/** An applicant not yet approved, whom only their chapter's staff and global admins may message. */
+const awaitingApproval = (
+  access: Context['access'],
+  other: { approvalStatus: ApprovalStatus | null; nationalChapterId: number | null },
+) =>
+  other.approvalStatus !== ApprovalStatus.approved &&
+  !canAdminChapter(access, other.nationalChapterId)
+
 /**
  * Whether a conversation can go on: both people in one chapter, or either of them one who may
- * reach the other anywhere (seesFullProfile).
+ * reach the other anywhere (seesFullProfile), and never with an applicant (awaitingApproval).
  */
 async function canContinue(
   me: Pick<Sender, 'id'> & { approvalStatus: ApprovalStatus | null },
   access: Context['access'],
   other: Awaited<ReturnType<typeof loadThread>>['other'],
 ): Promise<boolean> {
+  if (awaitingApproval(access, other)) return false
   if (inChapter(access, other.nationalChapterId) || seesFullProfile(access, other)) return true
   return seesFullProfile(await loadAccess(other), me)
 }
@@ -261,6 +270,11 @@ export const messagesRouter = {
       if (other.deletedAt) {
         throw new ORPCError('BAD_REQUEST', { message: 'This volunteer has left Action Hub' })
       }
+      if (awaitingApproval(context.access, other)) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: `You can message ${other.name} once their application is approved`,
+        })
+      }
       if (!(await canContinue(context.volunteer, context.access, other))) {
         throw new ORPCError('BAD_REQUEST', {
           message: `${other.name} is in another national chapter, so you can no longer message them`,
@@ -286,9 +300,14 @@ export const messagesRouter = {
 
     const recipient = await prisma.volunteer.findFirst({
       where: { id: input.recipientId, deletedAt: null },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, approvalStatus: true, nationalChapterId: true },
     })
     if (!recipient) throw new ORPCError('NOT_FOUND', { message: 'Volunteer not found' })
+    if (awaitingApproval(context.access, recipient)) {
+      throw new ORPCError('FORBIDDEN', {
+        message: `You can message ${recipient.name} once their application is approved`,
+      })
+    }
     if (!(await canReach(sender, context.access, recipient.id))) {
       throw new ORPCError('FORBIDDEN', {
         message: 'You can message people you work with. Send them a contact request first.',

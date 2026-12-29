@@ -78,7 +78,8 @@ import { formatDateShort } from '@/lib/format-date'
 import { awaitsOwnerReview } from '@/lib/task-review'
 import { handedIn } from '@/lib/overdue'
 import { canReach } from '@/lib/contact'
-import { assertTeamInChapter, projectLocation } from '@/lib/project-location'
+import { assertRunsTeam, assertTeamInChapter, projectLocation } from '@/lib/project-location'
+import { DEFAULT_PRIORITY } from '@/lib/project-priority'
 import { chapterCarers, chapterNarrowing, chapterNarrowingSql } from '@/lib/chapter-access-server'
 import { audit } from '@/lib/chapter-roles'
 import { isStaff, pickerChapter, type ChapterAccess } from '@/lib/chapter-access'
@@ -123,12 +124,14 @@ import {
   ApprovalStatus,
   InterestOrigin,
   InterestStatus,
+  ProjectReach,
   ProjectStatus,
   TaskStatus,
   WorkItemType,
   TaskTiming,
   ChapterAuditAction,
 } from '@/generated/prisma/enums'
+import { IN_PERSON_REACHES, ONLINE_ONLY_REACHES } from '@/lib/project-reach'
 
 /** Is the project within this volunteer's scope (team and chapter)? See lib/work-item.ts. */
 async function canReachProject(
@@ -143,6 +146,9 @@ async function canReachProject(
 ): Promise<boolean> {
   return canSeeProjectScope(project, volunteer)
 }
+
+const priorityIsReviewers = () =>
+  new ORPCError('FORBIDDEN', { message: "A project's priority is set by its reviewers" })
 
 /** Throws unless `person` belongs to the project's chapter; a global admin brings in anyone. */
 function assertInProjectChapter(
@@ -1004,6 +1010,12 @@ function assertDraft(project: { status: string }) {
   }
 }
 
+/** Keeps a project list to online projects (and those not yet saying), or to in-person ones. */
+function whereSql(where: 'online' | 'in_person'): Prisma.Sql {
+  const reaches = where === 'online' ? ONLINE_ONLY_REACHES : IN_PERSON_REACHES
+  return Prisma.raw(`reach IN (${reaches.map((r) => `'${r}'`).join(', ')})`)
+}
+
 export const projectsRouter = {
   list: confirmedProcedure
     .input(
@@ -1014,6 +1026,7 @@ export const projectsRouter = {
         urgency: z.string().optional(),
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroupId: z.number().int().optional(),
+        where: z.enum(['online', 'in_person']).optional(),
         teamId: z.number().int().optional(),
         isOrgProposed: z.boolean().optional(),
         isSeekingHelp: z.boolean().optional(),
@@ -1080,6 +1093,7 @@ export const projectsRouter = {
       const narrowing = chapterNarrowingSql(context.access, input.chapter)
       if (narrowing) conditions.push(narrowing)
       if (input.localGroupId) conditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
+      if (input.where) conditions.push(whereSql(input.where))
       if (input.teamId) conditions.push(Prisma.sql`team_id = ${input.teamId}`)
 
       if (input.isOrgProposed !== undefined) {
@@ -1178,6 +1192,7 @@ export const projectsRouter = {
         urgency: z.string().optional(),
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
         localGroupId: z.number().int().optional(),
+        where: z.enum(['online', 'in_person']).optional(),
         teamId: z.number().int().optional(),
         isOrgProposed: z.boolean().optional(),
         previewLimit: z.number().int().min(1).max(100).optional().default(50),
@@ -1222,6 +1237,7 @@ export const projectsRouter = {
       if (input.localGroupId) {
         sharedConditions.push(Prisma.sql`local_group_id = ${input.localGroupId}`)
       }
+      if (input.where) sharedConditions.push(whereSql(input.where))
       if (input.teamId) sharedConditions.push(Prisma.sql`team_id = ${input.teamId}`)
       if (input.isOrgProposed !== undefined) {
         sharedConditions.push(Prisma.sql`is_org_proposed = ${input.isOrgProposed}`)
@@ -1340,6 +1356,14 @@ export const projectsRouter = {
 
     const { chapterChanged: _, ...location } = await projectLocation(context.access, input)
     await assertTeamInChapter(context.access, input.teamId, location.nationalChapterId)
+    const triages = can(viewerOf(context), 'project.triage', {
+      type: 'chapter',
+      chapterId: location.nationalChapterId,
+    })
+    if (!triages) {
+      if ((input.urgency ?? DEFAULT_PRIORITY) !== DEFAULT_PRIORITY) throw priorityIsReviewers()
+      if (input.teamId) await assertRunsTeam(volunteer.id, input.teamId)
+    }
     const project = await prisma.$transaction(async (tx) => {
       const newProject = await tx.workItem.create({
         data: {
@@ -1354,7 +1378,7 @@ export const projectsRouter = {
           projectType: input.projectType ?? null,
           estimatedDuration: input.estimatedDuration ?? null,
           timeCommitmentHoursPerWeek: input.timeCommitmentHoursPerWeek ?? null,
-          urgency: input.urgency ?? 'medium',
+          urgency: input.urgency ?? DEFAULT_PRIORITY,
           collaborationLink: input.collaborationLink ?? null,
           ...scheduleOnCreate,
           ...location,
@@ -1447,6 +1471,12 @@ export const projectsRouter = {
         'Not authorized to publish this draft',
       )
       assertDraft(project)
+      // A draft from a template that never said, or from before the choice, says before it goes.
+      if (project.reach === ProjectReach.COUNTRY_WIDE) {
+        throw new ORPCError('BAD_REQUEST', {
+          message: 'Say whether it happens online or in person before submitting it',
+        })
+      }
 
       const isOrgOrTemplate = project.isOrgProposed || project.templateOriginId !== null
       if (isOrgOrTemplate) {
@@ -2056,6 +2086,11 @@ export const projectsRouter = {
       // still a draft — the "I want to lead this project" choice from the create form.
       const canReassign = can(viewer, 'project.manage', resource)
 
+      // Its reviewers set the priority, and put a proposal in a team unless its proposer runs one.
+      const triages = can(viewer, 'project.triage', resource)
+      if (body.urgency !== undefined && body.urgency !== project.urgency && !triages) {
+        throw priorityIsReviewers()
+      }
       if (body.teamId !== undefined && body.teamId !== project.teamId) {
         if (!canReassign) {
           throw new ORPCError('FORBIDDEN', {
@@ -2063,6 +2098,11 @@ export const projectsRouter = {
           })
         }
         await assertTeamInChapter(context.access, body.teamId, project.nationalChapterId)
+        if (!triages && UNAPPROVED_STATUSES.includes(project.status)) {
+          for (const team of [project.teamId, body.teamId]) {
+            if (team !== null) await assertRunsTeam(volunteer.id, team)
+          }
+        }
         data.teamId = body.teamId
       }
 
@@ -2073,6 +2113,7 @@ export const projectsRouter = {
       if (
         body.reach !== undefined ||
         body.localGroupId !== undefined ||
+        body.city !== undefined ||
         body.chapterId !== undefined
       ) {
         const { chapterChanged, ...location } = await projectLocation(context.access, body, project)

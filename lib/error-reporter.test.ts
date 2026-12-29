@@ -94,11 +94,11 @@ describe('reportLoggedError', () => {
 
   it('reports at most five of the same error a minute, and others meanwhile', () => {
     vi.useFakeTimers()
-    for (let i = 0; i < 20; i++) reportLoggedError([new Error('Resend down'), '[EMAIL ERROR]'])
+    for (let i = 0; i < 20; i++) reportLoggedError([new Error('SES down'), '[EMAIL ERROR]'])
     reportLoggedError([new Error('other'), '[EMAIL ERROR]'])
     expect(errorReports.reports).toHaveLength(6)
     vi.advanceTimersByTime(60_000)
-    reportLoggedError([new Error('Resend down'), '[EMAIL ERROR]'])
+    reportLoggedError([new Error('SES down'), '[EMAIL ERROR]'])
     expect(errorReports.reports).toHaveLength(7)
   })
 

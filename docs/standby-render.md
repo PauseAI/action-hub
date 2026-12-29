@@ -11,17 +11,16 @@ joins for the failback.
 > **A rehearsal must never be able to email members.** It runs on a real copy of members' data,
 > so any email it sent would reach real people. In a rehearsal:
 >
-> - leave `RESEND_API_KEY` **empty**, and set `RAILWAY_ENVIRONMENT_NAME` to `rehearsal`, which
->   lets the app start without an email key. With no key the app logs each email as
+> - leave `EMAIL_PROVIDER`, every `AWS_*` and `SES_*` variable and `EMAIL_HASH_SECRET` **empty**
+>   on the Render services. Without them the app logs each email as
 >   `[EMAIL NOT CONFIGURED] Would send to ...` and drops it;
-> - never add `EMAIL_PROVIDER`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or any other email
->   setting to the Render services;
+> - set `RAILWAY_ENVIRONMENT_NAME` to `rehearsal`, which lets the app start without them;
 > - leave `CRON_HEALTHCHECK_URL` empty, so production's healthcheck never hears from it;
 > - don't touch DNS;
 > - delete the standby on Render the same day (step R4).
 >
-> At a real failover the email key is set, and some members may get an email twice (a digest
-> or reminder that Railway sent after the backup was taken). That is accepted.
+> At a real failover the email settings are filled in, and some members may get an email twice
+> (a digest or reminder that Railway sent after the backup was taken). That is accepted.
 
 ## What the standby is
 
@@ -65,26 +64,26 @@ You need:
 
 The values to enter, from Psono:
 
-| Variable                        | Service | Failover                                                          | Rehearsal                                                |
-| ------------------------------- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
-| `RAILWAY_ENVIRONMENT_NAME`      | web     | `production`                                                      | `rehearsal`                                              |
-| `APP_URL`                       | web     | `https://action.pauseai.info`                                     | the web service's `onrender.com` URL (step 3)            |
-| `RESEND_API_KEY`                | web     | production's Resend key                                           | **empty**                                                |
-| `FROM_EMAIL`                    | web     | production's                                                      | production's                                             |
-| `REPLY_TO_EMAIL`                | web     | production's                                                      | production's                                             |
-| `GOOGLE_CLIENT_ID`              | web     | production's                                                      | production's (Google sign-in won't work on onrender.com) |
-| `ADMIN_EMAILS`                  | web     | production's                                                      | production's                                             |
-| `LUMA_API_KEY`                  | web     | production's                                                      | **empty**, so nothing reaches the real Luma calendar     |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | web     | production's                                                      | **empty**, so the rehearsal isn't counted                |
-| `SENTRY_DSN`                    | web     | production's                                                      | **empty**, so the rehearsal reports nothing to Sentry    |
-| `SENTRY_AUTH_TOKEN`             | web     | production's                                                      | **empty**                                                |
-| `CRON_URL`                      | cron    | the web service's `onrender.com` URL + `/api/cron/daily` (step 3) | the same                                                 |
-| `CRON_HEALTHCHECK_URL`          | cron    | production's healthchecks.io ping URL (step 3)                    | **empty**                                                |
+| Variable                                                | Service | Failover                                                          | Rehearsal                                                |
+| ------------------------------------------------------- | ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
+| `RAILWAY_ENVIRONMENT_NAME`                              | web     | `production`                                                      | `rehearsal`                                              |
+| `APP_URL`                                               | web     | `https://action.pauseai.info`                                     | the web service's `onrender.com` URL (step 3)            |
+| `EMAIL_PROVIDER`, `AWS_*`, `SES_*`, `EMAIL_HASH_SECRET` | web     | production's                                                      | **empty**                                                |
+| `FROM_EMAIL`                                            | web     | production's                                                      | production's                                             |
+| `REPLY_TO_EMAIL`                                        | web     | production's                                                      | production's                                             |
+| `GOOGLE_CLIENT_ID`                                      | web     | production's                                                      | production's (Google sign-in won't work on onrender.com) |
+| `ADMIN_EMAILS`                                          | web     | production's                                                      | production's                                             |
+| `LUMA_API_KEY`                                          | web     | production's                                                      | **empty**, so nothing reaches the real Luma calendar     |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID`                         | web     | production's                                                      | **empty**, so the rehearsal isn't counted                |
+| `SENTRY_DSN`                                            | web     | production's                                                      | **empty**, so the rehearsal reports nothing to Sentry    |
+| `SENTRY_AUTH_TOKEN`                                     | web     | production's                                                      | **empty**                                                |
+| `CRON_URL`                                              | cron    | the web service's `onrender.com` URL + `/api/cron/daily` (step 3) | the same                                                 |
+| `CRON_HEALTHCHECK_URL`                                  | cron    | production's healthchecks.io ping URL (step 3)                    | **empty**                                                |
 
 `RAILWAY_ENVIRONMENT_NAME` is what the app reads to know it is the live deployment. Set to
-`production`, the app refuses to start without its email key and the other production settings,
-and the scripts that wipe or anonymise a database refuse to run against it. Set to anything else,
-those checks are off.
+`production`, the app refuses to start without its email settings and the other production
+settings, and the scripts that wipe or anonymise a database refuse to run against it. Set to
+anything else, those checks are off.
 
 For the restore (step 4) you also need, from Psono: the bucket's read-only key,
 "ActionHub - B2 Backup Read Key", and Action Hub's age identity, "ActionHub - Object Storage
@@ -213,6 +212,12 @@ it called.
    around than on Railway. That is accepted for a failover.
 5. Check `https://action.pauseai.info/api/health` answers `{"ok":true}`, sign in with Google,
    and open a page with data on it.
+6. As a global admin (an address in `ADMIN_EMAILS`), open
+   `https://action.pauseai.info/admin/email-preview` and press **Send test email**. It must say
+   **ses accepted the email**, and the email must arrive. If it says no email provider is set up,
+   the standby is dropping all mail, password resets included: check on `actionhub-web`'s
+   **Environment** page that `RAILWAY_ENVIRONMENT_NAME` is exactly `production` and that every
+   email setting is filled in, then test again before step 7.
 
 ### 7. Resume the cron job
 
@@ -278,8 +283,8 @@ A rehearsal runs the failover up to the DNS switch, against a real backup, then 
 everything. Run one after any change to `render.yaml`, the Dockerfiles or the backup format,
 and at least twice a year. **Read the warning at the top of this page first.**
 
-- **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `RESEND_API_KEY`,
-  `LUMA_API_KEY`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and
+- **R1.** Failover steps 1 to 3 with the **Rehearsal** column of the table: `EMAIL_PROVIDER`,
+  `AWS_*`, `SES_*`, `EMAIL_HASH_SECRET`, `LUMA_API_KEY`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` and
   `CRON_HEALTHCHECK_URL` empty, `RAILWAY_ENVIRONMENT_NAME` `rehearsal`, and Auto Sync off (step
   1.5). In step 3, also add `APP_URL` on `actionhub-web`'s **Environment** page as its
   `onrender.com` URL, so links point at the rehearsal, and **Save**: step 5's **Resume** picks it
@@ -291,7 +296,7 @@ and at least twice a year. **Read the warning at the top of this page first.**
     URL. If it shows `action.pauseai.info`, or `CRON_URL is not set` or `CRON_URL is production`
     in place of both lines, suspend `actionhub-cron` straight away, fix `CRON_URL` (step 3),
     then resume it and trigger a run again.
-  - `HTTP 200` and a result for each job. No job reports `error`. With no key, a job that
+  - `HTTP 200` and a result for each job. No job reports `error`. With no SES settings, a job that
     emails either says `skipped` or reports sends that appear only as
     `[EMAIL NOT CONFIGURED] Would send to ...` lines in the web service's logs: nothing leaves.
     A result such as `"applications-summary":{"sent":4}` counts those lines, not real emails.

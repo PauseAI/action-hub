@@ -274,6 +274,14 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     const call = await prisma.call.create({ data: { senderId: other.id, title: 't', body: 'b' } })
     return prisma.callDismissal.create({ data: { callId: call.id, volunteerId: who.id } })
   },
+  'FirstStepSettled.volunteer': async (who) => {
+    const step = await prisma.firstStep.create({
+      data: { title: 't', url: 'https://example.org', position: 0 },
+    })
+    return prisma.firstStepSettled.create({
+      data: { firstStepId: step.id, volunteerId: who.id, outcome: 'DONE' },
+    })
+  },
   'CallResponse.volunteer': async (who, other) => {
     const call = await prisma.call.create({ data: { senderId: other.id, title: 't', body: 'b' } })
     return prisma.callResponse.create({
@@ -417,6 +425,26 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.skillEndorsement.create({
       data: { volunteerId: who.id, skillId: (await createSkill()).id, endorsedById: other.id },
     }),
+  'TeamInvite.acceptedBy': async (who, other) =>
+    prisma.teamInvite.create({
+      data: {
+        teamId: (await createTeam()).id,
+        email: `accepted${nextSeq()}@example.com`,
+        invitedById: other.id,
+        acceptedById: who.id,
+        status: 'accepted',
+        expiresAt: new Date(),
+      },
+    }),
+  'TeamInvite.email': async (who, other) =>
+    prisma.teamInvite.create({
+      data: {
+        teamId: (await createTeam()).id,
+        email: who.email!.toLowerCase(),
+        invitedById: other.id,
+        expiresAt: new Date(),
+      },
+    }),
   'TeamJoinRequest.volunteer': async (who) =>
     prisma.teamJoinRequest.create({
       data: { teamId: (await createTeam()).id, volunteerId: who.id },
@@ -529,7 +557,7 @@ describe('every exported link', () => {
     }
   })
 
-  it('still exports without EMAIL_HASH_SECRET, which Resend runs without', async () => {
+  it('still exports without EMAIL_HASH_SECRET, as in development', async () => {
     const me = await createVolunteer()
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     try {

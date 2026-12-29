@@ -232,6 +232,7 @@ describe('describeEvent', () => {
     expect(say('edited', { isAnchor: true }, { isAnchor: false })).toBe(
       'Sam took the key date off this',
     )
+    expect(say('edited', { city: 'Leeds' }, { city: 'York' })).toBe('Sam changed the location')
     expect(say('edited', { reviewNotes: 'a' }, { reviewNotes: 'b' })).toBe('Sam changed this')
   })
 

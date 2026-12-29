@@ -19,7 +19,7 @@ const CARD = `${SECTION_CARD} text-center`
 function VerifyEmailContent() {
   const searchParams = useSearchParams()
   const token = searchParams.get('token')
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
 
   const [resendEmail, setResendEmail] = useState('')
   const [resendSent, setResendSent] = useState(false)
@@ -33,6 +33,10 @@ function VerifyEmailContent() {
 
   const verifyMutation = useMutation({
     ...orpc.auth.verifyEmail.mutationOptions(),
+    // A team invite may have approved them: the pages it leads to check the account afresh.
+    onSuccess: async (r) => {
+      if (r.landing) await refreshUser()
+    },
   })
 
   const resendMutation = useMutation({
@@ -67,10 +71,26 @@ function VerifyEmailContent() {
       <div className={CARD}>
         <H1>Email confirmed!</H1>
         <P className="text-text-light mt-4 mb-6">
-          This address has admin access, so to keep it safe we&#39;ve signed the account out
-          everywhere and cleared its password. Set a new password, or sign in with Google.
+          Confirming this address gave the account new access, so to keep it safe we&#39;ve signed
+          it out everywhere and cleared its password. Set a new password, or sign in with Google.
         </P>
         <Button href="/forgot-password">Set a new password</Button>
+      </div>
+    )
+  }
+
+  if (verifyMutation.isSuccess && verifyMutation.data.landing) {
+    return (
+      <div className={CARD}>
+        <H1>Email confirmed!</H1>
+        <P className="text-text-light mt-4 mb-6">
+          You were invited, so you&#39;re in: welcome to Action Hub.
+        </P>
+        <Button href={verifyMutation.data.landing}>
+          {verifyMutation.data.landing.startsWith('/projects')
+            ? 'Go to the project'
+            : 'Go to the team'}
+        </Button>
       </div>
     )
   }

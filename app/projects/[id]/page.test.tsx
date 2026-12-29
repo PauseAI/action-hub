@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import type { DragEndEvent } from '@dnd-kit/core'
 import { prisma } from '@/lib/prisma'
 import {
+  createChapter,
+  createMember,
   createLocalGroup,
   connect,
   createVolunteer,
@@ -1417,10 +1419,22 @@ describe('project page — admin', () => {
     await screen.findByText('Changes requested.')
     await waitFor(async () => expect((await row(pending.id)).status).toBe('needs_discussion'))
     cleanup()
+    const team = await createTeam({ nationalChapterId: pending.nationalChapterId })
     await mount(pending.id, admin)
     await screen.findByRole('heading', { name: 'Proposal' })
+    // The reviewer sets its priority and puts it in a team as they approve it.
+    expect(screen.getByRole('button', { name: 'Select priority' })).toHaveTextContent('Medium')
+    await userEvent.click(screen.getByRole('button', { name: 'Select priority' }))
+    await userEvent.click(screen.getByRole('option', { name: /High/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select team' }))
+    await userEvent.click(await screen.findByRole('option', { name: team.name }))
     fireEvent.submit(screen.getByLabelText(/approve/i).closest('form')!)
     await screen.findByText('Project approved!')
+    expect(await row(pending.id)).toMatchObject({
+      status: 'ready',
+      urgency: 'high',
+      teamId: team.id,
+    })
 
     // The pencil beside the Owner chip opens a search of the directory, ready to type into.
     const ownerSearch = () => screen.queryByRole('searchbox', { name: 'New owner' })
@@ -2610,5 +2624,47 @@ describe('project page — Planning', () => {
     const outline = screen.getByRole('region', { name: 'Outline' })
     expect(within(outline).getByText('Pick a Saturday')).toBeInTheDocument()
     expect(within(outline).queryByRole('button', { name: 'Plan as task' })).toBeNull()
+  })
+})
+
+describe('project page — saying where it happens', () => {
+  it('asks whoever runs a project saying only "across the country", until they answer', async () => {
+    const chapter = await createChapter()
+    const owner = await createMember(chapter)
+    const helper = await createMember(chapter)
+    const group = await createLocalGroup({
+      country: chapter.country,
+      nationalChapterId: chapter.id,
+    })
+    const project = await createProject({
+      assigneeId: owner.id,
+      status: 'in_progress',
+      reach: 'COUNTRY_WIDE',
+      nationalChapterId: chapter.id,
+    })
+    const ask = /Does it happen online or in person/
+    await mount(project.id, helper)
+    await screen.findByText(/Location not set/)
+    expect(screen.queryByText(ask)).toBeNull()
+    cleanup()
+
+    await mount(project.id, owner)
+    await screen.findByText(ask)
+    const where = screen.getByRole('button', { name: `Where ${project.title} happens` })
+    await userEvent.click(where)
+    await userEvent.click(await screen.findByRole('option', { name: `In person, ${group.name}` }))
+    await waitFor(() => expect(screen.queryByText(ask)).toBeNull())
+    expect(await row(project.id)).toMatchObject({ reach: 'LOCAL', localGroupId: group.id })
+    expect(screen.getByText(new RegExp(`In person · ${group.name}`))).toBeInTheDocument()
+
+    // A finished project is left as it is.
+    await prisma.workItem.update({
+      where: { id: project.id },
+      data: { reach: 'COUNTRY_WIDE', localGroupId: null, status: 'completed' },
+    })
+    cleanup()
+    await mount(project.id, owner)
+    await screen.findByText(/Location not set/)
+    expect(screen.queryByText(ask)).toBeNull()
   })
 })

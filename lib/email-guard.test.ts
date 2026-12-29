@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { prisma } from './prisma'
 import { hashEmail } from './auth'
 import { bulkCapRefusals, EmailTransport, GuardedTransport } from './email-transport'
+import type { Delivery } from './email-delivery'
 import { liftSuppression, suppressAddresses, suppressionKey } from './email-suppression'
 import { logger } from './logger'
 import { emails } from '@/test/fakes/email'
@@ -113,26 +114,14 @@ describe('GuardedTransport', () => {
     )
   })
 
-  it('without suppression, as for Resend, sends to a listed address and still caps', async () => {
-    const resendLike = new GuardedTransport(emails, { suppression: false })
-    vi.stubEnv('EMAIL_HOURLY_CAP', '1')
-    vi.spyOn(logger, 'error').mockImplementation(() => logger as never)
-    await suppressAddresses(['listed@example.com'], 'bounce', null)
-    expect(await resendLike.send(to('listed@example.com'))).toBe(true)
-    expect(await resendLike.send(to('next@example.com'))).toBe(false)
-    expect(emails.sent.map((e) => e.to)).toEqual(['listed@example.com'])
-  })
-
-  it('skips the per-recipient limit when no secret keys it, keeping the shared cap', async () => {
+  it('sends nothing without the secret that keys the suppression list', async () => {
     vi.stubEnv('EMAIL_HASH_SECRET', '')
-    vi.stubEnv('EMAIL_ESSENTIAL_HOURLY_CAP', '7')
     vi.spyOn(logger, 'error').mockImplementation(() => logger as never)
-    const resendLike = new GuardedTransport(emails, { suppression: false })
-    const reset = { ...to('reset@example.com'), essential: true }
-    for (let n = 0; n < 7; n++) expect(await resendLike.send(reset), `${n}`).toBe(true)
-    expect(await resendLike.send(reset)).toBe(false)
-    const buckets = await prisma.emailSendCount.findMany({ select: { bucket: true } })
-    expect(buckets.map((b) => b.bucket).sort()).toEqual(['essential', 'essential:refused'])
+    expect(await guarded.deliver({ ...to('a@example.com'), essential: true })).toMatchObject({
+      accepted: false,
+      reason: 'check_failed',
+    })
+    expect(emails.sent).toEqual([])
   })
 
   it('lets the first sends of a new hour race without refusing any', async () => {
@@ -172,6 +161,29 @@ describe('GuardedTransport', () => {
     expect(counts).toEqual([{ bucket: `to:${suppressionKey('r@example.com')}`, count: 0 }])
   })
 
+  it('says which of its own rules held an email back, naming the provider inside', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => logger as never)
+    const held = async (email: Parameters<typeof guarded.deliver>[0]) => {
+      const result = await guarded.deliver(email)
+      expect(result).toMatchObject({ accepted: false, provider: emails.provider })
+      return !result.accepted && result.reason
+    }
+    await suppressAddresses(['bounced@example.com'], 'bounce', null)
+    await suppressAddresses(['spam@example.com'], 'complaint', null)
+    expect(await held(to('bounced@example.com'))).toBe('bounce')
+    expect(await held(to('spam@example.com'))).toBe('complaint')
+    const own = { ...to('own@example.com'), essential: true }
+    for (let n = 0; n < 5; n++) await guarded.deliver(own)
+    expect(await held(own)).toBe('recipient_limit')
+    vi.stubEnv('EMAIL_HOURLY_CAP', '0')
+    expect(await held(to('a@example.com'))).toBe('hourly_cap')
+    vi.unstubAllEnvs()
+    emails.failNext()
+    expect(await held(to('a@example.com'))).toBe('unknown')
+    vi.spyOn(prisma.emailSuppression, 'findFirst').mockRejectedValueOnce(new Error('db down'))
+    expect(await held(to('a@example.com'))).toBe('check_failed')
+  })
+
   it('reports whether the provider inside it is configured', () => {
     emails.setConfigured(false)
     expect(guarded.configured()).toBe(false)
@@ -205,11 +217,12 @@ describe('bulkCapRefusals', () => {
     vi.stubEnv('EMAIL_HOURLY_CAP', '1')
     vi.spyOn(logger, 'error').mockImplementation(() => logger as never)
     // The first send holds the one slot; the second is refused; then the first fails.
-    let release!: (ok: boolean) => void
+    let release!: (result: Delivery) => void
     const slow = new GuardedTransport(
       new (class extends EmailTransport {
-        send() {
-          return new Promise<boolean>((resolve) => (release = resolve))
+        readonly provider = 'ses'
+        deliver() {
+          return new Promise<Delivery>((resolve) => (release = resolve))
         }
       })(),
     )
@@ -217,7 +230,7 @@ describe('bulkCapRefusals', () => {
     await vi.waitFor(() => expect(release).toBeDefined())
     expect(await bulkCapRefusals(prisma, new Date())).toEqual([])
     expect(await slow.send(to('b@example.com'))).toBe(false)
-    release(false)
+    release({ accepted: false, provider: 'ses', reason: 'unavailable' })
     expect(await first).toBe(false)
     expect(await bulkCapRefusals(prisma, new Date())).toEqual([
       expect.stringContaining('EMAIL_HOURLY_CAP refused 1'),
@@ -254,7 +267,7 @@ describe('suppressAddresses', () => {
   it('refuses to key an address without the secret, and has nothing to lift', async () => {
     vi.stubEnv('EMAIL_HASH_SECRET', '')
     expect(() => suppressionKey('a@example.com')).toThrow('EMAIL_HASH_SECRET')
-    // Resend runs with no secret and no suppressions: deleting an account must still work.
+    // A development server runs without the secret: deleting an account must still work.
     await expect(liftSuppression('a@example.com')).resolves.toBeUndefined()
   })
 })

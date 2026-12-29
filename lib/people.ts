@@ -3,10 +3,11 @@ import { isSuperAdmin } from './auth'
 import { canAdminChapter, inChapter, type ChapterAccess } from './chapter-access'
 import { contactRelations, projectIdsOf, seesFullProfile } from './contact'
 import { profilePictureUrl } from './profile-picture'
+import { TEAM_RUNNER_ROLES } from './team-access'
 import {
+  ApprovalStatus,
   InterestStatus,
   TeamJoinRequestStatus,
-  TeamMembershipRole,
   WorkItemType,
 } from '@/generated/prisma/enums'
 
@@ -32,7 +33,8 @@ const LIVE_INTEREST = {
  *    leader of a team the volunteer is in or has applied to, so they can assess the volunteer's
  *    skills before accepting them
  *  - anyone who may contact them (lib/contact.ts)
- * A suspended account is seen only by its chapter's staff and global admins.
+ * A suspended account is seen only by its chapter's staff and global admins; an applicant not
+ * yet approved, by those and themselves.
  */
 export async function viewableVolunteers(
   viewer: { id: number },
@@ -50,7 +52,11 @@ export async function viewableVolunteers(
       suspendedAt: true,
     },
   })
-  const rows = found.filter((v) => !v.suspendedAt || canAdminChapter(access, v.nationalChapterId))
+  const rows = found.filter(
+    (v) =>
+      canAdminChapter(access, v.nationalChapterId) ||
+      (!v.suspendedAt && (v.id === viewer.id || v.approvalStatus === ApprovalStatus.approved)),
+  )
   const viewable = new Set<number>()
   const others = rows.filter((v) => {
     if (v.id === viewer.id || seesFullProfile(access, v)) viewable.add(v.id)
@@ -75,8 +81,8 @@ export async function viewableVolunteers(
   if (hidden.length === 0) return viewable
 
   const ownedProject = { type: WorkItemType.PROJECT, assigneeId: viewer.id }
-  const ledTeam = {
-    members: { some: { volunteerId: viewer.id, role: TeamMembershipRole.leader } },
+  const runTeam = {
+    members: { some: { volunteerId: viewer.id, role: { in: TEAM_RUNNER_ROLES } } },
   }
   const [tasks, interests, memberships, joinRequests, relations] = await Promise.all([
     prisma.workItem.findMany({
@@ -88,14 +94,14 @@ export async function viewableVolunteers(
       select: { volunteerId: true },
     }),
     prisma.teamMembership.findMany({
-      where: { volunteerId: { in: hidden }, team: ledTeam },
+      where: { volunteerId: { in: hidden }, team: runTeam },
       select: { volunteerId: true },
     }),
     prisma.teamJoinRequest.findMany({
       where: {
         volunteerId: { in: hidden },
         status: { not: TeamJoinRequestStatus.declined },
-        team: ledTeam,
+        team: runTeam,
       },
       select: { volunteerId: true },
     }),

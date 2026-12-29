@@ -3,20 +3,17 @@
 import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
-import Button from '@/components/Button'
 import { useAuth } from '@/lib/auth-context'
 import { setViewingAsVolunteer } from '@/lib/view-as'
 
-/** Lets an admin switch between the admin view of the site and a volunteer's. */
-export function ViewAsToggle({ className }: { className?: string }) {
+/** Lets staff switch between their own view of the site and a volunteer's. */
+export function useViewAs() {
   const { user, refreshUser } = useAuth()
   const queryClient = useQueryClient()
   const pathname = usePathname()
   const router = useRouter()
   const [switching, setSwitching] = useState(false)
-
-  if (!user || !(user.isAdmin || user.access.role || user.viewingAsVolunteer)) return null
-  const asVolunteer = user.viewingAsVolunteer
+  const asVolunteer = Boolean(user?.viewingAsVolunteer)
 
   async function toggle() {
     setSwitching(true)
@@ -28,18 +25,10 @@ export function ViewAsToggle({ className }: { className?: string }) {
     setSwitching(false)
   }
 
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={className}
-      onClick={toggle}
-      disabled={switching}
-      active={asVolunteer}
-      aria-pressed={asVolunteer}
-      title={asVolunteer ? 'Switch back to the admin view' : 'See the site as a volunteer sees it'}
-    >
-      {asVolunteer ? 'Viewing as volunteer' : 'Viewing as admin'}
-    </Button>
-  )
+  return {
+    asVolunteer,
+    switching,
+    toggle,
+    label: asVolunteer ? 'Back to the admin view' : 'View as a volunteer',
+  }
 }

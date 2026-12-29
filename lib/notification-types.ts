@@ -28,7 +28,7 @@ export type Role = (typeof ROLES)[number]
 export const ROLE_LABELS: Record<Role, string> = {
   everyone: 'Everyone',
   project_lead: 'If you lead a project, or are its deputy',
-  team_lead: 'If you lead a team',
+  team_lead: 'If you lead a team, or are its deputy',
   quick_task_poster: 'If you ask for help',
   coordinator: 'Coordinators',
   staff: 'Chapter staff and admins',
@@ -67,6 +67,7 @@ const ROLE_TYPES: Record<Exclude<Role, 'everyone'>, string[]> = {
     'new_bug_report',
     'bug_report_comment',
     'chapter_joined',
+    'team_invites_sent',
   ],
   technical: ['csp_violation_summary'],
 }
@@ -96,7 +97,13 @@ const DAILY_SUMMARY: Fixed = { shows: 'Daily summary', why: 'Set under Daily sum
 const TYPES: Record<string, TypeInfo> = {
   // Needs action
   new_interest: { label: 'Someone offers to help on a project you run', default: 'email' },
-  team_join_request: { label: 'Someone asks to join a team you lead', default: 'email' },
+  team_join_request: { label: 'Someone asks to join a team you run', default: 'email' },
+  team_invite_accepted: { label: 'Someone you invited joins your team', default: 'in_app' },
+  team_invite: { label: "You're invited to join a team", default: 'email' },
+  team_invites_sent: {
+    label: "A team's leader or deputy invites people by email",
+    default: 'in_app',
+  },
   project_needs_discussion: { label: 'Your project proposal needs discussion', default: 'email' },
   project_resubmitted: {
     label: 'A project you asked to be changed is resubmitted',
@@ -253,6 +260,10 @@ const TYPES: Record<string, TypeInfo> = {
     default: 'email',
   },
   chapter_transfer_decided: { label: 'Your chapter transfer is decided', default: 'in_app' },
+  chapter_reassigned: {
+    label: 'An admin moves you to another chapter, or the holding pool',
+    default: 'email',
+  },
   account_deleted_impact: {
     label: 'Someone on your project deletes their account',
     default: 'email',

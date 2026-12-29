@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
 import { emails, linkParam } from '@/test/fakes/email'
+import { rateLimit } from '@/test/fakes/rate-limit'
 import { NO_ACCESS_NOTICE_URL } from '@/lib/hooks/auth'
-import { formatCallTime } from '@/lib/onboarding'
+import sharp from 'sharp'
+import { DEFAULT_LUMA_COVER_PREVIEW, MAX_COVER_BYTES, formatCallTime } from '@/lib/onboarding'
+import { luma } from '@/test/fakes/luma'
 import {
   createAdmin,
+  createChapter,
   createOnboardingCall,
   createOnboardingMember,
   createVolunteer,
@@ -170,6 +174,8 @@ describe('Global Onboarding, as a member', () => {
 })
 
 describe('Global Onboarding, as the lead', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('adds calls and regular calls, assigns hosts, and sets the Meet link', async () => {
     const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
     const member = await createOnboardingMember('MEMBER', { name: 'Jo Member' })
@@ -236,26 +242,138 @@ describe('Global Onboarding, as the lead', () => {
     )
   })
 
+  it('uploads a cover for Luma, and goes back to the usual one', async () => {
+    vi.stubEnv('LUMA_API_KEY', 'key')
+    vi.stubEnv('RAILWAY_ENVIRONMENT_NAME', 'production')
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    const settings = await screen.findByRole('form', { name: 'Every call' })
+    expect(within(settings).getByRole('img', { name: 'The usual cover' })).toHaveAttribute(
+      'src',
+      DEFAULT_LUMA_COVER_PREVIEW,
+    )
+    const input = within(settings).getByLabelText('Cover on Luma')
+    // The button opens the file picker; closing it without choosing anything does nothing.
+    const opened = vi.fn()
+    input.addEventListener('click', opened)
+    await userEvent.click(within(settings).getByRole('button', { name: 'Upload a cover' }))
+    expect(opened).toHaveBeenCalled()
+    fireEvent.change(input)
+    const png = await sharp({
+      create: { width: 800, height: 800, channels: 3, background: '#c33' },
+    })
+      .png()
+      .toBuffer()
+    await userEvent.upload(input, new File([png], 'cover.png', { type: 'image/png' }))
+    await screen.findByText('Cover saved; Luma is updated within the hour')
+    const [url] = luma.images.keys()
+    expect(
+      await within(settings).findByRole('img', { name: 'The cover uploaded for Luma' }),
+    ).toHaveAttribute('src', url)
+    expect((await prisma.onboardingSettings.findUnique({ where: { id: 1 } }))?.lumaCoverUrl).toBe(
+      url,
+    )
+
+    // Too big a file is turned away before it is sent.
+    await userEvent.upload(
+      input,
+      new File([new Uint8Array(MAX_COVER_BYTES + 1)], 'huge.png', { type: 'image/png' }),
+    )
+    await screen.findByText('Covers must be 10 MB or smaller')
+    expect(luma.images.size).toBe(1)
+
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (
+      this: FileReader,
+    ) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>)
+    })
+    try {
+      await userEvent.upload(input, new File(['x'], 'offline.png', { type: 'image/png' }))
+      expect(await screen.findByText('That file could not be read')).toBeInTheDocument()
+    } finally {
+      read.mockRestore()
+    }
+    expect(luma.images.size).toBe(1)
+
+    await userEvent.click(within(settings).getByRole('button', { name: 'Use the usual cover' }))
+    await screen.findByText('Back to the usual cover; Luma is updated within the hour')
+    expect(await within(settings).findByRole('img', { name: 'The usual cover' })).toBeVisible()
+    expect(within(settings).queryByRole('button', { name: 'Use the usual cover' })).toBeNull()
+  })
+
+  it('says a copy that does not talk to Luma takes no cover', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    const settings = await screen.findByRole('form', { name: 'Every call' })
+    expect(within(settings).getByText(/Covers are uploaded to Luma/)).toBeInTheDocument()
+    expect(within(settings).queryByRole('button', { name: 'Upload a cover' })).toBeNull()
+  })
+
   it('adds people to the team, names a deputy and removes people', async () => {
     const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
     await createOnboardingMember('MEMBER', { name: 'Jo Member' })
-    const joining = await createVolunteer({ name: 'Lee Joining' })
+    // In another chapter, with a hidden profile: the lead's own directory would not find them.
+    const chapter = await createChapter()
+    await createVolunteer({
+      name: 'Lee Joining',
+      country: 'Germany',
+      nationalChapterId: chapter.id,
+      consentMakeProfileVisibleInDirectory: false,
+    })
     await renderApp(<OnboardingPage />, { as: lead })
 
-    await userEvent.type(
-      await screen.findByLabelText('Add someone by their Action Hub email'),
-      joining.email!,
-    )
+    const picker = await screen.findByRole('button', { name: 'Person to add to the team' })
+    await userEvent.click(picker)
+    await userEvent.keyboard('Le')
+    expect(await screen.findByText('Type at least 3 letters of their name')).toBeInTheDocument()
+    await userEvent.keyboard('e')
+    const option = await screen.findByRole('option', { name: /Lee Joining/ })
+    expect(within(option).getByText(`${chapter.name} · Germany`)).toBeInTheDocument()
+    await userEvent.click(option)
     await userEvent.click(screen.getByRole('button', { name: 'Add to team' }))
     await screen.findByText('Lee Joining is on the team')
+    // The search is asked again, so whoever just joined is no longer offered.
+    await userEvent.click(screen.getByRole('button', { name: 'Person to add to the team' }))
+    await userEvent.keyboard('Lee')
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Lee Joining/ })).toBeNull())
+    await userEvent.keyboard('{Escape}')
     const row = (await screen.findByText('Lee Joining')).closest('li') as HTMLElement
+    expect(screen.getByText(/Deputy is a title only/)).toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button', { name: 'Make deputy' }))
     expect(await within(row).findByText('· Deputy')).toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button', { name: 'Make member' }))
     await screen.findByText('No longer a deputy')
     await userEvent.click(screen.getByRole('button', { name: 'Remove Jo Member from the team' }))
     await screen.findByText('Removed from the team')
-    expect(screen.queryByRole('form', { name: 'Set the lead' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Team lead' })).toBeNull()
+  })
+
+  it('says when a search is too long to run', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('button', { name: 'Person to add to the team' }))
+    await userEvent.paste('x'.repeat(101))
+    expect(await screen.findByText('Search with at most 100 characters')).toBeInTheDocument()
+  })
+
+  it('shows a refused search', async () => {
+    const lead = await createOnboardingMember('LEAD')
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('button', { name: 'Person to add to the team' }))
+    rateLimit.denyNext(1000)
+    await userEvent.keyboard('Anyone')
+    expect(await screen.findByText('Too many searches; try later')).toBeInTheDocument()
+  })
+
+  it('offers only people not on the team yet', async () => {
+    const lead = await createOnboardingMember('LEAD', { name: 'Robin Lead' })
+    await createOnboardingMember('MEMBER', { name: 'Kit Member' })
+    await createVolunteer({ name: 'Kit Outside' })
+    await renderApp(<OnboardingPage />, { as: lead })
+    await userEvent.click(await screen.findByRole('button', { name: 'Person to add to the team' }))
+    await userEvent.keyboard('Kit')
+    expect(await screen.findByRole('option', { name: /Kit Outside/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Kit Member/ })).toBeNull()
   })
 
   it('lets a deputy give only their own Luma email', async () => {
@@ -268,31 +386,46 @@ describe('Global Onboarding, as the lead', () => {
     expect(screen.queryByRole('form', { name: "Max Member's Luma email" })).toBeNull()
   })
 
-  it('lets a deputy remove members but not name deputies', async () => {
+  it('gives a deputy nothing to manage, as for any member', async () => {
     const deputy = await createOnboardingMember('DEPUTY')
-    await createOnboardingMember('DEPUTY', { name: 'Other Deputy' })
     await createOnboardingMember('MEMBER', { name: 'Plain Member' })
     await renderApp(<OnboardingPage />, { as: deputy })
     const row = (await screen.findByText('Plain Member')).closest('li') as HTMLElement
-    expect(within(row).queryByRole('button', { name: 'Make deputy' })).toBeNull()
-    expect(within(row).getByRole('button', { name: /Remove/ })).toBeInTheDocument()
-    const deputyRow = screen.getByText('Other Deputy').closest('li') as HTMLElement
-    expect(within(deputyRow).queryByRole('button', { name: /Remove|Make/ })).toBeNull()
+    expect(within(row).queryByRole('button', { name: /Remove|Make/ })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Add to the team' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Add a call' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Regular calls' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Every call' })).toBeNull()
+    expect(screen.queryByRole('form', { name: 'Team lead' })).toBeNull()
+    expect(screen.queryByText(/Deputy is a title only/)).toBeNull()
   })
 })
 
 describe('Global Onboarding, as a global admin', () => {
-  it('names the lead', async () => {
+  it('picks who leads, from the team first, and says only global admins can', async () => {
     const admin = await createAdmin()
-    const irina = await createVolunteer({ name: 'Robin Lead' })
+    await createOnboardingMember('LEAD', { name: 'Old Lead' })
+    await createOnboardingMember('MEMBER', { name: 'Robin Next' })
     await renderApp(<OnboardingPage />, { as: admin })
-    await userEvent.type(
-      await screen.findByLabelText('Make lead (global admins only)'),
-      irina.email!,
+    const form = await screen.findByRole('form', { name: 'Team lead' })
+    const oldRow = screen.getByText('Old Lead', { selector: 'li strong' }).closest('li')!
+    expect(within(oldRow as HTMLElement).queryByRole('button', { name: 'Make deputy' })).toBeNull()
+    expect(
+      within(oldRow as HTMLElement).getByRole('button', { name: 'Remove Old Lead from the team' }),
+    ).toBeInTheDocument()
+    expect(within(form).getByText('Only global admins can change this')).toBeInTheDocument()
+    const picker = within(form).getByRole('button', { name: 'Team lead' })
+    expect(picker).toHaveTextContent('Old Lead')
+    expect(within(form).getByRole('button', { name: 'Make lead' })).toBeDisabled()
+    await userEvent.click(picker)
+    await userEvent.click(await screen.findByRole('option', { name: /Robin Next/ }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Make lead' }))
+    await screen.findByText('Robin Next leads Global Onboarding')
+    await waitFor(() =>
+      expect(
+        screen.getByText('Robin Next', { selector: 'li strong' }).closest('li'),
+      ).toHaveTextContent('Robin Next · Lead'),
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Make lead' }))
-    await screen.findByText('Robin Lead leads Global Onboarding')
-    expect(await screen.findByText('· Lead')).toBeInTheDocument()
   })
 
   it('turns away anyone off the team', async () => {

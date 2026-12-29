@@ -21,6 +21,7 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   account_merge_requests: { token: 'rows-deleted' },
   staff_merge_requests: { kept_token: 'rows-deleted', merged_token: 'rows-deleted' },
   admin_invites: { email: 'custom', invite_token: 'token' },
+  team_invites: { email: 'custom' },
   admin_notes: { content: 'redact', category: 'keep' },
   api_tokens: { name: 'rows-deleted', token_hash: 'rows-deleted' },
   anonymised_emails: { email_hash: 'token' },
@@ -61,11 +62,18 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     luma_url: 'keep',
     luma_host_email: 'null',
   },
-  onboarding_settings: { meet_link: 'null', luma_title: 'keep', luma_description: 'keep' },
+  onboarding_settings: {
+    meet_link: 'null',
+    luma_title: 'keep',
+    luma_description: 'keep',
+    luma_cover_url: 'keep',
+  },
   countries: { code: 'keep', name: 'keep' },
   cron_job_runs: { job_name: 'keep', triggered_by: 'keep', status: 'keep', summary: 'null' },
   deletion_requests: { volunteer_email: 'null', status: 'keep' },
   finish_by_reminders: { stage: 'keep' },
+  // Chapter staff may put their own contact details in the text or link.
+  first_steps: { title: 'keep', body: 'redact', url: 'redact', country: 'keep' },
   digest_runs: { type: 'keep' },
   email_verification_tokens: { token: 'rows-deleted' },
   experimental_journalists: {
@@ -148,6 +156,8 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     urgency: 'keep',
     estimated_duration: 'keep',
     collaboration_link: 'keep',
+    // Where an in-person project meets: a town, like a local group's name.
+    city: 'keep',
     outcome: 'keep',
     outcome_notes: 'redact',
   },

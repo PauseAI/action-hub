@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { useRequireStaff } from '@/lib/hooks/auth'
+import { isGlobalAdminUser, useRequireStaff } from '@/lib/hooks/auth'
+import type { TeamRole } from '@/lib/team-access'
 import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient, useQueries } from '@tanstack/react-query'
 import Button from '@/components/Button'
@@ -27,7 +28,7 @@ interface TeamMember {
   id: number
   name: string
   email: string | null
-  role: 'member' | 'leader'
+  role: TeamRole
 }
 
 interface Team {
@@ -559,31 +560,35 @@ export default function AdminTeamsPage() {
                         className="w-full"
                       />
                     </div>
-                    <div className="mb-5">
-                      <FilterDropdown
-                        id="review-leader"
-                        label="Team leader"
-                        ariaLabel="Select team leader"
-                        value={reviewLeaderId}
-                        options={
-                          volunteerOptions.some((o) => o.value === reviewLeaderId)
-                            ? volunteerOptions
-                            : [
-                                {
-                                  value: String(reviewSuggestion.suggestedBy.id),
-                                  label: reviewSuggestion.suggestedBy.name,
-                                },
-                                ...volunteerOptions,
-                              ]
-                        }
-                        onChange={setReviewLeaderId}
-                        onQueryChange={setVolunteerSearchInput}
-                        searchable
-                      />
-                      <P className="text-sm text-text-light mt-1">
-                        Defaults to the suggester, pick someone else if they shouldn&apos;t lead it.
-                      </P>
-                    </div>
+                    {/* Only a global admin chooses a team's leader; for anyone else it is the suggester. */}
+                    {isGlobalAdminUser(user) && (
+                      <div className="mb-5">
+                        <FilterDropdown
+                          id="review-leader"
+                          label="Team leader"
+                          ariaLabel="Select team leader"
+                          value={reviewLeaderId}
+                          options={
+                            volunteerOptions.some((o) => o.value === reviewLeaderId)
+                              ? volunteerOptions
+                              : [
+                                  {
+                                    value: String(reviewSuggestion.suggestedBy.id),
+                                    label: reviewSuggestion.suggestedBy.name,
+                                  },
+                                  ...volunteerOptions,
+                                ]
+                          }
+                          onChange={setReviewLeaderId}
+                          onQueryChange={setVolunteerSearchInput}
+                          searchable
+                        />
+                        <P className="text-sm text-text-light mt-1">
+                          Defaults to the suggester, pick someone else if they shouldn&apos;t lead
+                          it.
+                        </P>
+                      </div>
+                    )}
                   </>
                 )}
 

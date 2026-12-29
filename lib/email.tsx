@@ -1,5 +1,6 @@
 import { render } from '@react-email/components'
 import { env } from './env'
+import type { Delivery, EmailProvider } from './email-delivery'
 import { emailTransport, type EmailAttachment } from './email-transport'
 import { WelcomeAndConfirmEmail } from './emails/WelcomeAndConfirmEmail'
 import { ApplicationReceivedEmail } from './emails/ApplicationReceivedEmail'
@@ -18,6 +19,7 @@ import { StaffMergeConfirmEmail } from './emails/StaffMergeConfirmEmail'
 import { SUPPORT_EMAIL } from './support-email'
 import { SuspensionEmail } from './emails/SuspensionEmail'
 import { ChapterMemberInviteEmail } from './emails/ChapterMemberInviteEmail'
+import { TeamInviteEmail } from './emails/TeamInviteEmail'
 import { ProjectNotificationEmail } from './emails/ProjectNotificationEmail'
 import { AdminAlertEmail } from './emails/AdminAlertEmail'
 import { LocalGroupSuggestionEmail } from './emails/LocalGroupSuggestionEmail'
@@ -30,8 +32,10 @@ import { TaskSurrenderedAssigneeEmail } from './emails/TaskSurrenderedAssigneeEm
 import { DailySummaryEmail, type SummaryEmailSection } from './emails/DailySummaryEmail'
 import { NotificationDigestEmail } from './emails/NotificationDigestEmail'
 import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
+import { TestEmail } from './emails/TestEmail'
 import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
+import { formatLocalDay } from './time-zone'
 
 export type { ChapterRoleInvite, DigestProject, SummaryEmailSection }
 
@@ -85,9 +89,39 @@ function sendEssentialEmail(to: string, subject: string, html: string): Promise<
   return emailTransport().send({ to, subject, html, essential: true })
 }
 
+export const TEST_EMAIL_SUBJECT = 'Test email from Action Hub'
+
+const PROVIDER_NAMES: Record<EmailProvider, string> = {
+  ses: 'Amazon SES',
+  stub: 'the email stub',
+  none: 'no email provider',
+}
+
+/** Names the running deploy, so a reader can tell a new one is the one sending. */
+export function buildTestEmailHtml(name: string, sentAt: Date): Promise<string> {
+  const commit = env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7)
+  const version = commit ? `version ${commit}` : 'an unknown version'
+  const provider = PROVIDER_NAMES[emailTransport().provider]
+  const time = formatLocalDay(sentAt, 'Europe/London', true)
+  const sentBy = `Sent by ${version}, through ${provider}, on ${time} UK time.`
+  return render(<TestEmail name={name} sentBy={sentBy} appUrl={env.APP_URL} />)
+}
+
+/**
+ * Says what became of it. Not essential: under the same cap as notifications and digests, it
+ * fails when they would, and it leaves the reader's own allowance of password resets alone.
+ */
+export async function sendTestEmail({ to, name }: { to: string; name: string }): Promise<Delivery> {
+  const html = await buildTestEmailHtml(name, new Date())
+  return emailTransport().deliver({ to, subject: TEST_EMAIL_SUBJECT, html })
+}
+
 export function buildWelcomeAndConfirmHtml(name: string, confirmUrl: string): Promise<string> {
   return render(<WelcomeAndConfirmEmail name={name} confirmUrl={confirmUrl} appUrl={env.APP_URL} />)
 }
+
+/** The link that confirms an address with `token` (auth.verifyEmail). */
+export const confirmEmailUrl = (token: string) => `${env.APP_URL}/verify-email?token=${token}`
 
 export async function sendWelcomeAndConfirmEmail({
   to,
@@ -98,7 +132,7 @@ export async function sendWelcomeAndConfirmEmail({
   token: string
   name: string
 }): Promise<boolean> {
-  const confirmUrl = `${env.APP_URL}/verify-email?token=${token}`
+  const confirmUrl = confirmEmailUrl(token)
   return sendEssentialEmail(
     to,
     'Welcome to Action Hub: please confirm your email',
@@ -491,6 +525,53 @@ export async function sendChapterMemberInviteEmail({
       invitedBy,
       chapter.name,
     ),
+  )
+}
+
+export const teamInviteSubject = (invitedBy: string, teamName: string) =>
+  `${invitedBy} invited you to join ${teamName} on Action Hub`
+
+/** The sign-up page, with the invited address filled in. */
+export const teamSignupUrl = (email: string) =>
+  `${env.APP_URL}/signup?${new URLSearchParams({ email })}`
+
+export function buildTeamInviteHtml(
+  signupUrl: string,
+  invitedBy: string,
+  teamName: string,
+  projectTitle: string | null,
+  hasAccount = false,
+): Promise<string> {
+  return render(
+    <TeamInviteEmail
+      signupUrl={signupUrl}
+      loginUrl={hasAccount ? `${env.APP_URL}/login` : null}
+      invitedBy={invitedBy}
+      teamName={teamName}
+      projectTitle={projectTitle}
+      appUrl={env.APP_URL}
+    />,
+  )
+}
+
+export async function sendTeamInviteEmail({
+  to,
+  invitedBy,
+  teamName,
+  projectTitle,
+  hasAccount,
+}: {
+  to: string
+  invitedBy: string
+  teamName: string
+  projectTitle: string | null
+  /** The address already has an account: they sign in and accept, rather than sign up. */
+  hasAccount: boolean
+}): Promise<boolean> {
+  return sendEmail(
+    to,
+    teamInviteSubject(invitedBy, teamName),
+    await buildTeamInviteHtml(teamSignupUrl(to), invitedBy, teamName, projectTitle, hasAccount),
   )
 }
 

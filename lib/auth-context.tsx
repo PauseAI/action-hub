@@ -22,6 +22,8 @@ interface User {
   onboardingRole?: 'LEAD' | 'DEPUTY' | 'MEMBER' | null
   approvalStatus: string
   emailConfirmed: boolean
+  /** Why SES mail to their address is held back after a bounce or spam complaint; null when it is not. */
+  emailSuppressed?: 'bounce' | 'complaint' | null
   hasPassword: boolean
   emailDigest: string | null
   /** IANA time zone; null until their browser reports one or they choose. */
@@ -30,6 +32,9 @@ interface User {
   location: string | null
   country: string | null
   localGroup: string | null
+  localGroupId: number | null
+  /** Shown online projects only, until they ask to see everything. */
+  onlineOnly?: boolean
   locationConfirmedAt: Date | null
   skills: Array<{
     id: number

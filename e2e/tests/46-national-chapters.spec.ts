@@ -7,9 +7,10 @@ import {
   signedInPage,
 } from '../fixtures'
 import { fake } from '../fake'
-import { ensureChapter, makeChapterStaff } from '../actions/chapters'
+import { createLocalGroup, ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 import { adminCreateProjectViaApi } from '../actions/projects'
+import { goToInbox } from '../actions/dashboard'
 
 // Germany's chapter is this spec's alone.
 const COUNTRY = 'Germany'
@@ -21,7 +22,7 @@ test.describe('National chapters', () => {
     baseUrl,
     snap,
   }) => {
-    await ensureChapter(baseUrl, COUNTRY)
+    const chapterId = await ensureChapter(baseUrl, COUNTRY)
     const lead = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
     const deputy = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
 
@@ -37,8 +38,7 @@ test.describe('National chapters', () => {
 
     const leadPage = await signedInPage(browser, lead.token)
     try {
-      await leadPage.goto(`${baseUrl}/admin`)
-      await leadPage.getByRole('link', { name: 'Germany chapter' }).click()
+      await leadPage.goto(`${baseUrl}/admin/chapters/${chapterId}`)
       await expect(leadPage.getByRole('heading', { name: 'Germany chapter' })).toBeVisible({
         timeout: 10_000,
       })
@@ -112,8 +112,7 @@ test.describe('National chapters', () => {
     const kept = await createApprovedVolunteerNamed(baseUrl, name)
     const second = await createApprovedVolunteerNamed(baseUrl, name)
 
-    await adminPage.goto(`${baseUrl}/admin`)
-    await adminPage.getByRole('link', { name: /Possible duplicates/ }).click()
+    await adminPage.goto(`${baseUrl}/admin/duplicates`)
     await expect(adminPage.getByRole('heading', { name: 'Possible duplicates' })).toBeVisible({
       timeout: 10_000,
     })
@@ -177,8 +176,7 @@ test.describe('National chapters', () => {
       })
       await snap(page, 'member history')
 
-      await page.goto(`${baseUrl}/admin`)
-      await page.getByRole('link', { name: 'Germany chapter: deputies and members' }).click()
+      await page.goto(`${baseUrl}/admin/chapters/${chapterId}`)
       await expect(
         page.getByRole('button', { name: `Remove ${member.name} as deputy` }),
       ).toBeVisible({ timeout: 10_000 })
@@ -245,6 +243,46 @@ test.describe('National chapters', () => {
     await move.getByRole('button', { name: 'Move' }).click()
     await expect(getAlert(adminPage)).toContainText('Moved', { timeout: 10_000 })
     await expect(adminPage.getByText('No national chapter yet')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test("A global admin moves a member into another chapter's local group, and they are told", async ({
+    adminPage,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    await ensureChapter(baseUrl, COUNTRY)
+    const group = fake.localGroupName()
+    await createLocalGroup(baseUrl, COUNTRY, group)
+    const member = await createApprovedVolunteer(baseUrl)
+
+    await adminPage.goto(`${baseUrl}/volunteers/${member.id}`)
+    const panel = adminPage.getByRole('region', { name: 'Manage' })
+    await panel.getByRole('button', { name: 'Move to another chapter' }).click({ timeout: 10_000 })
+    const move = adminPage.getByRole('dialog', {
+      name: `Move ${member.name} to another chapter?`,
+    })
+    await move.getByLabel('Move to').selectOption({ label: COUNTRY })
+    await move.getByLabel('Local group (optional)').selectOption({ label: group })
+    await expect(move).toContainText(`in ${group}.`)
+    await snap(adminPage, 'move chapter dialog with a local group')
+    await move.getByRole('button', { name: 'Move' }).click()
+    await expect(getAlert(adminPage)).toContainText('Moved', { timeout: 10_000 })
+    await expect(adminPage.getByText(group)).toBeVisible({ timeout: 10_000 })
+
+    const memberPage = await signedInPage(browser, member.token)
+    try {
+      await goToInbox(baseUrl, memberPage)
+      await expect(memberPage.getByText(`Moved: you're now in ${COUNTRY}`)).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(
+        memberPage.getByText(`An admin moved you to ${COUNTRY}, in the local group ${group}.`),
+      ).toBeVisible()
+      await snap(memberPage, 'moved notice in the inbox')
+    } finally {
+      await memberPage.context().close()
+    }
   })
 
   test("A chapter lead signs a member out on every device from the member's profile", async ({

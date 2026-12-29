@@ -70,6 +70,8 @@ describe('projects.list', () => {
     expect(ids((await c.projects.list({ search: 'needle' })).projects)).toEqual([quiet.id])
     expect(ids((await c.projects.list({ urgency: 'high' })).projects)).toEqual([ready.id])
     expect(ids((await c.projects.list({ localGroupId: group.id })).projects)).toEqual([ready.id])
+    expect(ids((await c.projects.list({ where: 'in_person' })).projects)).toEqual([ready.id])
+    expect(ids((await c.projects.list({ where: 'online' })).projects)).toEqual(ids([owned, quiet]))
     expect(ids((await c.projects.list({ isOrgProposed: true })).projects)).toEqual([owned.id])
     expect(ids((await c.projects.list({ isSeekingHelp: false })).projects)).toEqual(
       ids([ready, quiet]),
@@ -201,6 +203,7 @@ describe('projects.listGrouped', () => {
         search: G,
         urgency: 'high',
         localGroupId: groupL.id,
+        where: 'online',
         teamId: team.id,
         isOrgProposed: true,
         previewLimit: 5,

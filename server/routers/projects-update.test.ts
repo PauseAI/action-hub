@@ -88,7 +88,6 @@ describe('projects.update fields and status', () => {
       id: project.id,
       title: 'New title',
       description: 'New desc',
-      urgency: 'low',
       timeCommitmentHoursPerWeek: 7,
       startDate: new Date('2026-07-01T00:00:00Z'),
       durationDays: 3,
@@ -99,7 +98,6 @@ describe('projects.update fields and status', () => {
     })
     expect(out).toMatchObject({
       title: 'New title',
-      urgency: 'low',
       timeCommitmentHoursPerWeek: 7,
       durationDays: 3,
       teamId: team.id,
@@ -116,7 +114,11 @@ describe('projects.update fields and status', () => {
     const cleared = await clientAs(owner).projects.update({ id: project.id, skillIds: [] })
     expect(cleared.skills).toEqual([])
 
-    // Tagging a team onto an unpublished project waits for approval; a failed team notify is logged.
+    // Tagging a team onto an unpublished project, one its owner leads, waits for approval; a
+    // failed team notify is logged.
+    await prisma.teamMembership.create({
+      data: { teamId: team.id, volunteerId: owner.id, role: 'leader' },
+    })
     const error = vi.spyOn(logger, 'error').mockImplementation(() => logger)
     const pendingP = await createProject({
       status: 'pending_review',

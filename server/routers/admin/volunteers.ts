@@ -26,6 +26,7 @@ import { notifyUser } from '@/lib/notify'
 import { isSuperAdmin, redactVolunteer, revokeAccess } from '@/lib/auth'
 import { sendSuspensionEmail } from '@/lib/email'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { approvedViaInviteSelect, withdrawInvitesBy } from '@/lib/team-invites'
 
 const MAX_DETAIL_ROWS = 100
 
@@ -96,6 +97,9 @@ export const adminVolunteersRouter = {
             include: { skill: true },
           },
           duplicateOf: { select: { id: true, name: true, email: true } },
+          approvedViaInvite: {
+            select: { createdAt: true, ...approvedViaInviteSelect.select },
+          },
           duplicates: {
             where: { deletedAt: null },
             select: { id: true, name: true, email: true },
@@ -170,6 +174,8 @@ export const adminVolunteersRouter = {
         }),
         duplicateOf: vol.duplicateOf,
         duplicates: vol.duplicates,
+        // The team invite that approved them (lib/team-invites.ts), in place of a reviewer.
+        approvedViaInvite: vol.approvedViaInvite,
         adminNotes: adminNotes.map((n) => ({
           id: n.id,
           volunteerId: n.volunteerId,
@@ -585,7 +591,10 @@ export const adminVolunteersRouter = {
               : `${target.name} is not suspended`,
           })
         }
-        if (input.suspended) await revokeAccess(target.id, { db: tx })
+        if (input.suspended) {
+          await revokeAccess(target.id, { db: tx })
+          await withdrawInvitesBy(tx, target.id)
+        }
         await audit(
           tx,
           input.suspended

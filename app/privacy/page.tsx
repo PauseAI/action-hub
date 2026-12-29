@@ -9,6 +9,7 @@ import {
   TASK_RELEASE_AFTER_DAYS,
   TASK_REMINDER_AFTER_DAYS,
 } from '@/lib/staleness'
+import { OPERATOR } from '@/lib/operator'
 import { ExportData, LogInPrompt } from './account-actions'
 
 /** Stichting PauseAI's privacy inbox, a group that reaches the people who handle data requests. */
@@ -117,10 +118,14 @@ export default function PrivacyPage() {
                 rely on Railway&apos;s standard contractual safeguards for international transfers.
               </li>
               <li>
-                <strong>Resend</strong> (email delivery): used to send transactional emails
-                (password resets, welcome emails, admin invites) and relay messages between
-                volunteers. Resend processes your email address and name for delivery purposes only.
-                Data may be processed in the United States.
+                <strong>Amazon Web Services</strong> (email delivery, through Amazon SES): sends all
+                of Action Hub&apos;s emails (such as password resets, admin invites, reminders,
+                project digests and messages relayed between volunteers) from AWS&apos;s EU
+                (Ireland) region. Amazon SES processes your email address and name for delivery
+                purposes only. If an email to you bounces or is marked as spam, SES tells us, and we
+                stop emailing that address. Action Hub keeps only a keyed hash of the address for
+                this, and Amazon SES keeps the address itself on its own list of addresses not to
+                email.
               </li>
               <li>
                 <strong>Backblaze B2</strong> (encrypted backups): daily encrypted backups of the
@@ -225,12 +230,12 @@ export default function PrivacyPage() {
               </li>
             </ul>
             <P className="text-text-light mt-4">
-              <strong>Data Controller:</strong> Stichting PauseAI (PauseAI Global), a Dutch
+              <strong>Data Controller:</strong> {OPERATOR.name} ({OPERATOR.tradingAs}), a Dutch
               foundation
               <br />
-              <strong>KVK number:</strong> 92951031
+              <strong>KVK number:</strong> {OPERATOR.kvk}
               <br />
-              <strong>Address:</strong> Box C5957, Kwikstaartlaan 42, 3704GS Zeist, The Netherlands
+              <strong>Address:</strong> {OPERATOR.address}
               <br />
               <strong>Contact:</strong>{' '}
               <TextLink href={`mailto:${PRIVACY_EMAIL}`}>{PRIVACY_EMAIL}</TextLink>
@@ -238,6 +243,8 @@ export default function PrivacyPage() {
               <TextLink href="https://pauseai.info/legal" target="_blank" rel="noopener noreferrer">
                 Legal information
               </TextLink>
+              <br />
+              <TextLink href="/terms">Terms of service</TextLink>
             </P>
             <P className="text-text-light mt-3">
               If you are not satisfied with how we handle your data, you have the right to lodge a

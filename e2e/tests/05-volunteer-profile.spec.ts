@@ -1,4 +1,11 @@
-import { test, expect, getAlert, dismissCookieConsentScript, readAdminToken } from '../fixtures'
+import {
+  test,
+  expect,
+  getAlert,
+  dismissCookieConsentScript,
+  readAdminToken,
+  approveVolunteer,
+} from '../fixtures'
 import { Page } from '@playwright/test'
 import { fake } from '../fake'
 import { selectFilterDropdown } from '../actions/ui'
@@ -228,6 +235,11 @@ test.describe('Volunteer Profile', () => {
       await expect(getAlert(page2)).toBeVisible({ timeout: 10_000 })
 
       const vol2Id = await getVolunteerId(page2, baseUrl)
+
+      // An applicant is out of a member's sight until approved.
+      await volunteer.page.goto(`${baseUrl}/volunteers/${vol2Id}`)
+      await expect(volunteer.page.getByText('Volunteer not found.')).toBeVisible()
+      await approveVolunteer(baseUrl, vol2Id, vol2Token)
 
       // View the second volunteer's profile as the first volunteer
       await volunteer.page.goto(`${baseUrl}/volunteers/${vol2Id}`)

@@ -50,6 +50,9 @@
   /* Skill tags, person chips and other pills, and the reader's own message bubble. */
   --color-chip: var(--color-accent);
   --color-chip-text: var(--color-secondary-dark);
+  /* The navigation's staff-only sections, set apart from what volunteers also see. */
+  --color-staff: #fff8ef;
+  --color-staff-border: #f6c48b;
 
   /* Gantt timeline. Kept separate from the brand palette so bar hues stay distinguishable
      from each other rather than all landing on brand orange. */
@@ -101,6 +104,8 @@
   --color-field-border: var(--color-secondary);
   --color-chip: var(--color-gray-700);
   --color-chip-text: var(--color-gray-300);
+  --color-staff: #2a2218;
+  --color-staff-border: #7a5424;
 
   --color-gantt-grid: #253046;
   --color-gantt-grid-strong: #46536b;

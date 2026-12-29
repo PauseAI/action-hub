@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { Resend } from 'resend'
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2'
 import type { PrismaClient } from '@/generated/prisma/client'
-import { env } from './env'
+import {
+  type Delivery,
+  type DeliveryFailure,
+  type EmailProvider,
+  failureFrom,
+} from './email-delivery'
+import { emailDropExpected, env } from './env'
 import { logger } from './logger'
 
 export type EmailAttachment = {
@@ -28,8 +33,14 @@ export type OutgoingEmail = {
  * GuardedTransport); tests swap in their own with `setEmailTransport`.
  */
 export abstract class EmailTransport {
+  /** Who takes the mail in the end, whatever wraps them. */
+  abstract readonly provider: EmailProvider
+  /** Hands the email on, and says who took it or why it was not sent. */
+  abstract deliver(email: OutgoingEmail): Promise<Delivery>
   /** Resolves true once the email has been accepted; false when it could not be sent. */
-  abstract send(email: OutgoingEmail): Promise<boolean>
+  async send(email: OutgoingEmail): Promise<boolean> {
+    return (await this.deliver(email)).accepted
+  }
   /** False when sends are dropped, so callers can skip email-only features. */
   configured(): boolean {
     return true
@@ -38,61 +49,16 @@ export abstract class EmailTransport {
 
 type EmailEnv = Pick<
   typeof env,
-  | 'STUB_EMAIL'
-  | 'RESEND_API_KEY'
-  | 'FROM_EMAIL'
-  | 'REPLY_TO_EMAIL'
-  | 'EMAIL_PROVIDER'
-  | 'AWS_REGION'
-  | 'SES_CONFIGURATION_SET'
+  'FROM_EMAIL' | 'REPLY_TO_EMAIL' | 'AWS_REGION' | 'SES_CONFIGURATION_SET'
 >
-
-/** The part of the Resend SDK this transport uses, so tests can pass a fake client. */
-export type ResendClient = Pick<Resend, 'emails'>
-
-export class ResendTransport extends EmailTransport {
-  constructor(
-    private readonly config: EmailEnv,
-    private readonly resend: ResendClient = new Resend(config.RESEND_API_KEY),
-  ) {
-    super()
-  }
-
-  async send({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<boolean> {
-    try {
-      const payload: Parameters<Resend['emails']['send']>[0] = {
-        from: this.config.FROM_EMAIL,
-        to: [to],
-        subject,
-        html,
-      }
-      if (attachments?.length) {
-        payload.attachments = attachments.map((a) => ({
-          filename: a.filename,
-          content: Buffer.from(a.content),
-          contentType: a.contentType,
-        }))
-      }
-      const effectiveReplyTo = replyTo || this.config.REPLY_TO_EMAIL
-      if (effectiveReplyTo) payload.replyTo = effectiveReplyTo
-      const { error } = await this.resend.emails.send(payload)
-      if (error) {
-        logger.error(`[EMAIL ERROR] ${error.message}`)
-        return false
-      }
-      return true
-    } catch (err) {
-      logger.error(err, '[EMAIL ERROR]')
-      return false
-    }
-  }
-}
 
 /** The part of the SESv2 client this transport uses, so tests can pass a fake client. */
 export type SesClient = Pick<SESv2Client, 'send'>
 
 /** Amazon SES. Credentials come from the AWS SDK's own chain (AWS_ACCESS_KEY_ID and friends). */
 export class SesTransport extends EmailTransport {
+  readonly provider = 'ses'
+
   constructor(
     private readonly config: EmailEnv,
     private readonly ses: SesClient = new SESv2Client({ region: config.AWS_REGION }),
@@ -100,10 +66,10 @@ export class SesTransport extends EmailTransport {
     super()
   }
 
-  async send({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<boolean> {
+  async deliver({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<Delivery> {
     const effectiveReplyTo = replyTo || this.config.REPLY_TO_EMAIL
     try {
-      await this.ses.send(
+      const { MessageId } = await this.ses.send(
         new SendEmailCommand({
           FromEmailAddress: this.config.FROM_EMAIL,
           Destination: { ToAddresses: [to] },
@@ -125,10 +91,10 @@ export class SesTransport extends EmailTransport {
           },
         }),
       )
-      return true
+      return { accepted: true, provider: this.provider, messageId: MessageId }
     } catch (err) {
       logger.error(err, '[EMAIL ERROR] SES')
-      return false
+      return { accepted: false, provider: this.provider, reason: failureFrom(err) }
     }
   }
 }
@@ -136,8 +102,9 @@ export class SesTransport extends EmailTransport {
 /** Development transport: writes each email to disk and logs the path so it can be opened. */
 export class FileStubTransport extends EmailTransport {
   static readonly DIR = '/tmp/action-hub-emails'
+  readonly provider = 'stub'
 
-  async send({ to, subject, html, attachments = [] }: OutgoingEmail): Promise<boolean> {
+  async deliver({ to, subject, html, attachments = [] }: OutgoingEmail): Promise<Delivery> {
     const fs = await import('fs/promises')
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
     const slug = subject
@@ -152,15 +119,20 @@ export class FileStubTransport extends EmailTransport {
     await fs.writeFile(file, html)
     for (const a of attachments) await fs.writeFile(`${file.slice(0, -5)}_${a.filename}`, a.content)
     logger.info(`[EMAIL STUB] To: ${to} | Subject: ${subject}\n[EMAIL STUB] Preview: ${file}`)
-    return true
+    return { accepted: true, provider: this.provider }
   }
 }
 
-/** Used when neither a stub, SES nor a Resend key is configured: logs the send and drops it. */
+/** Used when neither the stub nor a real provider is set up: logs the send and drops it. */
 export class UnconfiguredTransport extends EmailTransport {
-  async send({ to, subject }: OutgoingEmail): Promise<boolean> {
-    logger.info(`[EMAIL NOT CONFIGURED] Would send to ${to}: ${subject}`)
-    return false
+  readonly provider = 'none'
+
+  async deliver({ to, subject }: OutgoingEmail): Promise<Delivery> {
+    const line = `[EMAIL NOT CONFIGURED] Would send to ${to}: ${subject}`
+    // Never logger.error, which would send the address on to the error reporter.
+    if (emailDropExpected()) logger.info(line)
+    else logger.warn(line)
+    return { accepted: false, provider: this.provider, reason: 'not_configured' }
   }
 
   configured(): boolean {
@@ -210,23 +182,28 @@ export async function bulkCapRefusals(
 /**
  * Wraps a real provider so that a bug or a hijacked admin cannot mail everyone: at most
  * EMAIL_HOURLY_CAP emails an hour go out in all, and the hourly `email-cap-check` job alerts
- * when the cap refused any. With `suppression` (SES, which reports bounces), nothing reaches the
- * provider for a suppressed address (lib/email-suppression.ts). Essential mail (a password
- * reset, a confirmation link) is kept apart, so a bulk run cannot lock anyone out and anyone
- * requesting resets cannot use up the bulk allowance: it has its own cap,
- * EMAIL_ESSENTIAL_HOURLY_CAP, and, when EMAIL_HASH_SECRET is set to key it, a limit per
- * recipient. Counts live in the database, so every process shares them. Fails closed: when the
- * database cannot answer, nothing is sent.
+ * when the cap refused any. Nothing reaches the provider for a suppressed address
+ * (lib/email-suppression.ts). Essential mail (a password reset, a confirmation link) is kept
+ * apart, so a bulk run cannot lock anyone out and anyone requesting resets cannot use up the
+ * bulk allowance: it has its own cap, EMAIL_ESSENTIAL_HOURLY_CAP, and a limit per recipient.
+ * Counts live in the database, so every process shares them. Fails closed: when the database
+ * cannot answer, or EMAIL_HASH_SECRET is missing, nothing is sent.
  */
 export class GuardedTransport extends EmailTransport {
-  constructor(
-    readonly inner: EmailTransport,
-    private readonly options: { suppression: boolean } = { suppression: true },
-  ) {
+  constructor(readonly inner: EmailTransport) {
     super()
   }
 
-  async send(email: OutgoingEmail): Promise<boolean> {
+  get provider(): EmailProvider {
+    return this.inner.provider
+  }
+
+  async deliver(email: OutgoingEmail): Promise<Delivery> {
+    const refused = (reason: DeliveryFailure): Delivery => ({
+      accepted: false,
+      provider: this.provider,
+      reason,
+    })
     let db: PrismaClient | undefined
     let hour = startOfHour(Date.now())
     const claimed: string[] = []
@@ -243,22 +220,18 @@ export class GuardedTransport extends EmailTransport {
         import('./email-suppression'),
       ])
       db = prisma
-      if (this.options.suppression) {
-        const reason = await suppression.suppressionOf(email.to)
-        if (reason) {
-          logger.info(`[EMAIL SUPPRESSED] Not sending "${email.subject}": ${reason}`)
-          return false
-        }
+      const reason = await suppression.suppressionOf(email.to)
+      if (reason) {
+        logger.info(`[EMAIL SUPPRESSED] Not sending "${email.subject}": ${reason}`)
+        return refused(reason)
       }
       hour = startOfHour(Date.now())
       // Each bucket with its cap, and the shared cap it stands for, if any.
       const buckets: [string, number, SharedCap | null][] = []
       if (email.essential) {
         // Keyed like the suppression list, so the row cannot be matched against addresses.
-        if (env.EMAIL_HASH_SECRET) {
-          const key = suppression.suppressionKey(email.to)
-          buckets.push([`to:${key}`, ESSENTIAL_PER_RECIPIENT_HOURLY, null])
-        }
+        const key = suppression.suppressionKey(email.to)
+        buckets.push([`to:${key}`, ESSENTIAL_PER_RECIPIENT_HOURLY, null])
         buckets.push(['essential', CAPS.essential.cap(), 'essential'])
       } else {
         buckets.push(['bulk', CAPS.bulk.cap(), 'bulk'])
@@ -266,22 +239,22 @@ export class GuardedTransport extends EmailTransport {
       for (const [bucket, cap, shared] of buckets) {
         if (!(await this.claim(prisma, hour, bucket, cap, shared))) {
           await giveBack()
-          return false
+          return refused(shared ? 'hourly_cap' : 'recipient_limit')
         }
         claimed.push(bucket)
       }
     } catch (err) {
       logger.error(err, '[EMAIL ERROR] Suppression or cap check failed; not sending')
       await giveBack()
-      return false
+      return refused('check_failed')
     }
-    const sent = await this.inner.send(email).catch((err: unknown) => {
+    const delivery = await this.inner.deliver(email).catch((err: unknown) => {
       logger.error(err, '[EMAIL ERROR]')
-      return false
+      return refused(failureFrom(err))
     })
     // A send that went nowhere gives its slots back, so an outage does not use up the hour.
-    if (!sent) await giveBack()
-    return sent
+    if (!delivery.accepted) await giveBack()
+    return delivery
   }
 
   configured(): boolean {
@@ -331,15 +304,14 @@ export class GuardedTransport extends EmailTransport {
   }
 }
 
-/** SES and Resend come wrapped in GuardedTransport; the stub and the unconfigured drop do not. */
-export function createEmailTransport(config: EmailEnv = env): EmailTransport {
-  if (config.STUB_EMAIL) return new FileStubTransport()
-  if (config.EMAIL_PROVIDER === 'ses') return new GuardedTransport(new SesTransport(config))
-  if (config.RESEND_API_KEY) {
-    // Resend reports no bounces here, so there is no suppression list to check.
-    return new GuardedTransport(new ResendTransport(config), { suppression: false })
-  }
-  return new UnconfiguredTransport()
+/**
+ * The stub when STUB_EMAIL is on, else the provider EMAIL_PROVIDER names, wrapped in
+ * GuardedTransport. With any of its settings missing, as in a standby rehearsal, mail is dropped.
+ */
+export function createEmailTransport(): EmailTransport {
+  if (env.STUB_EMAIL) return new FileStubTransport()
+  if (env.MISSING_EMAIL_SETTINGS.length) return new UnconfiguredTransport()
+  return new GuardedTransport(new SesTransport(env))
 }
 
 let current: EmailTransport | undefined

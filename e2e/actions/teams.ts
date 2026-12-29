@@ -117,13 +117,15 @@ function memberRow(adminPage: Page, volunteerName: string) {
     .filter({ hasText: volunteerName })
 }
 
-export async function adminToggleMemberLeader(
-  adminPage: Page,
+/** Presses a role button (Make leader, Make deputy, Remove as deputy…) on a member's row. */
+export async function changeMemberRole(
+  page: Page,
   volunteerName: string,
+  button: 'Make leader' | 'Remove as leader' | 'Make deputy' | 'Remove as deputy',
 ): Promise<void> {
-  const row = memberRow(adminPage, volunteerName)
-  await row.getByRole('button', { name: /Make leader|Demote/ }).click()
-  await expect(getAlert(adminPage)).toBeVisible({ timeout: 10_000 })
+  const row = memberRow(page, volunteerName)
+  await row.getByRole('button', { name: button }).click()
+  await expect(getAlert(page)).toBeVisible({ timeout: 10_000 })
 }
 
 export async function adminRemoveMember(adminPage: Page, volunteerName: string): Promise<void> {

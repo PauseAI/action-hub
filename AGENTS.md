@@ -28,6 +28,8 @@ Do **not** run `prisma migrate dev` — it checks for schema drift and will fail
 
 Run `npm run check-all` when work is complete and before raising a PR, to verify typecheck, lint, formatting, and tests all pass. This takes several minutes — lint is ~3s cached (~70s cold), tests are ~2.5–3 min. Do not abort early.
 
+A stack of PRs that merges into main as one combined PR is verified on its top branch only: run `check-all` there, and don't treat the lower PRs' missing test runs or CI as open items.
+
 ## Signing in to the dev server
 
 To check a change in a browser as a particular user, never type a password. Every seeded dev account has a session token, `dev-` plus its email's local part, and signs in on its own localhost subdomain of the same name:
@@ -97,7 +99,7 @@ Every unit test file gets `emails`, a `MemoryEmailTransport` from `test/fakes/em
 - **Tokens in links**: `linkParam(email, 'token')` reads a query parameter out of the body, so a test signs in or verifies with the link the user would actually have received rather than a value smuggled through a mock.
 - **Failures**: `emails.failNext()` makes the next send throw (`failNext(n)` for several, `failAll()` for the rest of the test); `emails.setConfigured(false)` makes `isEmailConfigured()` false so the code takes its no-email path.
 - **Fire-and-forget sends** happen after the response, so wrap those assertions in `vi.waitFor`.
-- **Transport code itself** (`lib/email-transport.ts`) is tested by constructing each transport directly; `ResendTransport` takes a fake client as its second argument.
+- **Transport code itself** (`lib/email-transport.ts`) is tested by constructing each transport directly; `SesTransport` takes a fake client as its second argument.
 
 The same shape serves the other seams: `google.accept(credential, account)` (`test/fakes/google.ts`) makes a Google credential verify; `rateLimit.denyNext(retryAfterMs)` (`test/fakes/rate-limit.ts`) refuses the next rate-limited request; `cronJobs.returns(name, value)` / `cronJobs.fails(name, message)` (`test/fakes/cron-jobs.ts`) decide what a scheduled job does when a route or admin action runs it.
 

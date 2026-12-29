@@ -137,4 +137,19 @@ describe('buildInstantiatePlan', () => {
     expect(plan.project.startDate).toBeNull()
     expect(plan.taskCreates.every((t) => t.startDate === null)).toBe(true)
   })
+
+  it('keeps whether the work is online or in person, but not the town', () => {
+    const as = (reach: SourceProject['reach']) =>
+      serializeProjectAsTemplate({ ...project, reach }, tasks, [], [])
+    expect(as('CITY').reach).toBe('NATIONWIDE')
+    expect(as('REMOTE').reach).toBe('REMOTE')
+    expect(as('COUNTRY_WIDE').reach).toBe('COUNTRY_WIDE')
+    const plan = (s: ReturnType<typeof as>) =>
+      buildInstantiatePlan(s, { newTitle: 'X', newStartDate: null }).project.reach
+    expect(plan(as('CITY'))).toBe('NATIONWIDE')
+    // A template from before `reach` was remote, or never said.
+    const { reach: _, ...older } = as('REMOTE')
+    expect(plan({ ...older, remoteEligibility: 'GLOBAL' })).toBe('REMOTE')
+    expect(plan({ ...older, remoteEligibility: 'NONE' })).toBe('COUNTRY_WIDE')
+  })
 })

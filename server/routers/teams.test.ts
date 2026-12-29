@@ -11,11 +11,19 @@ import {
 } from '@/test/factories'
 import { clientAs } from '@/test/rpc'
 
-async function leaderOf(teamId: number) {
-  const leader = await createVolunteer()
-  await prisma.teamMembership.create({ data: { teamId, volunteerId: leader.id, role: 'leader' } })
-  return leader
+async function withRole(teamId: number, role: 'leader' | 'deputy' | 'member') {
+  const volunteer = await createVolunteer()
+  await prisma.teamMembership.create({ data: { teamId, volunteerId: volunteer.id, role } })
+  return volunteer
 }
+const leaderOf = (teamId: number) => withRole(teamId, 'leader')
+
+const roleOf = async (teamId: number, volunteerId: number) =>
+  (
+    await prisma.teamMembership.findUnique({
+      where: { teamId_volunteerId: { teamId, volunteerId } },
+    })
+  )?.role ?? null
 
 describe('teams.list / getById', () => {
   it('serialises teams with viewer-specific fields and hides links from non-members', async () => {
@@ -33,7 +41,7 @@ describe('teams.list / getById', () => {
       lumaUrl: 'https://luma',
       viewerRole: 'leader',
       memberCount: 1,
-      leaders: [{ id: leader.id }],
+      runners: [{ id: leader.id, role: 'leader' }],
     })
     const asApplicant = await clientAs(applicant).teams.getById({ id: team.id })
     expect(asApplicant).toMatchObject({
@@ -177,7 +185,7 @@ describe('team management', () => {
     )
   })
 
-  it('assigns members, sets roles and removes them', async () => {
+  it('assigns and removes members', async () => {
     const team = await createTeam()
     const leader = await leaderOf(team.id)
     const vol = await createVolunteer()
@@ -188,26 +196,288 @@ describe('team management', () => {
     expect(await c.teams.assignMember({ teamId: team.id, volunteerId: vol.id })).toEqual({
       message: 'Volunteer added to team',
     })
-    await c.teams.assignMember({ teamId: team.id, volunteerId: vol.id, role: 'leader' })
-    expect(
-      (
-        await prisma.teamMembership.findFirstOrThrow({
-          where: { teamId: team.id, volunteerId: vol.id },
-        })
-      ).role,
-    ).toBe('leader')
-    expect(
-      await c.teams.setMemberRole({ teamId: team.id, volunteerId: vol.id, role: 'member' }),
-    ).toEqual({ message: 'Role updated' })
-    await expect(
-      c.teams.setMemberRole({ teamId: team.id, volunteerId: 999_999, role: 'member' }),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(await roleOf(team.id, vol.id)).toBe('member')
     expect(await c.teams.removeMember({ teamId: team.id, volunteerId: vol.id })).toEqual({
       message: 'Member removed',
     })
+    expect(await roleOf(team.id, vol.id)).toBeNull()
+  })
+})
+
+describe('team leader and deputies', () => {
+  it('lets a deputy run the team, but not appoint deputies or touch the leader', async () => {
+    const team = await createTeam()
+    const leader = await leaderOf(team.id)
+    const deputy = await withRole(team.id, 'deputy')
+    const otherDeputy = await withRole(team.id, 'deputy')
+    const member = await withRole(team.id, 'member')
+    const c = clientAs(deputy)
+
+    expect(await c.teams.getManageable({ id: team.id })).toMatchObject({
+      viewerRole: 'deputy',
+      viewerCanAdmin: false,
+      viewerCanAppointDeputies: false,
+      viewerCanSetLeader: false,
+    })
     expect(
-      await prisma.teamMembership.count({ where: { teamId: team.id, volunteerId: vol.id } }),
-    ).toBe(0)
+      await c.teams.update({
+        id: team.id,
+        name: 'Renamed',
+        description: null,
+        lumaUrl: null,
+        docUrl: null,
+      }),
+    ).toEqual({ id: team.id, name: 'Renamed' })
+
+    const applicant = await createVolunteer()
+    await clientAs(applicant).teams.apply({ id: team.id })
+    // The leader and both deputies hear of it.
+    for (const runner of [leader, deputy, otherDeputy]) {
+      await vi.waitFor(async () =>
+        expect(
+          await prisma.notification.count({
+            where: { volunteerId: runner.id, type: 'team_join_request' },
+          }),
+        ).toBe(1),
+      )
+    }
+    const { requests } = await c.teams.listJoinRequests({ teamId: team.id })
+    await c.teams.reviewJoinRequest({ id: requests[0].id, action: 'accept' })
+    expect(await roleOf(team.id, applicant.id)).toBe('member')
+    expect((await c.teams.list()).teams.find((t) => t.id === team.id)?.runners).toEqual([
+      expect.objectContaining({ id: leader.id, role: 'leader' }),
+      expect.objectContaining({ role: 'deputy' }),
+      expect.objectContaining({ role: 'deputy' }),
+    ])
+
+    expect(await c.teams.removeMember({ teamId: team.id, volunteerId: member.id })).toEqual({
+      message: 'Member removed',
+    })
+    // A plain member runs nothing.
+    for (const call of [
+      () =>
+        clientAs(applicant).teams.setMemberRole({
+          teamId: team.id,
+          volunteerId: applicant.id,
+          role: 'deputy',
+        }),
+      () => clientAs(applicant).teams.removeMember({ teamId: team.id, volunteerId: deputy.id }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'Only a team leader, deputy or admin can do this',
+      })
+    }
+    await expect(
+      c.teams.setMemberRole({ teamId: team.id, volunteerId: applicant.id, role: 'deputy' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      c.teams.removeMember({ teamId: team.id, volunteerId: otherDeputy.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      c.teams.removeMember({ teamId: team.id, volunteerId: leader.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      c.admin.teams.setLeader({ teamId: team.id, volunteerId: deputy.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await roleOf(team.id, leader.id)).toBe('leader')
+    expect(await roleOf(team.id, otherDeputy.id)).toBe('deputy')
+  })
+
+  it('lets the leader appoint and remove deputies, but not change the leader', async () => {
+    const team = await createTeam()
+    const leader = await leaderOf(team.id)
+    const member = await withRole(team.id, 'member')
+    const c = clientAs(leader)
+
+    expect(await c.teams.getManageable({ id: team.id })).toMatchObject({
+      viewerRole: 'leader',
+      viewerCanAppointDeputies: true,
+      viewerCanSetLeader: false,
+    })
+    expect(
+      await c.teams.setMemberRole({ teamId: team.id, volunteerId: member.id, role: 'deputy' }),
+    ).toEqual({ message: 'Role updated' })
+    expect(await roleOf(team.id, member.id)).toBe('deputy')
+    await c.teams.setMemberRole({ teamId: team.id, volunteerId: member.id, role: 'member' })
+    expect(await roleOf(team.id, member.id)).toBe('member')
+    await c.teams.setMemberRole({ teamId: team.id, volunteerId: member.id, role: 'deputy' })
+    expect(await c.teams.removeMember({ teamId: team.id, volunteerId: member.id })).toEqual({
+      message: 'Member removed',
+    })
+
+    await expect(
+      c.teams.setMemberRole({ teamId: team.id, volunteerId: leader.id, role: 'member' }),
+    ).rejects.toMatchObject({ message: 'Only a global admin can change the leader' })
+    await expect(
+      c.teams.setMemberRole({ teamId: team.id, volunteerId: 999_999, role: 'deputy' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      // @ts-expect-error The leader is not a role this sets.
+      c.teams.setMemberRole({ teamId: team.id, volunteerId: member.id, role: 'leader' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(
+      c.teams.removeMember({ teamId: team.id, volunteerId: leader.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      c.admin.teams.setLeader({ teamId: team.id, volunteerId: null }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
+  it('lets only a global admin set or remove the leader, keeping one at most', async () => {
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    const leader = await leaderOf(team.id)
+    const deputy = await withRole(team.id, 'deputy')
+    const outsider = await createVolunteer()
+
+    const staff = clientAs(await createChapterDeputy(chapter))
+    expect(await staff.teams.getManageable({ id: team.id })).toMatchObject({
+      viewerCanAppointDeputies: true,
+      viewerCanSetLeader: false,
+    })
+    await expect(
+      staff.admin.teams.setLeader({ teamId: team.id, volunteerId: deputy.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(
+      staff.teams.removeMember({ teamId: team.id, volunteerId: leader.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+
+    const admin = clientAs(await createAdmin())
+    expect((await admin.teams.getManageable({ id: team.id })).viewerCanSetLeader).toBe(true)
+    expect(await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: deputy.id })).toEqual({
+      message: 'Leader set',
+    })
+    expect(await roleOf(team.id, deputy.id)).toBe('leader')
+    expect(await roleOf(team.id, leader.id)).toBe('member')
+
+    // Someone outside the team joins it to lead it.
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: outsider.id })
+    expect(await roleOf(team.id, outsider.id)).toBe('leader')
+    expect(await roleOf(team.id, deputy.id)).toBe('member')
+    // Setting the same leader again changes nothing.
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: outsider.id })
+    expect(await prisma.teamMembership.count({ where: { teamId: team.id, role: 'leader' } })).toBe(
+      1,
+    )
+
+    expect(await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: null })).toEqual({
+      message: 'Leader removed',
+    })
+    expect(await roleOf(team.id, outsider.id)).toBe('member')
+
+    const suspended = await createVolunteer({ name: 'Benched', suspendedAt: new Date() })
+    await expect(
+      admin.admin.teams.setLeader({ teamId: team.id, volunteerId: suspended.id }),
+    ).rejects.toMatchObject({ message: 'Benched is suspended' })
+    await expect(
+      admin.admin.teams.setLeader({ teamId: team.id, volunteerId: 999_999 }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      admin.admin.teams.setLeader({ teamId: 999_999, volunteerId: null }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(await admin.teams.removeMember({ teamId: team.id, volunteerId: leader.id })).toEqual({
+      message: 'Member removed',
+    })
+  })
+
+  it('records each change to who runs a team in its chapter audit log', async () => {
+    const chapter = await createChapter()
+    const team = await createTeam({ nationalChapterId: chapter.id })
+    const [first, second] = [await createMember(chapter), await createMember(chapter)]
+    const deputy = await withRole(team.id, 'member')
+    const adminUser = await createAdmin()
+    const admin = clientAs(adminUser)
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: first.id })
+    await admin.admin.teams.setLeader({ teamId: team.id, volunteerId: second.id })
+    await clientAs(second).teams.setMemberRole({
+      teamId: team.id,
+      volunteerId: deputy.id,
+      role: 'deputy',
+    })
+    await clientAs(second).teams.removeMember({ teamId: team.id, volunteerId: deputy.id })
+    await admin.teams.removeMember({ teamId: team.id, volunteerId: second.id })
+    const events = await prisma.chapterAuditEvent.findMany({
+      where: { details: { path: ['teamId'], equals: team.id } },
+      orderBy: { id: 'asc' },
+      select: { action: true, actorId: true, targetVolunteerId: true, nationalChapterId: true },
+    })
+    expect(events).toEqual(
+      [
+        { action: 'TEAM_LEADER_APPOINTED', actorId: adminUser.id, targetVolunteerId: first.id },
+        { action: 'TEAM_LEADER_REMOVED', actorId: adminUser.id, targetVolunteerId: first.id },
+        { action: 'TEAM_LEADER_APPOINTED', actorId: adminUser.id, targetVolunteerId: second.id },
+        { action: 'TEAM_DEPUTY_APPOINTED', actorId: second.id, targetVolunteerId: deputy.id },
+        { action: 'TEAM_DEPUTY_REMOVED', actorId: second.id, targetVolunteerId: deputy.id },
+        { action: 'TEAM_LEADER_REMOVED', actorId: adminUser.id, targetVolunteerId: second.id },
+      ].map((e) => ({ ...e, nationalChapterId: chapter.id })),
+    )
+    // Making a deputy a deputy again changes and records nothing.
+    const again = await withRole(team.id, 'deputy')
+    await admin.teams.setMemberRole({ teamId: team.id, volunteerId: again.id, role: 'deputy' })
+    expect(await prisma.chapterAuditEvent.count({ where: { targetVolunteerId: again.id } })).toBe(0)
+  })
+
+  it('refuses a suspended suggester as the first leader of their team', async () => {
+    const chapter = await createChapter()
+    const suggester = await createMember(chapter, { name: 'Benched' })
+    const { id } = await clientAs(suggester).teamSuggestions.create({
+      name: 'Benched team',
+      description: null,
+    })
+    await prisma.volunteer.update({
+      where: { id: suggester.id },
+      data: { suspendedAt: new Date() },
+    })
+    await expect(
+      clientAs(await createChapterDeputy(chapter)).admin.teams.reviewSuggestion({
+        id,
+        action: 'accept',
+      }),
+    ).rejects.toMatchObject({ message: 'Benched is suspended' })
+    expect(await prisma.team.count({ where: { name: 'Benched team' } })).toBe(0)
+  })
+
+  it('leaves a team with one leader when several are set at once', async () => {
+    const team = await createTeam()
+    const people = await Promise.all(Array.from({ length: 6 }, () => createVolunteer()))
+    const admin = clientAs(await createAdmin())
+    await Promise.all(
+      people.map((p) => admin.admin.teams.setLeader({ teamId: team.id, volunteerId: p.id })),
+    )
+    expect(await prisma.teamMembership.count({ where: { teamId: team.id, role: 'leader' } })).toBe(
+      1,
+    )
+  })
+
+  it("lets a chapter's staff accept a suggestion with its suggester leading, and only a global admin choose another", async () => {
+    const chapter = await createChapter()
+    const staff = clientAs(await createChapterDeputy(chapter))
+    const suggester = await createMember(chapter)
+    const other = await createMember(chapter)
+    const suggest = (name: string) =>
+      clientAs(suggester).teamSuggestions.create({ name, description: null })
+
+    const first = await suggest('First team')
+    await expect(
+      staff.admin.teams.reviewSuggestion({ id: first.id, action: 'accept', leaderId: other.id }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await staff.admin.teams.reviewSuggestion({
+      id: first.id,
+      action: 'accept',
+      leaderId: suggester.id,
+    })
+    const made = await prisma.team.findFirstOrThrow({ where: { name: 'First team' } })
+    expect(await roleOf(made.id, suggester.id)).toBe('leader')
+
+    const second = await suggest('Second team')
+    await clientAs(await createAdmin()).admin.teams.reviewSuggestion({
+      id: second.id,
+      action: 'accept',
+      leaderId: other.id,
+    })
+    const chosen = await prisma.team.findFirstOrThrow({ where: { name: 'Second team' } })
+    expect(await roleOf(chosen.id, other.id)).toBe('leader')
   })
 })
 

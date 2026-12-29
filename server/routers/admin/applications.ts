@@ -18,6 +18,7 @@ import { audit } from '@/lib/chapter-roles'
 import { clearNotifications, createNotification } from '@/lib/notify'
 import { logger } from '@/lib/logger'
 import { hashEmail } from '@/lib/auth'
+import { approvedViaInviteSelect, waitingInvites } from '@/lib/team-invites'
 
 /** An applicant in a chapter the caller runs; anyone else is not found. */
 async function applicantRunBy<T extends { nationalChapterId: number | null }>(
@@ -70,13 +71,29 @@ async function decide(
   })
 }
 
+type InviteRef = { team: { id: number; name: string }; invitedBy: { id: number; name: string } }
+
+/**
+ * Where a team invite comes into an application: the invite that approved them, or one waiting
+ * for them, so a reviewer knows they were invited rather than applied on their own.
+ */
+function inviteOrigin(
+  v: { email: string | null; approvedViaInvite: InviteRef | null },
+  waiting: Map<string, InviteRef>,
+) {
+  return {
+    approvedViaInvite: v.approvedViaInvite,
+    waitingInvite: (v.email && waiting.get(v.email.toLowerCase())) || null,
+  }
+}
+
 /** Applications are decided by the applicant's chapter, or the global admins for the pool. */
 export const adminApplicationsRouter = {
   list: staffProcedure
     .input(
       z.object({
         filter: z
-          .enum(['mine', 'others', 'approved', 'rejected', 'needs_info'])
+          .enum(['mine', 'others', 'approved', 'rejected', 'needs_info', 'invited'])
           .optional()
           .default('mine'),
         chapter: z.union([z.number().int(), z.literal('pool')]).optional(),
@@ -107,6 +124,8 @@ export const adminApplicationsRouter = {
             return { deletedAt: null, approvalStatus: ApprovalStatus.rejected }
           case 'needs_info':
             return { deletedAt: null, approvalStatus: ApprovalStatus.needs_info }
+          case 'invited':
+            return { deletedAt: null, approvedViaInviteId: { not: null } }
         }
       })()
 
@@ -122,9 +141,11 @@ export const adminApplicationsRouter = {
             ],
           },
           reviewer: { select: { id: true, name: true } },
+          approvedViaInvite: approvedViaInviteSelect,
         },
         orderBy: { createdAt: 'asc' },
       })
+      const waiting = await waitingInvites(volunteers.map((v) => v.email))
 
       const emailHashes = volunteers.filter((v) => v.email).map((v) => hashEmail(v.email!))
 
@@ -167,6 +188,7 @@ export const adminApplicationsRouter = {
           adminNotes: v.applicationAdminNotes,
           applicantNotes: v.applicationApplicantNotes,
           reviewer: v.reviewer ? { id: v.reviewer.id, name: v.reviewer.name } : null,
+          ...inviteOrigin(v, waiting),
           previousRejections: previousRejections.map((r) => ({
             rejectedAt: r.rejectedAt,
             adminNotes: r.adminNotes,
@@ -209,10 +231,12 @@ export const adminApplicationsRouter = {
             ],
           },
           reviewer: { select: { id: true, name: true } },
+          approvedViaInvite: approvedViaInviteSelect,
         },
       })
 
       const v = await applicantRunBy(context.access, found)
+      const waiting = await waitingInvites([v.email])
 
       const emailHash = v.email ? hashEmail(v.email) : null
       const steps = await prisma.chapterAuditEvent.findMany({
@@ -244,6 +268,7 @@ export const adminApplicationsRouter = {
         adminNotes: v.applicationAdminNotes,
         applicantNotes: v.applicationApplicantNotes,
         reviewer: v.reviewer ? { id: v.reviewer.id, name: v.reviewer.name } : null,
+        ...inviteOrigin(v, waiting),
         /** Who took each step, oldest first; an actor whose account is gone is null. */
         trail: steps.map((e) => ({ id: e.id, action: e.action, at: e.createdAt, actor: e.actor })),
         previousRejections: previousRejections.map((r) => ({
