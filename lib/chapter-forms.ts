@@ -267,7 +267,7 @@ export const planSaysSomething = (plan: PlanAnswers) =>
   PLAN_QUESTIONS.some((q) => plan[q.key] !== null)
 
 /** Whether a report says anything at all, which it must before it is submitted. */
-export const hasAnyAnswer = (a: ReportAnswers) =>
+export const hasAnyAnswer = (a: Omit<ReportAnswers, 'estimated'>) =>
   [...REPORT_NUMBERS, ...REPORT_TEXTS].some((q) => a[q.key] !== null)
 
 /**

@@ -147,6 +147,12 @@ describe('the plan form', () => {
     await waitFor(async () => expect((await planRow())?.assumptions).toBe('Many'))
   })
 
+  it('reads as not started once every answer is cleared', async () => {
+    await prisma.chapterPlan.create({ data: { nationalChapterId: chapter.id } })
+    await renderApp(plan(), { as: await createChapterLead(chapter) })
+    expect(await screen.findByText('Not started yet.')).toBeInTheDocument()
+  })
+
   it('keeps what was typed when someone else saved first', async () => {
     await renderApp(plan(), { as: await createChapterLead(chapter) })
     await userEvent.type(await screen.findByLabelText('Why this country'), 'Mine')

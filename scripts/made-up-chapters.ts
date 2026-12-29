@@ -75,7 +75,7 @@ export const MADE_UP_CHAPTERS: MadeUpChapter[] = [
     country: 'Genovia',
     plan: {
       mission_fit: 'A small country with an outsized voice in international talks.',
-      country_context: 'Stable government\nNo AI law yet',
+      country_context: '- Stable government\n- No AI law yet',
     },
     reports: [
       {
