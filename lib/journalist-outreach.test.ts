@@ -10,7 +10,6 @@ import {
   parseJournalistCsv,
   parsePriorityTier,
   renderEmail,
-  toCsv,
 } from './journalist-outreach'
 
 describe('journalistStatus', () => {
@@ -226,11 +225,5 @@ describe('parsePriorityTier', () => {
     expect(parsePriorityTier('Tier 1 - VIP')).toBe(1)
     expect(parsePriorityTier('tier 12')).toBe(12)
     expect(parsePriorityTier('VIP')).toBeNull()
-  })
-})
-
-describe('toCsv', () => {
-  it('quotes fields that need it and writes null as empty', () => {
-    expect(toCsv([['a', 'b,c', 'say "hi"', 3, null]])).toBe('a,"b,c","say ""hi""",3,')
   })
 })

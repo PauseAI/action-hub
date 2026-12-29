@@ -153,6 +153,11 @@ describe('every link in the nav opens a page that admits the person given it', (
         const id = Number(link.href.split('/').at(-1))
         if (link.href.startsWith('/admin/teams/')) {
           await expect(client.teams.getManageable({ id })).resolves.toBeTruthy()
+        } else if (/^\/admin\/chapters\/\d+\/reports$/.test(link.href)) {
+          const chapterId = Number(link.href.split('/').at(-2))
+          await expect(
+            client.admin.chapterReports.forChapter({ chapterId }),
+          ).resolves.toMatchObject({ chapter: { canEdit: true } })
         } else if (link.href.startsWith('/admin/chapters/')) {
           await expect(client.admin.chapters.get({ chapterId: id })).resolves.toBeTruthy()
         } else if (link.href.startsWith('/teams/')) {
@@ -183,6 +188,7 @@ describe('every link in the nav opens a page that admits the person given it', (
       '/admin/local-groups',
       '/admin/roles',
       '/admin/chapters',
+      '/admin/chapter-reports',
       '/admin/team',
       '/admin/duplicates',
       '/admin/required-actions',

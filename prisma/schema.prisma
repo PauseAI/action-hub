@@ -142,6 +142,8 @@ model NationalChapter {
   transfersOut          ChapterTransferRequest[] @relation("TransferFrom")
   auditEvents           ChapterAuditEvent[]
   firstSteps            FirstStep[]
+  plans                 ChapterPlan[]
+  reports               ChapterReport[]
 
   @@map("national_chapters")
 }
@@ -255,6 +257,72 @@ model ChapterDeputy {
 
   @@index([nationalChapterId], map: "idx_chapter_deputies_chapter")
   @@map("chapter_deputies")
+}
+
+/// One version of a chapter's plan. The published ones are its history, never edited, and the newest
+/// is the current plan. At most one more, with no `publishedAt`, is the draft its lead and deputies
+/// share: writers lock the chapter's row, which keeps it to one. Each text column answers one
+/// question of PLAN_SECTIONS (lib/chapter-forms.ts); null is a question left blank.
+model ChapterPlan {
+  id                  Int       @id @default(autoincrement())
+  nationalChapterId   Int       @map("national_chapter_id")
+  missionFit          String?   @map("mission_fit")
+  countryContext      String?   @map("country_context")
+  policyInForce       String?   @map("policy_in_force")
+  policyActiveNow     String?   @map("policy_active_now")
+  policyDeciders      String?   @map("policy_deciders")
+  policyInternational String?   @map("policy_international")
+  policyLeverage      String?   @map("policy_leverage")
+  risks               String?
+  assumptions         String?
+  publishedAt         DateTime? @map("published_at")
+  /// Who saved it last: for a published version, whoever published it.
+  updatedById         Int?      @map("updated_by_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  chapter   NationalChapter @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  updatedBy Volunteer?      @relation("ChapterPlanUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([nationalChapterId, publishedAt], map: "idx_chapter_plans_chapter_published")
+  @@map("chapter_plans")
+}
+
+/// One chapter's report for one quarter. A draft until `submittedAt`, which keeps the first
+/// submission's time through later edits. A null number was not given, which is not zero.
+model ChapterReport {
+  id                    Int       @id @default(autoincrement())
+  nationalChapterId     Int       @map("national_chapter_id")
+  year                  Int
+  /// 1 to 4.
+  quarter               Int
+  publicEvents          Int?      @map("public_events")
+  attendees             Int?
+  activeVolunteers      Int?      @map("active_volunteers")
+  volunteersChurned     Int?      @map("volunteers_churned")
+  decisionMakerMeetings Int?      @map("decision_maker_meetings")
+  decisionMakerEmails   Int?      @map("decision_maker_emails")
+  mediaHits             Int?      @map("media_hits")
+  partnersConfirmed     Int?      @map("partners_confirmed")
+  storiesCollected      Int?      @map("stories_collected")
+  /// The number fields above that are estimates, by field name.
+  estimated             String[]  @default([])
+  wentWell              String?   @map("went_well")
+  didNotGoWell          String?   @map("did_not_go_well")
+  globalSupport         String?   @map("global_support")
+  anythingElse          String?   @map("anything_else")
+  submittedAt           DateTime? @map("submitted_at")
+  submittedById         Int?      @map("submitted_by_id")
+  updatedById           Int?      @map("updated_by_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  chapter     NationalChapter @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  submittedBy Volunteer?      @relation("ChapterReportSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  updatedBy   Volunteer?      @relation("ChapterReportUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([nationalChapterId, year, quarter], map: "uq_chapter_reports_chapter_quarter")
+  @@map("chapter_reports")
 }
 
 /// A member asking to move country, and so chapter. A null chapter on either side is the
@@ -1373,6 +1441,9 @@ model Volunteer {
   chapterDeputiesAppointed                ChapterDeputy[]          @relation("ChapterDeputyAppointedBy")
   chapterTransferRequests                 ChapterTransferRequest[] @relation("TransferVolunteer")
   chapterTransfersDecided                 ChapterTransferRequest[] @relation("TransferDecidedBy")
+  chapterPlansUpdated                     ChapterPlan[]            @relation("ChapterPlanUpdatedBy")
+  chapterReportsSubmitted                 ChapterReport[]          @relation("ChapterReportSubmittedBy")
+  chapterReportsUpdated                   ChapterReport[]          @relation("ChapterReportUpdatedBy")
   chapterTransfersRequested               ChapterTransferRequest[] @relation("TransferRequestedBy")
   chapterAuditActions                     ChapterAuditEvent[]      @relation("ChapterAuditActor")
   chapterAuditTargeted                    ChapterAuditEvent[]      @relation("ChapterAuditTarget")
@@ -1922,8 +1993,8 @@ model FirstStep {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
 
-  countryEntry Country?         @relation(fields: [country], references: [code], onDelete: Cascade, onUpdate: NoAction)
-  chapter      NationalChapter? @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  countryEntry Country?           @relation(fields: [country], references: [code], onDelete: Cascade, onUpdate: NoAction)
+  chapter      NationalChapter?   @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   settled      FirstStepSettled[]
 
   @@index([country], map: "idx_first_steps_country")

@@ -55,6 +55,7 @@ const CHAPTER_LINKS = [
   'Proposals to triage',
   'Chapter projects',
   'Members and deputies',
+  'Plan and reports',
   'Chapter moves',
   'Teams',
   'Local groups',
@@ -210,7 +211,13 @@ describe('navFor', () => {
     expect(labels(nav, 'teams')).toEqual(['Global Onboarding', 'Calls you sent'])
     expect(nav.sections[1].links[0].note).toBeUndefined()
     expect(labels(nav, 'chapter')).toEqual(
-      CHAPTER_LINKS.map((l) => (l === 'Members and deputies' ? 'Chapters, leads and deputies' : l)),
+      CHAPTER_LINKS.map(
+        (l) =>
+          ({
+            'Members and deputies': 'Chapters, leads and deputies',
+            'Plan and reports': 'Chapter plans and reports',
+          })[l] ?? l,
+      ),
     )
     const platform = nav.sections[3]
     expect(platform.startsCollapsed).toBe(true)
@@ -255,6 +262,8 @@ describe('currentHref', () => {
     [lead, '/admin/teams/5', '/admin/teams'],
     [lead, '/admin', '/admin'],
     [lead, '/admin/volunteers/8', '/admin/chapters/7'],
+    [lead, '/admin/chapters/7/plan', '/admin/chapters/7/reports'],
+    [lead, '/admin/chapters/7/reports/2027-Q1', '/admin/chapters/7/reports'],
     [lead, '/admin/applications/2', '/admin/applications'],
     [member, '/admin', null],
     [member, '/dashboard/extra', null],

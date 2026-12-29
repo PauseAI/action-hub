@@ -2,7 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { Client } from 'pg'
 import { prisma } from '@/lib/prisma'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
-import { createVolunteer, createAdmin, createProject, createStaffInvite } from '@/test/factories'
+import {
+  createAdmin,
+  createChapter,
+  createProject,
+  createStaffInvite,
+  createVolunteer,
+} from '@/test/factories'
 import { createSession } from '@/lib/auth'
 import { COLUMN_TREATMENT, REDACTED } from './anonymise-columns'
 import { anonymise } from './anonymise-db'
@@ -87,8 +93,18 @@ describe('anonymise', () => {
       },
     })
 
+    const chapter = await createChapter()
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, risks: 'A real worry' },
+    })
+    await prisma.chapterReport.create({
+      data: { nationalChapterId: chapter.id, year: 2027, quarter: 1, attendees: 123 },
+    })
+
     await withSchemaClient(anonymise)
 
+    expect(await prisma.chapterPlan.count()).toBe(0)
+    expect(await prisma.chapterReport.count()).toBe(0)
     const after = await prisma.volunteer.findUniqueOrThrow({ where: { id: vol.id } })
     expect(after.name).not.toBe('Real Person')
     expect(after.email).not.toBe('real.person@example.org')

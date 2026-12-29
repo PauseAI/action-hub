@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
+import { toCsv } from '@/lib/csv'
 import {
   CSV_COLUMNS,
   journalistStatus,
   parseJournalistCsv,
-  toCsv,
   type JournalistRow,
 } from '@/lib/journalist-outreach'
 import { adminProcedure } from '../../procedures'

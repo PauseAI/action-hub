@@ -34,6 +34,25 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   call_responses: { message: 'redact' },
   // Ids and enum values only; never free text.
   chapter_audit_events: { details: 'keep' },
+  // Every version and the draft: what a chapter plans is its own business.
+  chapter_plans: {
+    mission_fit: 'rows-deleted',
+    country_context: 'rows-deleted',
+    policy_in_force: 'rows-deleted',
+    policy_active_now: 'rows-deleted',
+    policy_deciders: 'rows-deleted',
+    policy_international: 'rows-deleted',
+    policy_leverage: 'rows-deleted',
+    risks: 'rows-deleted',
+    assumptions: 'rows-deleted',
+  },
+  // The numbers say as much about a chapter as the words do.
+  chapter_reports: {
+    went_well: 'rows-deleted',
+    did_not_go_well: 'rows-deleted',
+    global_support: 'rows-deleted',
+    anything_else: 'rows-deleted',
+  },
   chapter_transfer_requests: { to_country: 'keep', reason: 'redact', decision_note: 'redact' },
   bug_reports: {
     reporter_email: 'null',
