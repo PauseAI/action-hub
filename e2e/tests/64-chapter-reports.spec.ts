@@ -53,6 +53,21 @@ test.describe('Chapter plans and reports', () => {
       await expect(lead.getByText('It hosts the next summit.')).toBeVisible()
       await snap(lead, 'plan published')
 
+      await lead.getByRole('link', { name: 'Edit', exact: true }).click()
+      await lead.getByLabel('Why this country').fill('Second thoughts.')
+      await lead.getByRole('button', { name: 'Save draft' }).click()
+      await lead.getByRole('button', { name: 'Discard draft' }).click()
+      const discard = lead.getByRole('dialog', { name: 'Discard this draft?' })
+      await snap(lead, 'discard draft confirm')
+      await discard.getByRole('button', { name: 'Discard draft' }).click()
+      await lead.getByRole('list', { name: 'History' }).getByRole('link').click()
+      await expect(
+        lead.getByRole('heading', { name: `${COUNTRY}: plan as published` }),
+      ).toBeVisible({ timeout: 10_000 })
+      await expect(lead.getByText('It hosts the next summit.')).toBeVisible()
+      await snap(lead, 'past plan version')
+      await lead.getByRole('main').getByRole('link', { name: 'Chapter plan' }).click()
+
       await lead.getByRole('main').getByRole('link', { name: 'Plan and reports' }).click()
       await expect(lead.getByRole('link', { name: 'Open plan' })).toBeVisible()
       await lead.getByRole('link', { name: QUARTER_LABEL }).click()

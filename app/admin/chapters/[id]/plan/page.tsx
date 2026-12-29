@@ -9,7 +9,7 @@ import { H2 } from '@/components/Heading'
 import PlanAnswersView from '@/components/PlanAnswersView'
 import { P } from '@/components/Text'
 import { planSaysSomething } from '@/lib/chapter-forms'
-import { savedBy } from '@/lib/format-date'
+import { formatDateTime, savedBy } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -35,9 +35,11 @@ export default function ChapterPlanPage({ params }: { params: Promise<{ id: stri
     >
       <div className="flex justify-between items-center gap-x-4 gap-y-2 flex-wrap mb-5">
         <P className="text-text-light m-0">
-          {current
-            ? `Published ${savedBy(current.publishedAt!, current.updatedBy)}.`
-            : 'None published yet.'}
+          {!current
+            ? 'None published yet.'
+            : planSaysSomething(current)
+              ? `Published ${savedBy(current.publishedAt!, current.updatedBy)}.`
+              : 'No current plan: the last version published was empty.'}
         </P>
         {chapter.canEdit && (
           <Button href={`${base}/plan/edit`}>{draft ? 'Edit draft' : 'Edit'}</Button>
@@ -62,7 +64,7 @@ export default function ChapterPlanPage({ params }: { params: Promise<{ id: stri
             {history.map((v, i) => (
               <li key={v.id} className="border-t border-brand-border py-3">
                 <Link className="text-primary-text underline" href={versionHref(v.id)}>
-                  {savedBy(v.publishedAt!, v.updatedBy)}
+                  {savedBy(v.publishedAt!, v.updatedBy, formatDateTime)}
                 </Link>
                 {i === 0 && <span className="text-text-light text-sm"> · Current</span>}
               </li>

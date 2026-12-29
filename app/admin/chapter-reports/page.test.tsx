@@ -38,7 +38,9 @@ describe('the overview of plans and reports', () => {
     await prisma.chapterPlan.create({
       data: { nationalChapterId: sent.id, missionFit: 'Here', publishedAt: LONG_AGO },
     })
-    await prisma.chapterPlan.create({ data: { nationalChapterId: silent.id } })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: silent.id, missionFit: 'Not ready' },
+    })
     await renderApp(<ChapterReportsOverviewPage />, { as: await createAdmin() })
 
     // Nothing has been submitted for the quarter gathered by default.

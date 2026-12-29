@@ -222,6 +222,24 @@ describe('a chapter plan', () => {
     expect(await standing()).toEqual({ ...none, drafted: false })
   })
 
+  it('is not under way while a first draft is blank, but is when a draft would clear it', async () => {
+    const chapter = await oldChapter()
+    const chapterId = chapter.id
+    const lead = reportsAs(await createChapterLead(chapter))
+    const admin = reportsAs(await createAdmin())
+    const drafted = async () => [
+      (await admin.overview({})).chapters.find((c) => c.id === chapterId)?.planDrafted,
+      (await lead.forChapter({ chapterId })).draft !== null,
+    ]
+    const { updatedAt } = await lead.savePlanDraft({ chapterId, basedOn: null, answers: planOf() })
+    expect(await drafted()).toEqual([false, false])
+    vi.setSystemTime(day(11))
+    await lead.publishPlan({ chapterId, basedOn: updatedAt, answers: planOf({ risks: 'Apathy' }) })
+    vi.setSystemTime(day(12))
+    await lead.savePlanDraft({ chapterId, basedOn: day(11), answers: planOf() })
+    expect(await drafted()).toEqual([true, true])
+  })
+
   it("keeps its history when a writer's account goes, and goes with its chapter", async () => {
     const chapter = await oldChapter()
     const chapterId = chapter.id

@@ -65,7 +65,7 @@ describe("a chapter's plan and reports", () => {
     const admin = await createAdmin()
     const { unmount } = await renderApp(home(), { as: admin })
     expect(await screen.findByText('None published yet.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Start plan' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /plan$/ })).toBeNull()
     unmount()
 
     const lead = await createChapterLead(chapter, { name: 'Lea Lead' })
@@ -87,9 +87,20 @@ describe("a chapter's plan and reports", () => {
   })
 
   it('says when a draft is under way', async () => {
-    await prisma.chapterPlan.create({ data: { nationalChapterId: chapter.id } })
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, missionFit: 'Not ready' },
+    })
     await renderApp(home(), { as: await createChapterDeputy(chapter) })
     expect(await screen.findByText(/^None published yet\. Draft last saved /)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open plan' })).toBeInTheDocument()
+  })
+
+  it('still leads to the history of a plan since cleared', async () => {
+    await prisma.chapterPlan.create({
+      data: { nationalChapterId: chapter.id, publishedAt: NOW },
+    })
+    await renderApp(home(), { as: await createChapterLead(chapter) })
+    expect(await screen.findByText('No current plan.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open plan' })).toBeInTheDocument()
   })
 })

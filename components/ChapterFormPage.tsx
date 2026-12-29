@@ -33,7 +33,8 @@ export default function ChapterFormPage({
  */
 export function ChapterFormUnavailable({ error }: { error: unknown }) {
   if (!error) return null
-  const missing = error instanceof ORPCError && error.code === 'NOT_FOUND'
+  // A mangled address asks for something no id could name, which is refused as a bad request.
+  const missing = error instanceof ORPCError && ['NOT_FOUND', 'BAD_REQUEST'].includes(error.code)
   return (
     <ChapterFormPage
       back={{ href: '/admin', label: 'Back to admin' }}

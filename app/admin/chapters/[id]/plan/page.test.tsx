@@ -67,8 +67,8 @@ describe('reading a plan', () => {
     expect(screen.getByRole('link', { name: 'Edit draft' })).toHaveAttribute('href', `${base}/edit`)
     const history = within(screen.getByRole('list', { name: 'History' }))
     expect(history.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '3 June 2026 by Lea Lead · Current',
-      '3 March 2026 by Lea Lead',
+      expect.stringMatching(/^3 June 2026 at \d+:00 by Lea Lead · Current$/),
+      expect.stringMatching(/^3 March 2026 at \d+:00 by Lea Lead$/),
     ])
     expect(history.getByRole('link', { name: /March/ })).toHaveAttribute(
       'href',
@@ -90,6 +90,26 @@ describe('reading a plan', () => {
     await renderApp(edit(), { as: admin })
     expect(await screen.findByText(/^Only the chapter's lead and deputies/)).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('says when the last version published was empty, and keeps the history', async () => {
+    await savePlan({ missionFit: 'Old', publishedAt: MARCH })
+    await savePlan({ publishedAt: JUNE })
+    await renderApp(read(), { as: await createAdmin() })
+    expect(await screen.findByText(/^No current plan: the last version/)).toBeInTheDocument()
+    expect(screen.queryByText('Not answered')).toBeNull()
+    expect(within(screen.getByRole('list', { name: 'History' })).getAllByRole('link')).toHaveLength(
+      2,
+    )
+  })
+
+  it('has no page for an address naming no version', async () => {
+    const admin = await createAdmin()
+    for (const id of [NaN, 2 ** 40, 999_999]) {
+      const { unmount } = await renderApp(version(id), { as: admin })
+      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('opens a past version, and the draft, to a global admin', async () => {
@@ -151,6 +171,10 @@ describe('editing a plan', () => {
     await userEvent.click(button('Publish changes'))
     await userEvent.click(await screen.findByRole('button', { name: 'Publish' }))
     expect(await screen.findByText('Plan published')).toBeInTheDocument()
+    // The page stays until the next one replaces it, with nothing left to press.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(button('Publish changes')).toBeDisabled()
+    expect(button('Save draft')).toBeDisabled()
     expect(navigation.push).toHaveBeenCalledWith(`/admin/chapters/${chapter.id}/plan`)
     expect(await plans()).toMatchObject([{ publishedAt: expect.any(Date) }])
   })

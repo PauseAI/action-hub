@@ -4,8 +4,11 @@ export function formatDate(date: Date | string): string {
 }
 
 /** "3 March 2027 by Lea Lead": when something was saved and, unless their account is gone, by whom. */
-export const savedBy = (at: Date | string, person: { name: string } | null) =>
-  `${formatDate(at)}${person ? ` by ${person.name}` : ''}`
+export const savedBy = (
+  at: Date | string,
+  person: { name: string } | null,
+  format: (date: Date | string) => string = formatDate,
+) => `${format(at)}${person ? ` by ${person.name}` : ''}`
 
 /** A calendar day held as UTC midnight, such as a deadline: the same day wherever it is read. */
 export function formatUtcDate(date: Date): string {

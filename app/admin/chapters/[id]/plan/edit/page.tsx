@@ -91,6 +91,7 @@ function PlanForm({ plans: { chapter, current, draft } }: { plans: Plans }) {
   }
   /** Back to the plan, once its page would show the change. */
   const finish = async ({ message }: { message: string }) => {
+    setAsking(null)
     await refresh()
     showToast(message, 'success')
     router.push(`/admin/chapters/${chapterId}/plan`)
@@ -118,7 +119,8 @@ function PlanForm({ plans: { chapter, current, draft } }: { plans: Plans }) {
 
   const answers = answersOf(fields)
   const changes = changedAnswers(current, answers)
-  const busy = saveDraft.isPending || publish.isPending || discard.isPending
+  // Still busy once published or discarded, until the plan's page replaces this one.
+  const busy = saveDraft.isPending || [publish, discard].some((m) => m.isPending || m.isSuccess)
   return (
     <>
       <form
@@ -129,7 +131,7 @@ function PlanForm({ plans: { chapter, current, draft } }: { plans: Plans }) {
       >
         <P>
           Save a draft as often as you like: the lead and deputies share it, and the published plan
-          stays as it is until you publish. {NO_NAMES_NOTICE}
+          stays as it is until you publish. Global admins can read a draft too. {NO_NAMES_NOTICE}
         </P>
         <fieldset disabled={busy} className="border-0 p-0 m-0 min-w-0">
           {PLAN_SECTIONS.map((section) => (
@@ -164,7 +166,7 @@ function PlanForm({ plans: { chapter, current, draft } }: { plans: Plans }) {
               Publish changes
             </Button>
             {draft && (
-              <Button type="button" variant="warning" onClick={() => setAsking('discard')}>
+              <Button type="button" variant="danger" onClick={() => setAsking('discard')}>
                 Discard draft
               </Button>
             )}

@@ -24,7 +24,7 @@ export default function ChapterReportsPage({ params }: { params: Promise<{ id: s
   if (loading || !user) return null
   if (!data) return <ChapterFormUnavailable error={error} />
 
-  const { chapter, plan, draft, quarters } = data
+  const { chapter, plan, published, draft, quarters } = data
   const base = `/admin/chapters/${chapter.id}`
   return (
     <ChapterFormPage
@@ -42,15 +42,17 @@ export default function ChapterReportsPage({ params }: { params: Promise<{ id: s
         <P>
           {plan
             ? `Published ${savedBy(plan.publishedAt!, plan.updatedBy)}.`
-            : 'None published yet.'}{' '}
+            : published
+              ? 'No current plan.'
+              : 'None published yet.'}{' '}
           {draft && `Draft last saved ${savedBy(draft.updatedAt, draft.updatedBy)}.`}
         </P>
-        {!plan && !draft && chapter.canEdit ? (
-          <Button href={`${base}/plan/edit`}>Start plan</Button>
-        ) : (
+        {published || draft ? (
           <Button href={`${base}/plan`} variant="outline">
             Open plan
           </Button>
+        ) : (
+          chapter.canEdit && <Button href={`${base}/plan/edit`}>Start plan</Button>
         )}
       </section>
 

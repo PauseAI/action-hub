@@ -13,6 +13,7 @@ import {
   planSaysSomething,
   reportStatus,
   reportStatusLabel,
+  type PlanAnswers,
   type ReportAnswers,
 } from '@/lib/chapter-forms'
 import { spreadsheetText, toCsv } from '@/lib/csv'
@@ -29,7 +30,12 @@ import {
 } from '@/lib/quarters'
 import { adminProcedure, staffProcedure } from '../../procedures'
 
-const chapterInput = z.object({ chapterId: z.number().int() })
+/** An id no larger than its column holds. */
+const id = z
+  .number()
+  .int()
+  .max(2 ** 31 - 1)
+const chapterInput = z.object({ chapterId: id })
 const reportInput = chapterInput.extend({ quarter: z.string() })
 /** When the copy being saved was last updated, or null for a form nobody has saved yet. */
 const basedOn = z.date().nullable()
@@ -158,13 +164,18 @@ const startedReport = <R extends Omit<ReportAnswers, 'estimated'> & { submittedA
   report: R | null | undefined,
 ) => (report && (report.submittedAt || hasAnyAnswer(report)) ? report : null)
 
+/** A plan's draft as it is counted: a blank one is under way only if it would clear a plan. */
+const startedDraft = <D extends PlanAnswers>(
+  draft: D | null | undefined,
+  current: PlanAnswers | null | undefined,
+) => (draft && (planSaysSomething(draft) || (current && planSaysSomething(current))) ? draft : null)
+
 /** Every chapter's standing for one quarter, and what the submitted reports add up to. */
 async function overviewOf(quarter: Quarter, now: Date) {
   const drafts = await prisma.chapterPlan.findMany({
     where: { publishedAt: null },
-    select: { nationalChapterId: true },
+    select: { ...planSelect, nationalChapterId: true },
   })
-  const drafting = new Set(drafts.map((d) => d.nationalChapterId))
   const chapters = await prisma.nationalChapter.findMany({
     orderBy: { name: 'asc' },
     select: {
@@ -184,7 +195,12 @@ async function overviewOf(quarter: Quarter, now: Date) {
     id: chapter.id,
     name: chapter.name,
     planUpdatedAt: plan && planSaysSomething(plan) ? plan.publishedAt : null,
-    planDrafted: drafting.has(chapter.id),
+    planDrafted: Boolean(
+      startedDraft(
+        drafts.find((d) => d.nationalChapterId === chapter.id),
+        plan,
+      ),
+    ),
     status: reportStatus(quarter, chapter, startedReport(report), now),
     // A draft is read on its own page; its answers are unfinished, so they count nowhere.
     submitted: report?.submittedAt ? report : null,
@@ -209,7 +225,9 @@ export const adminChapterReportsRouter = {
   forChapter: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
     const now = new Date()
     const chapter = await readableChapter(context.access, input.chapterId)
-    const { current, draft } = await plansOf(prisma, chapter.id)
+    const plans = await plansOf(prisma, chapter.id)
+    const { current } = plans
+    const draft = startedDraft(plans.draft, current)
     const reports = await prisma.chapterReport.findMany({
       where: { nationalChapterId: chapter.id },
       select: { ...reportSelect, year: true, quarter: true },
@@ -220,6 +238,8 @@ export const adminChapterReportsRouter = {
         current && planSaysSomething(current)
           ? { publishedAt: current.publishedAt, updatedBy: current.updatedBy }
           : null,
+      /** Whether any version was ever published, even if the last one was empty. */
+      published: current !== null,
       draft: draft && { updatedAt: draft.updatedAt, updatedBy: draft.updatedBy },
       quarters: reportQuarters(now).map((q) => {
         const report = startedReport(
@@ -238,17 +258,23 @@ export const adminChapterReportsRouter = {
   /** A chapter's current plan, the draft of its next one, and every version published. */
   plan: staffProcedure.input(chapterInput).handler(async ({ input, context }) => {
     const chapter = await readableChapter(context.access, input.chapterId)
-    const published = await prisma.chapterPlan.findMany({
-      where: { nationalChapterId: chapter.id, publishedAt: { not: null } },
-      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, publishedAt: true, updatedBy: { select: { name: true } } },
-    })
-    return { chapter, ...(await plansOf(prisma, chapter.id)), history: published }
+    // One snapshot, so that a publish meanwhile shows in all three or in none.
+    return prisma.$transaction(
+      async (tx) => {
+        const history = await tx.chapterPlan.findMany({
+          where: { nationalChapterId: chapter.id, publishedAt: { not: null } },
+          orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, publishedAt: true, updatedBy: { select: { name: true } } },
+        })
+        return { chapter, ...(await plansOf(tx, chapter.id)), history }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    )
   }),
 
   /** One version of a chapter's plan, published or the draft. */
   planVersion: staffProcedure
-    .input(chapterInput.extend({ versionId: z.number().int() }))
+    .input(chapterInput.extend({ versionId: id }))
     .handler(async ({ input, context }) => {
       const chapter = await readableChapter(context.access, input.chapterId)
       const version = await prisma.chapterPlan.findFirst({
