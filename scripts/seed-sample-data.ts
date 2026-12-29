@@ -347,6 +347,14 @@ export async function seedSampleProjects(now: Date = new Date()): Promise<boolea
   })
 }
 
+/** A refused connection to a host with several addresses is an AggregateError with no message. */
+function describeError(err: unknown): unknown {
+  if (!(err instanceof Error)) return err
+  if ((err as NodeJS.ErrnoException).code !== 'ECONNREFUSED') return err.message
+  const { host } = new URL(resolveDbUrl())
+  return `Cannot connect to Postgres at ${host}. Is it running? \`docker compose up -d\` starts one.`
+}
+
 async function main(): Promise<void> {
   assertLocalDatabase(resolveDbUrl())
   await migrateAndSeedDevAccounts(SAMPLE_ACCOUNTS)
@@ -366,7 +374,7 @@ async function main(): Promise<void> {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
     .catch((err) => {
-      logger.error(err instanceof Error ? err.message : err)
+      logger.error(describeError(err))
       process.exitCode = 1
     })
     .finally(() => prisma.$disconnect())

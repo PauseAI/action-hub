@@ -78,6 +78,16 @@ describe('npm run seed-sample-data', () => {
     },
     SCRATCH_TEST_TIMEOUT_MS,
   )
+
+  it(
+    'says to start Postgres when nothing is listening',
+    async () => {
+      await expect(runScript('postgresql://u:p@localhost:1/db')).rejects.toMatchObject({
+        stdout: expect.stringContaining('Cannot connect to Postgres at localhost:1'),
+      })
+    },
+    SCRATCH_TEST_TIMEOUT_MS,
+  )
 })
 
 describe('assertLocalDatabase', () => {
