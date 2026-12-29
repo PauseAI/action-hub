@@ -15,6 +15,7 @@ import ReportStatusBadge from '@/components/ReportStatusBadge'
 import { P } from '@/components/Text'
 import {
   NO_NAMES_NOTICE,
+  REPORTING_GUIDANCE,
   REPORT_NUMBERS,
   REPORT_TEXTS,
   type ReportAnswers,
@@ -164,6 +165,14 @@ function ReportForm({
         })
       }}
     >
+      <details className={`card ${SECTION_CARD} mb-5`}>
+        <summary className="cursor-pointer font-bold">How to report well</summary>
+        <ul className="mt-3 mb-0 pl-5 list-disc grid gap-1.5">
+          {REPORTING_GUIDANCE.map((point) => (
+            <li key={point}>{point}</li>
+          ))}
+        </ul>
+      </details>
       <P>
         Leave blank any number you do not have; enter 0 only when it was none. Estimates are fine if
         you mark them. A partial report is better than none. {NO_NAMES_NOTICE}

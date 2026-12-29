@@ -68,7 +68,7 @@ describe('a chapter plan', () => {
     const { plan } = await reportsAs(deputy).plan({ chapterId })
     expect(plan).toMatchObject({
       missionFit: 'Summit host',
-      countryContext: 'One\nTwo',
+      countryContext: 'One\n\nTwo',
       risks: null,
       updatedBy: { name: 'Lea Lead' },
     })
