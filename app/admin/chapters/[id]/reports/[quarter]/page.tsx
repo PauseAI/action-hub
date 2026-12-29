@@ -84,7 +84,7 @@ function ReportAnswersView({ report }: { report: Report }) {
         <dl className="m-0 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {REPORT_NUMBERS.map((q) => (
             <div key={q.key}>
-              <dt className="font-medium">{q.label}</dt>
+              <dt className="font-bold">{q.label}</dt>
               <dd className="m-0">
                 {report?.[q.key] ?? <span className="text-text-light">Not given</span>}
                 {report?.estimated.includes(q.key) && ' (estimate)'}

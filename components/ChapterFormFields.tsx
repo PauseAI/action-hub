@@ -99,7 +99,7 @@ export function TextAnswer({
 }) {
   return (
     <div className="mb-5">
-      <dt className="font-medium">{label}</dt>
+      <dt className="font-bold">{label}</dt>
       <dd className="m-0 whitespace-pre-line wrap-break-word">
         {value ?? <span className="text-text-light">Not answered</span>}
       </dd>
