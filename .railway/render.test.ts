@@ -31,6 +31,9 @@ async function onRailway(address: string): Promise<ServiceNode> {
   return ((await graph).resources as ServiceNode[]).find((r) => r.address === address)!
 }
 
+/** Variables render.yaml sets to a fixed `'true'`: switches for the standby, never secrets. */
+const STANDBY_FLAGS = ['actionhub-cron CRON_URL_REQUIRED']
+
 // The standby only helps if it runs what production runs, so each check reads Railway's side
 // from .railway/railway.ts rather than repeating it.
 describe('render.yaml', () => {
@@ -56,13 +59,17 @@ describe('render.yaml', () => {
       [...(await names('service.web')), 'RAILWAY_ENVIRONMENT_NAME'].sort(),
     )
     expect(keys(render('actionhub-cron'))).toEqual(
-      [...(await names('service.Cron for digest')), 'CRON_URL'].sort(),
+      [...(await names('service.Cron for digest')), 'CRON_URL', 'CRON_URL_REQUIRED'].sort(),
     )
   })
 
-  it('holds no values: each variable is entered, generated or referenced', () => {
+  it("holds no values but the standby's own flags: each variable is entered, generated or referenced", () => {
     for (const service of blueprint.services) {
       for (const v of service.envVars) {
+        if (STANDBY_FLAGS.includes(`${service.name} ${v.key}`)) {
+          expect(v.value, `${service.name} ${v.key}`).toBe('true')
+          continue
+        }
         expect(v, `${service.name} ${v.key}`).not.toHaveProperty('value')
         const entered = v.sync === false
         const derived = v.generateValue === true || 'fromDatabase' in v || 'fromService' in v

@@ -9,6 +9,7 @@ import {
 import { emails } from '@/test/fakes/email'
 import { prisma } from '@/lib/prisma'
 import { suppressAddresses, suppressionKey } from '@/lib/email-suppression'
+import { TOMBSTONE } from '@/lib/tombstone'
 import { runApplicationsAnonymisationJob, runApplicationsSummaryJob } from './applications'
 
 describe('runApplicationsSummaryJob', () => {
@@ -50,5 +51,19 @@ describe('runApplicationsAnonymisationJob', () => {
     expect(await prisma.emailSuppression.findMany({ select: { emailHash: true } })).toEqual([
       { emailHash: suppressionKey(unconfirmed.email!) },
     ])
+  })
+
+  it('leaves the same tombstone as account deletion', async () => {
+    const applicant = await createVolunteer({
+      approvalStatus: 'rejected',
+      rejectedAt: new Date('2020-01-01T00:00:00Z'),
+      suspensionReason: 'rude',
+      contactPreference: 'signal',
+      timeZone: 'Europe/Berlin',
+    })
+    await runApplicationsAnonymisationJob()
+    expect(await prisma.volunteer.findUniqueOrThrow({ where: { id: applicant.id } })).toMatchObject(
+      TOMBSTONE,
+    )
   })
 })

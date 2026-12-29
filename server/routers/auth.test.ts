@@ -887,7 +887,60 @@ describe('deleteAccount and chapters', () => {
   })
 })
 
+/** Every text, varchar and jsonb column in the database that holds `value`, as `table.column`. */
+async function columnsHolding(value: string): Promise<string[]> {
+  const columns = await prisma.$queryRaw<Array<{ table_name: string; column_name: string }>>`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND data_type IN ('text', 'character varying', 'jsonb', 'ARRAY')
+  `
+  const found: string[] = []
+  for (const { table_name, column_name } of columns) {
+    const [{ n }] = await prisma.$queryRawUnsafe<Array<{ n: number }>>(
+      `SELECT count(*)::int AS n FROM "${table_name}" WHERE "${column_name}"::text ILIKE $1`,
+      `%${value}%`,
+    )
+    if (n) found.push(`${table_name}.${column_name}`)
+  }
+  return found
+}
+
 describe('deleteAccount', () => {
+  it('leaves their address and name nowhere it put them: their account, their deletion request, and the notifications about it', async () => {
+    const name = 'Ottoline Quarrington'
+    const email = 'ottoline.quarrington@example.com'
+    const me = await createVolunteer({
+      name,
+      email,
+      applicationMessage: `I'm ${name}, write to ${email}`,
+      applicationAdminNotes: `${name} seemed keen`,
+      applicationApplicantNotes: `Reach me at ${email}`,
+      suspensionReason: `${name} was rude`,
+      contactPreference: 'signal',
+      timeZone: 'Europe/Berlin',
+    })
+    const owner = await createVolunteer()
+    const project = await createProject({ assigneeId: owner.id, status: 'in_progress' })
+    await createQuickTask({
+      contextProjectId: project.id,
+      assigneeId: me.id,
+      status: 'in_progress',
+    })
+    await createProject({ assigneeId: me.id, status: 'in_progress' })
+
+    await clientAs(me).auth.deleteAccount({ password: TEST_PASSWORD })
+
+    expect(await columnsHolding(email)).toEqual([])
+    expect(await columnsHolding(name)).toEqual([])
+    expect(
+      await prisma.volunteer.findUniqueOrThrow({
+        where: { id: me.id },
+        select: { contactPreference: true, timeZone: true },
+      }),
+    ).toEqual({ contactPreference: null, timeZone: null })
+    await vi.waitFor(() => expect(emails.lastTo(owner.email!).html).not.toContain(name))
+  })
+
   it('takes them off Global Onboarding, with the Luma address they gave', async () => {
     const me = await createOnboardingMember('DEPUTY')
     await prisma.onboardingMember.update({
@@ -975,9 +1028,7 @@ describe('deleteAccount', () => {
     const ownerNotes = await prisma.notification.findMany({
       where: { volunteerId: owner.id, type: 'account_deleted_impact' },
     })
-    expect(ownerNotes.map((n) => n.body)).toEqual([
-      `2 tasks in '${p1.title}' assigned to Leaver need a new assignee.`,
-    ])
+    expect(ownerNotes.map((n) => n.body)).toEqual([`2 tasks in '${p1.title}' need a new assignee.`])
     expect(
       await prisma.notification.count({
         where: { volunteerId: noEmailOwner.id, type: 'account_deleted_impact' },
