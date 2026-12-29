@@ -180,7 +180,7 @@ function PlanForm({ plans: { chapter, current, draft } }: { plans: Plans }) {
         title="Publish these changes?"
         body={
           <>
-            <ul className="mt-0 pl-5 list-disc">
+            <ul className="mt-0 mb-3 pl-5 list-disc">
               {changes.map((c) => (
                 <li key={c.key}>
                   {c.label}: {c.change}
