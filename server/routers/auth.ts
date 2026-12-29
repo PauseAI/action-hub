@@ -53,11 +53,13 @@ import {
 } from '@/generated/prisma/enums'
 import { audit } from '@/lib/chapter-roles'
 import { withdrawInvitesBy } from '@/lib/team-invites'
+import { TOMBSTONE } from '@/lib/tombstone'
 
 // Google sign-in is stubbed when asked, or when no client id is set outside production.
 const stubGoogle = () => env.STUB_GOOGLE || (!env.GOOGLE_CLIENT_ID && env.NODE_ENV !== 'production')
 
-async function sendAccountDeletionNotifications(deletedId: number, deletedName: string) {
+/** Tells whoever must reassign their work, without naming them: the notification outlives the account. */
+async function sendAccountDeletionNotifications(deletedId: number) {
   const taskRows = await prisma.$queryRaw<
     Array<{
       owner_id: number
@@ -135,11 +137,11 @@ async function sendAccountDeletionNotifications(deletedId: number, deletedName: 
   const { sendProjectNotificationEmail } = await import('@/lib/email')
   for (const [recipientId, r] of Object.entries(recipients)) {
     const allProjects = [...r.taskProjects, ...r.ownerlessProjects]
-    const title = `${deletedName} has deleted their account`
+    const title = 'A member has deleted their account'
     const items = [
       ...r.taskProjects.map((p) => ({
         title,
-        body: `${p.taskCount} ${p.taskCount === 1 ? 'task' : 'tasks'} in '${p.projectTitle}' assigned to ${deletedName} need a new assignee.`,
+        body: `${p.taskCount} ${p.taskCount === 1 ? 'task' : 'tasks'} in '${p.projectTitle}' need a new assignee.`,
         link: `/projects/${p.projectId}`,
       })),
       ...r.ownerlessProjects.map((p) => ({
@@ -148,7 +150,7 @@ async function sendAccountDeletionNotifications(deletedId: number, deletedName: 
         link: `/projects/${p.projectId}`,
       })),
     ]
-    const msgParts = [html`<p><strong>${deletedName}</strong> has deleted their account.</p>`]
+    const msgParts = [html`<p>A member has deleted their account.</p>`]
     if (r.taskProjects.length)
       msgParts.push(
         html`<p>The following tasks need a new assignee:</p>
@@ -782,13 +784,9 @@ export const authRouter = {
         throw new ORPCError('BAD_REQUEST', { message: 'Password is incorrect' })
       }
       await prisma.deletionRequest.create({
-        data: {
-          volunteerId: context.volunteer.id,
-          volunteerEmail: context.volunteer.email,
-          status: 'completed',
-        },
+        data: { volunteerId: context.volunteer.id, status: 'completed' },
       })
-      await sendAccountDeletionNotifications(context.volunteer.id, context.volunteer.name)
+      await sendAccountDeletionNotifications(context.volunteer.id)
       await revokeAccess(context.volunteer.id)
       await withdrawInvitesBy(prisma, context.volunteer.id)
       // Only an address they proved is theirs: anyone can sign up with someone else's.
@@ -797,21 +795,7 @@ export const authRouter = {
       }
       await prisma.volunteer.update({
         where: { id: context.volunteer.id },
-        data: {
-          name: '[Deleted User]',
-          email: null,
-          bio: null,
-          discordHandle: null,
-          signalNumber: null,
-          whatsappNumber: null,
-          contactNotes: null,
-          location: null,
-          otherSkills: null,
-          authToken: null,
-          passwordHash: null,
-          deletedAt: new Date(),
-          updatedAt: new Date(),
-        },
+        data: { ...TOMBSTONE, deletedAt: new Date(), updatedAt: new Date() },
       })
       await prisma.volunteerSkill.deleteMany({ where: { volunteerId: context.volunteer.id } })
       await prisma.profilePicture.deleteMany({ where: { volunteerId: context.volunteer.id } })

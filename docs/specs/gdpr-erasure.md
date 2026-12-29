@@ -517,6 +517,10 @@ No email is sent by any of this. The reply goes from the privacy mailbox, by han
 
 ## Plan
 
+Only PR 0 is being built now. Harry decided on 29 Dec 2026 that PRs 1 to 6 wait until erasure
+requests come in often enough to need them; until then requests are handled by hand from the
+playbook.
+
 Small PRs, each usable on its own. Requests that arrive before PR 3 lands are handled by hand from
 the playbook. Once PR 1 lands, each one handled by hand in Action Hub is recorded with **Record a
 manual erasure**, so replay covers it.

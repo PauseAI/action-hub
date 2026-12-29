@@ -5,6 +5,7 @@ import { sendPendingApplicationsSummaryEmail } from '@/lib/email'
 import { APPLICATION_ANONYMISATION_MS } from '@/lib/applications'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 import { hashEmail } from '@/lib/auth'
+import { TOMBSTONE } from '@/lib/tombstone'
 
 function startOfToday(): Date {
   const now = new Date()
@@ -99,24 +100,7 @@ export async function runApplicationsAnonymisationJob(): Promise<Record<string, 
 
     await prisma.volunteer.update({
       where: { id: v.id },
-      data: {
-        name: '[Deleted User]',
-        email: null,
-        bio: null,
-        discordHandle: null,
-        signalNumber: null,
-        whatsappNumber: null,
-        contactNotes: null,
-        location: null,
-        otherSkills: null,
-        authToken: null,
-        passwordHash: null,
-        applicationMessage: null,
-        applicationAdminNotes: null,
-        applicationApplicantNotes: null,
-        deletedAt: new Date(),
-        updatedAt: new Date(),
-      },
+      data: { ...TOMBSTONE, deletedAt: new Date(), updatedAt: new Date() },
     })
 
     anonymised++
