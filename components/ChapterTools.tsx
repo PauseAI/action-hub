@@ -37,7 +37,7 @@ export default function ChapterTools({ chapterId }: { chapterId: number }) {
             const answer = tools.find((t) => t.purpose === purpose.key)?.answer
             return (
               <div key={purpose.key} className="wrap-break-word min-w-0">
-                <dt className="font-medium">{purpose.label}</dt>
+                <dt className="font-bold">{purpose.label}</dt>
                 <dd className="m-0">
                   {!answer ? (
                     <span className="text-text-light">Not answered</span>
