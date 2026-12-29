@@ -144,7 +144,7 @@ export const REPORT_NUMBERS = [
   {
     key: 'decisionMakerEmails',
     label: 'Emails sent to decision makers',
-    definition: `Emails to decision makers from your chapter or its supporters, sent by hand or through a campaign tool. ${DECISION_MAKERS}`,
+    definition: `Emails to decision makers that came from your chapter's work, however they were sent: by hand, by supporters or through a campaign tool. Count them the same way each quarter. ${DECISION_MAKERS}`,
   },
   {
     key: 'mediaHits',
@@ -169,7 +169,7 @@ export const REPORT_NUMBERS = [
 /** How to fill in a report, shown folded away at the top of its form. */
 export const REPORTING_GUIDANCE = [
   'We ask so that we can see progress across countries, learn what works, support chapters better, and give funders and partners accurate figures.',
-  'Use the same definitions and quarter dates each time.',
+  'The numbers show your chapter\'s growth, not how you compare with other chapters. Count the same way each quarter, and if you change how you count something, say so under "Anything else".',
   'Estimates are fine if you tick "Estimate". Do not round up to look better.',
   'Where you can, link to evidence, such as press coverage or event photos, under "Anything else".',
   'If you are stuck or running late, tell Global early. A partial report is better than none.',
