@@ -1,8 +1,9 @@
+import { execSync } from 'node:child_process'
 import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto'
-import type { Client } from 'pg'
-import { resolveDbUrl } from '../lib/db-url'
+import { Client } from 'pg'
+import { libpqUrl, resolveDbUrl } from '../lib/db-url'
 import { MADE_UP_CHAPTERS, seedMadeUpForms } from './made-up-chapters'
-import { assertDisposable } from './disposable-db'
+import { assertDisposable, claimDisposable } from './disposable-db'
 
 export function makePasswordHash(password: string): string {
   const salt = randomBytes(32)
@@ -187,4 +188,24 @@ export async function seedDevAccounts(
     await seedMadeUpForms(db, madeUp, chapter.id, leadId)
     if (withSessions) await upsertDevSession(db, leadId, email)
   }
+}
+
+async function withClient(fn: (db: Client) => Promise<void>): Promise<void> {
+  const client = new Client({ connectionString: libpqUrl(resolveDbUrl()) })
+  await client.connect()
+  try {
+    await fn(client)
+  } finally {
+    await client.end()
+  }
+}
+
+/** Marks an empty database disposable, migrates it, and seeds the dev accounts. */
+export async function migrateAndSeedDevAccounts(counts?: DevAccountCounts): Promise<void> {
+  await withClient((db) => claimDisposable(db, 'seed dev accounts into it'))
+  execSync('npx prisma migrate deploy', {
+    stdio: 'inherit',
+    env: { ...process.env, CHECKPOINT_DISABLE: '1' },
+  })
+  await withClient((db) => seedDevAccounts(db, counts))
 }

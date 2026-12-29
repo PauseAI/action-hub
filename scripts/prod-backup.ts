@@ -202,7 +202,7 @@ export async function downloadNewestDump(
   const secret = env.BACKUP_B2_READ_SECRET
   if (!keyId || !secret) {
     throw new Error(
-      'BACKUP_B2_READ_KEY_ID and BACKUP_B2_READ_SECRET must hold the bucket\'s read-only key (Psono: "actionhub-backup-read"), or pass --file with a dump you downloaded.',
+      'BACKUP_B2_READ_KEY_ID and BACKUP_B2_READ_SECRET must hold the bucket\'s read-only key (Psono: "ActionHub - B2 Backup Read Key"), or pass --file with a dump you downloaded.',
     )
   }
   const b2 = new B2Reader(keyId, secret, env.BACKUP_B2_BUCKET || DEFAULT_BUCKET, fetchFn)
