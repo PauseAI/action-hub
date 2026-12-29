@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   const identity = readAgeIdentity()
   if (!identity) {
     logger.error(
-      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "Action Hub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold an identity the dumps are encrypted to. Add one to '${envFile}' or export it.`,
+      `BACKUP_AGE_IDENTITY_FILE must name a file holding Action Hub's age identity (Psono: "ActionHub - Object Storage (R2, B2, S3) Backup Encryption Key"), or BACKUP_AGE_IDENTITY hold an identity the dumps are encrypted to. Add one to '${envFile}' or export it.`,
     )
     process.exit(1)
   }
