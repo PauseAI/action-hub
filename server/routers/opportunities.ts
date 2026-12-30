@@ -21,7 +21,7 @@ const INCLUDE = {
     orderBy: { country: { name: 'asc' } },
   },
   // Each chapter's latest only.
-  responses: { include: ANSWERED_BY, orderBy: [...NEWEST_FIRST], distinct: ['nationalChapterId'] },
+  responses: { include: ANSWERED_BY, orderBy: NEWEST_FIRST, distinct: ['nationalChapterId'] },
 } satisfies Prisma.OpportunityInclude
 
 type Row = Omit<Prisma.OpportunityGetPayload<{ include: typeof INCLUDE }>, 'guide'>
@@ -139,7 +139,7 @@ export const opportunitiesRouter = {
       const versions = await prisma.opportunityResponse.findMany({
         where: input,
         include: ANSWERED_BY,
-        orderBy: [...NEWEST_FIRST],
+        orderBy: NEWEST_FIRST,
       })
       return versions.map(presentAnswer)
     }),

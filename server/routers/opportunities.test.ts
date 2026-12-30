@@ -220,6 +220,26 @@ describe('answering', () => {
     ])
   })
 
+  it('goes by the order answers were saved in, whatever the clock said', async () => {
+    const opportunityId = await add()
+    const { id } = await prisma.opportunityResponse.create({
+      data: {
+        opportunityId,
+        nationalChapterId: ireland.id,
+        status: 'DOING',
+        createdAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await lead.opportunities.answer({
+      opportunityId,
+      chapterId: ireland.id,
+      basedOn: id,
+      status: 'DONE',
+    })
+    expect(await current(opportunityId, ireland.id)).toMatchObject({ status: 'DONE' })
+    expect((await history(opportunityId)).map(([, status]) => status)).toEqual(['DONE', 'DOING'])
+  })
+
   it('refuses an answer made from an out-of-date one', async () => {
     const opportunityId = await add()
     const irish = { opportunityId, chapterId: ireland.id }

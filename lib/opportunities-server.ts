@@ -186,11 +186,13 @@ export function updateOpportunity(id: number, patch: z.output<typeof Opportunity
   })
 }
 
-/** Newest first: a chapter's first row in this order is its latest. */
-export const NEWEST_FIRST = [
-  { createdAt: 'desc' },
-  { id: 'desc' },
-] as const satisfies Prisma.OpportunityResponseOrderByWithRelationInput[]
+/**
+ * Newest first: a chapter's first row in this order is its latest. By id, given out while the
+ * opportunity is locked, as two servers' clocks can disagree.
+ */
+export const NEWEST_FIRST = {
+  id: 'desc',
+} as const satisfies Prisma.OpportunityResponseOrderByWithRelationInput
 
 export const AnswerSchema = z.object({
   opportunityId: z.number().int(),
@@ -227,9 +229,6 @@ export function answerOpportunity(
         message: 'Someone else has changed this answer. Reload to see it, then try again.',
       })
     }
-    // Timed here rather than by the column's default, so the time is taken inside the lock.
-    await tx.opportunityResponse.create({
-      data: { ...answer, status, note, respondedById, createdAt: new Date() },
-    })
+    await tx.opportunityResponse.create({ data: { ...answer, status, note, respondedById } })
   })
 }
