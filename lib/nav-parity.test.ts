@@ -8,6 +8,7 @@ import {
   isApprovedMember,
   isConfirmedMember,
   isGlobalAdminUser,
+  isOpportunitiesUser,
   isStaffUser,
 } from '@/lib/hooks/auth'
 import { canSendCalls } from '@/lib/permissions'
@@ -65,6 +66,7 @@ const GATES: [RegExp, string, (me: Me) => boolean][] = [
   [/useRequireApproved\(\)/, 'approved', isApprovedMember],
   [/useRequireConfirmed\(\)/, 'confirmed', isConfirmedMember],
   [/useRequireStaff\(\)/, 'staff', isStaffUser],
+  [/useRequireOpportunities\(\)/, 'has Opportunities', isOpportunitiesUser],
   [/useRequireAdmin\(\)/, 'global admin', isGlobalAdminUser],
   [/Boolean\(user && canSendCalls\(user\)\)/, 'sends calls', canSendCalls],
   [

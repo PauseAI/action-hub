@@ -1,4 +1,8 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import {
+  OPPORTUNITIES_OPEN_TO_CHAPTERS,
+  setOpportunitiesOpenToChapters,
+} from '@/lib/opportunities-launch'
 import { prisma } from '@/lib/prisma'
 import {
   chapterFor,
@@ -8,6 +12,7 @@ import {
   createCoordinator,
   createMember,
 } from '@/test/factories'
+import { globalAdminEmail } from '@/test/admin-emails'
 import { clientAs } from '@/test/rpc'
 
 const forbidden = { code: 'FORBIDDEN' }
@@ -49,6 +54,34 @@ beforeAll(async () => {
 
 const add = async (overrides: Partial<NewOpportunity> = {}) =>
   (await admin.admin.opportunities.create({ ...consultation, ...overrides })).id
+
+beforeEach(() => setOpportunitiesOpenToChapters(true))
+afterEach(() => setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS))
+
+describe('before chapters have it', () => {
+  it('is open to global admins alone, one who runs a chapter included', async () => {
+    setOpportunitiesOpenToChapters(false)
+    const opportunityId = await add()
+    const answer = { opportunityId, chapterId: ireland.id, basedOn: null, status: 'DOING' } as const
+    for (const person of [lead, deputy]) {
+      await expect(person.opportunities.list({})).rejects.toMatchObject(forbidden)
+      await expect(person.opportunities.getById({ id: opportunityId })).rejects.toMatchObject(
+        forbidden,
+      )
+      await expect(person.opportunities.answerHistory({ opportunityId })).rejects.toMatchObject(
+        forbidden,
+      )
+      await expect(person.opportunities.answer(answer)).rejects.toMatchObject(forbidden)
+    }
+    const spain = await chapterFor('Spain')
+    const runsSpain = clientAs(
+      await createChapterLead(spain, { isAdmin: true, email: globalAdminEmail(400) }),
+    )
+    const id = await add({ countries: ['Spain'] })
+    expect((await runsSpain.opportunities.list({}))[0]).toMatchObject({ id, relevance: 'own' })
+    await runsSpain.opportunities.answer({ ...answer, chapterId: spain.id })
+  })
+})
 
 describe('who may use opportunities', () => {
   it('shows them to staff and global admins only', async () => {

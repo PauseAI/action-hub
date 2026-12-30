@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
 import { NO_ACCESS } from '@/lib/chapter-access'
 import {
   allLinks,
@@ -9,6 +9,10 @@ import {
   type NavMemberships,
   type NavUser,
 } from '@/lib/nav'
+import {
+  OPPORTUNITIES_OPEN_TO_CHAPTERS,
+  setOpportunitiesOpenToChapters,
+} from '@/lib/opportunities-launch'
 
 const UK = { id: 7, name: 'United Kingdom' }
 
@@ -62,7 +66,25 @@ const CHAPTER_LINKS = [
   'Roles and permissions',
 ]
 
+describe('Opportunities', () => {
+  afterEach(() => setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS))
+
+  it('is in the menu of global admins, and of leads and deputies once chapters have it', () => {
+    const shown = () =>
+      (['member', 'lead', 'deputy', 'globalAdmin'] as const).filter((role) =>
+        labels(navFor(ROLES[role], none, {}), 'chapter').includes('Opportunities'),
+      )
+    setOpportunitiesOpenToChapters(false)
+    expect(shown()).toEqual(['globalAdmin'])
+    setOpportunitiesOpenToChapters(true)
+    expect(shown()).toEqual(['lead', 'deputy', 'globalAdmin'])
+  })
+})
+
 describe('navFor', () => {
+  beforeEach(() => setOpportunitiesOpenToChapters(true))
+  afterEach(() => setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS))
+
   it("gives a member their own work and nothing they don't hold", () => {
     const nav = navFor(ROLES.member, none, {})
     expect(titles(nav)).toEqual([null])

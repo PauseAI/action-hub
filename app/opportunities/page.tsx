@@ -14,8 +14,8 @@ import OpportunityAnswer, { answersFor } from '@/components/OpportunityAnswer'
 import OpportunityFacts from '@/components/OpportunityFacts'
 import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
-import { useRequireStaff } from '@/lib/hooks/auth'
-import { dueSoonLabel, isPickedUp, todayUtc } from '@/lib/opportunities'
+import { useRequireOpportunities } from '@/lib/hooks/auth'
+import { compareByDate, dueSoonLabel, isPickedUp, todayUtc } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
@@ -85,12 +85,14 @@ function Group({
 
 /**
  * What chapters can act on. Someone who runs a chapter sees their country's first, then those for
- * every chapter, then the rest; a global admin who runs none sees one list by date.
+ * every chapter, then the rest; a global admin sees one list by date. A global admin who also runs a
+ * chapter can switch between the two.
  */
 export default function OpportunitiesPage() {
-  const { user, loading } = useRequireStaff()
+  const { user, loading } = useRequireOpportunities()
   const show = useFilterOptions(SHOW, 'current')
   const [elsewhere, setElsewhere] = useState(false)
+  const [seenAs, setSeenAs] = useState<'chapter' | 'global'>('chapter')
   const past = show.value === 'past'
   const { data, isLoading, isError, refetch } = useQuery({
     ...orpc.opportunities.list.queryOptions({ input: { past } }),
@@ -103,8 +105,10 @@ export default function OpportunitiesPage() {
     (o) =>
       show.value !== 'unclaimed' || (dueSoonLabel(o.nextDate, today) !== null && !isPickedUp(o)),
   )
-  const answerers = answersFor(user)
-  const chapter = user.access.role ? user.chapter : null
+  const runs = user.access.role ? user.chapter : null
+  const chapter = seenAs === 'chapter' ? runs : null
+  // Seen as a chapter, a card offers what its lead or deputies would see.
+  const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
   const of = (relevance: Opportunity['relevance']) => shown.filter((o) => o.relevance === relevance)
   const others = of('other')
 
@@ -118,8 +122,21 @@ export default function OpportunitiesPage() {
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
         are doing, so others can see who is on what.
       </P>
-      <div className="max-w-md">
+      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <FilterDropdown id="opportunities-show" label="Show" ariaLabel="Show" {...show} />
+        {runs && user.access.globalAdmin && (
+          <FilterDropdown
+            id="opportunities-seen-as"
+            label="See it as"
+            ariaLabel="See it as"
+            value={seenAs}
+            onChange={setSeenAs}
+            options={[
+              { value: 'chapter', label: `${runs.name}'s lead or deputy` },
+              { value: 'global', label: 'A global admin' },
+            ]}
+          />
+        )}
       </div>
       {isLoading ? (
         <P role="status" className="mt-6 text-text-light">
@@ -163,7 +180,9 @@ export default function OpportunitiesPage() {
         <Group
           id="every-opportunity"
           title={past ? 'Latest first' : 'Soonest first'}
-          opportunities={shown}
+          opportunities={
+            past ? shown : shown.toSorted((a, b) => compareByDate(a.nextDate, b.nextDate))
+          }
           answerers={answerers}
         />
       )}

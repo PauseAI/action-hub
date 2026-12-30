@@ -3,6 +3,10 @@ import { promisify } from 'node:util'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Client } from 'pg'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
+import {
+  OPPORTUNITIES_OPEN_TO_CHAPTERS,
+  setOpportunitiesOpenToChapters,
+} from '@/lib/opportunities-launch'
 import { prisma } from '@/lib/prisma'
 import { SCRATCH_TEST_TIMEOUT_MS, withScratchDb } from '@/test/pg'
 import { clientAs } from '@/test/rpc'
@@ -27,7 +31,10 @@ const runScript = (url: string, env: Record<string, string> = {}) =>
 const countTables = async (db: Client) =>
   (await db.query(`SELECT 1 FROM pg_tables WHERE schemaname = 'public'`)).rows.length
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS)
+})
 
 describe('npm run seed-sample-data', () => {
   it(
@@ -138,7 +145,8 @@ describe('seedSampleProjects', () => {
     expect(home.attention.map((a) => a.kind).sort()).toEqual(['applicants', 'submission'])
   })
 
-  it('gives the lead opportunities, soonest first, one of them taken on by PauseAI Global', async () => {
+  it('gives the UK opportunities, soonest first, one of them taken on by PauseAI Global', async () => {
+    setOpportunitiesOpenToChapters(true)
     const listed = await (await signIn('lead')).opportunities.list({})
     expect(listed.map((o) => [o.title, o.relevance, o.responses.length])).toEqual([
       ['Example AI strategy consultation', 'own', 1],

@@ -3,6 +3,8 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
+import type { ChapterAccess } from '@/lib/chapter-access'
+import { mayUseOpportunities } from '@/lib/opportunities-launch'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 
 /** Approved, or an admin: past the approval gate that keeps applicants to Home. */
@@ -14,7 +16,7 @@ type Gated = {
   approvalStatus: string
   isAdmin: boolean
   emailConfirmed: boolean
-  access: { globalAdmin: boolean; role: string | null }
+  access: ChapterAccess
 }
 
 /** Past useRequireConfirmed: approved, with the email proven (admins need not). */
@@ -24,6 +26,10 @@ export const isConfirmedMember = (user: Gated | null) =>
 /** Past useRequireStaff: a global admin, or a chapter's lead or deputy. */
 export const isStaffUser = (user: Gated | null) =>
   Boolean(user && (user.access.globalAdmin || user.access.role))
+
+/** Past useRequireOpportunities. */
+export const isOpportunitiesUser = (user: Gated | null) =>
+  Boolean(user && mayUseOpportunities(user.access))
 
 /** Past useRequireAdmin. */
 export const isGlobalAdminUser = (user: Gated | null) => Boolean(user?.isAdmin)
@@ -93,14 +99,20 @@ export function useRequireAdmin() {
   return auth
 }
 
-/** For pages a chapter's lead or deputies may use as well as a global admin. */
-export function useRequireStaff() {
+/** For a page open only to those `admits` accepts; anyone else is sent away. */
+function useRequireRole(admits: (user: Gated | null) => boolean) {
   const router = useRouter()
   const auth = useAuth()
-  const isStaff = isStaffUser(auth.user)
+  const admitted = admits(auth.user)
   useEffect(() => {
     if (!auth.loading && !auth.user) router.replace('/login')
-    if (!auth.loading && auth.user && !isStaff) router.replace(NO_ACCESS_NOTICE_URL)
-  }, [auth.user, auth.loading, isStaff, router])
-  return { ...auth, user: isStaff ? auth.user : null }
+    if (!auth.loading && auth.user && !admitted) router.replace(NO_ACCESS_NOTICE_URL)
+  }, [auth.user, auth.loading, admitted, router])
+  return { ...auth, user: admitted ? auth.user : null }
 }
+
+/** For pages a chapter's lead or deputies may use as well as a global admin. */
+export const useRequireStaff = () => useRequireRole(isStaffUser)
+
+/** For the Opportunities pages (lib/opportunities-launch.ts). */
+export const useRequireOpportunities = () => useRequireRole(isOpportunitiesUser)

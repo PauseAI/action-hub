@@ -1,7 +1,11 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Volunteer } from '@/generated/prisma/client'
+import {
+  OPPORTUNITIES_OPEN_TO_CHAPTERS,
+  setOpportunitiesOpenToChapters,
+} from '@/lib/opportunities-launch'
 import { prisma } from '@/lib/prisma'
 import {
   chapterFor,
@@ -11,6 +15,7 @@ import {
   createMember,
   createOpportunity,
 } from '@/test/factories'
+import { globalAdminEmail } from '@/test/admin-emails'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
 import { queryClient, shouldRetry } from '@/lib/query-client'
@@ -36,6 +41,9 @@ beforeAll(async () => {
   lead = await createChapterLead(ireland, { name: 'Irish Lead' })
   deputy = await createChapterDeputy(ireland)
 })
+
+beforeEach(() => setOpportunitiesOpenToChapters(true))
+afterEach(() => setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS))
 
 const forCountry = (country: string, overrides: Parameters<typeof createOpportunity>[0] = {}) =>
   createOpportunity({
@@ -154,6 +162,42 @@ describe('the list', () => {
     await prisma.opportunity.deleteMany()
     await renderApp(<OpportunitiesPage />, { as: lead })
     expect(await screen.findByText('Nothing here right now')).toBeInTheDocument()
+  })
+
+  it('shows a global admin who runs a chapter both what its lead sees and the whole list', async () => {
+    setOpportunitiesOpenToChapters(false)
+    const spain = await chapterFor('Spain')
+    const both = await createChapterLead(spain, { isAdmin: true, email: globalAdminEmail(401) })
+    await forCountry('Spain', { title: 'Spanish hearing', actionDeadline: inDays(9) })
+    await createOpportunity({ title: 'Everyone, sooner', actionDeadline: inDays(2) })
+    await renderApp(<OpportunitiesPage />, { as: both })
+
+    const own = await card('Spanish hearing')
+    expect(own.closest('section')).toHaveAccessibleName('For Spain')
+    expect(
+      within(own)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label')),
+    ).toEqual(["Spain's answer"])
+    await userEvent.click(screen.getByRole('button', { name: 'See it as' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'A global admin' }))
+    const all = await card('Spanish hearing')
+    expect(all.closest('section')).toHaveAccessibleName('Soonest first')
+    expect(
+      within(all)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label')),
+    ).toEqual(["PauseAI Global's answer"])
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    expect(titles.indexOf('Everyone, sooner')).toBeLessThan(titles.indexOf('Spanish hearing'))
+  })
+
+  it('turns a lead away before chapters have it', async () => {
+    setOpportunitiesOpenToChapters(false)
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
+    )
   })
 
   it('turns a member away', async () => {

@@ -10,6 +10,7 @@ import { ensureChapter, makeChapterStaff } from '../actions/chapters'
 import { selectFilterDropdown } from '../actions/ui'
 import { createApiClient } from '../client'
 import { fake } from '../fake'
+import { OPPORTUNITIES_OPEN_TO_CHAPTERS } from '@/lib/opportunities-launch'
 
 // Kenya's chapter is this spec's alone.
 const COUNTRY = 'Kenya'
@@ -24,6 +25,7 @@ test.describe('Opportunities', () => {
     baseUrl,
     snap,
   }) => {
+    test.skip(!OPPORTUNITIES_OPEN_TO_CHAPTERS, 'Leads do not have Opportunities yet')
     const title = `Consultation on ${fake.projectTitle()}`
     const chapterId = await ensureChapter(baseUrl, COUNTRY)
     const lead = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
@@ -77,6 +79,51 @@ test.describe('Opportunities', () => {
     await expect(
       adminPage.getByRole('list', { name: 'History of answers' }).getByRole('listitem'),
     ).toHaveCount(2)
+  })
+
+  test('A global admin adds one and takes it on for PauseAI Global; a lead is turned away', async ({
+    adminPage,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    test.skip(OPPORTUNITIES_OPEN_TO_CHAPTERS, 'Leads have Opportunities')
+    const title = `Summit on ${fake.projectTitle()}`
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await adminPage.getByRole('link', { name: 'Add an opportunity' }).click()
+    await adminPage.getByLabel('Title').fill(title)
+    await adminPage.getByLabel('What it is and why it matters').fill('A made-up summit.')
+    await adminPage.getByLabel('Step-by-step guide').fill('## Steps\n\n- [ ] Register')
+    await adminPage.getByLabel('Act by').fill(inDays(9))
+    await selectFilterDropdown(adminPage, 'Add a country', COUNTRY)
+    await snap(adminPage, 'form filled in')
+    await adminPage.getByRole('button', { name: 'Add opportunity' }).click()
+    await expect(adminPage.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
+    await adminPage.getByRole('button', { name: `We're doing this: ${title}` }).click()
+    await expect(adminPage.getByRole('list', { name: 'Answers' })).toContainText('PauseAI Global', {
+      timeout: 10_000,
+    })
+    await adminPage.getByRole('link', { name: 'All opportunities' }).click()
+    await expect(adminPage.getByRole('button', { name: `Mark as done: ${title}` })).toBeVisible({
+      timeout: 10_000,
+    })
+    await snap(adminPage, 'list with an answer')
+
+    const chapterId = await ensureChapter(baseUrl, COUNTRY)
+    const lead = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
+    await makeChapterStaff(baseUrl, lead.id, chapterId, 'LEAD')
+    const leadPage = await signedInPage(browser, lead.token)
+    try {
+      await leadPage.goto(`${baseUrl}/admin`)
+      await expect(leadPage.getByRole('link', { name: 'Applications' }).first()).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(leadPage.getByRole('link', { name: 'Opportunities' })).toHaveCount(0)
+      await leadPage.goto(`${baseUrl}/opportunities`)
+      await expect(leadPage).toHaveURL(/\/projects/, { timeout: 10_000 })
+    } finally {
+      await leadPage.context().close()
+    }
   })
 
   test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {

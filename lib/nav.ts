@@ -5,6 +5,7 @@
  */
 import type { ChapterAccess } from '@/lib/chapter-access'
 import { isApprovedMember, isConfirmedMember, isGlobalAdminUser } from '@/lib/hooks/auth'
+import { mayUseOpportunities } from '@/lib/opportunities-launch'
 import { canSendCalls } from '@/lib/permissions'
 import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
@@ -241,7 +242,9 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
     staffOnly: true,
     links: [
       { href: '/admin', label: 'Overview', icon: 'overview' },
-      { href: '/opportunities', label: 'Opportunities', icon: 'opportunities' },
+      ...(mayUseOpportunities(access)
+        ? [{ href: '/opportunities', label: 'Opportunities', icon: 'opportunities' } as const]
+        : []),
       {
         href: '/admin/applications',
         label: 'Applications',

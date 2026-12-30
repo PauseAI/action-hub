@@ -16,7 +16,7 @@ import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
 import TextLink from '@/components/TextLink'
 import { formatDateTime } from '@/lib/format-date'
-import { useRequireStaff } from '@/lib/hooks/auth'
+import { useRequireOpportunities } from '@/lib/hooks/auth'
 import { ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
@@ -63,7 +63,7 @@ function AnswerHistory({ opportunityId }: { opportunityId: number }) {
 
 export default function OpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number(use(params).id)
-  const { user, loading } = useRequireStaff()
+  const { user, loading } = useRequireOpportunities()
   const {
     data: o,
     isLoading,
