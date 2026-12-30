@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { compareByDate, isPast, nextDate, type OpportunityDates } from './opportunities'
+import {
+  compareByDate,
+  dateLines,
+  dueSoonLabel,
+  isPast,
+  nextDate,
+  type OpportunityDates,
+} from './opportunities'
 
 const today = '2027-02-10'
 const dates = (overrides: Partial<OpportunityDates>): OpportunityDates => ({
@@ -41,5 +48,29 @@ describe('compareByDate', () => {
   it('puts the soonest first and those with no date to come last', () => {
     const sorted = [null, '2027-03-01', '2027-02-12', null].sort(compareByDate)
     expect(sorted).toEqual(['2027-02-12', '2027-03-01', null, null])
+  })
+})
+
+describe('dateLines', () => {
+  it('reads out the deadline and the event, or that there is no date yet', () => {
+    const event = { eventStart: '2027-03-01', eventEnd: '2027-03-02' }
+    expect(dateLines(dates({ actionDeadline: '2027-02-12', ...event }))).toEqual([
+      'Act by 12 Feb 2027',
+      'Happens 1 Mar 2027 to 2 Mar 2027',
+    ])
+    expect(dateLines(dates({ ...event, eventEnd: event.eventStart }))).toEqual([
+      'Happens 1 Mar 2027',
+    ])
+    expect(dateLines(dates({}))).toEqual(['Date to be confirmed'])
+  })
+})
+
+describe('dueSoonLabel', () => {
+  it('counts the days to a date within the month, and nothing further off', () => {
+    expect(dueSoonLabel('2027-02-10', today)).toBe('Today')
+    expect(dueSoonLabel('2027-02-11', today)).toBe('Tomorrow')
+    expect(dueSoonLabel('2027-03-12', today)).toBe('30 days left')
+    expect(dueSoonLabel('2027-03-13', today)).toBeNull()
+    expect(dueSoonLabel(null, today)).toBeNull()
   })
 })

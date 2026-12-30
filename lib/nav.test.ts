@@ -51,6 +51,7 @@ const labels = (nav: Nav, id: string) =>
 const YOUR_WORK = ['Home', 'Inbox', 'My tasks', 'Projects', 'Calls for volunteers', 'People']
 const CHAPTER_LINKS = [
   'Overview',
+  'Opportunities',
   'Applications',
   'Proposals to triage',
   'Chapter projects',

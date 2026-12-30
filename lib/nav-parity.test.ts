@@ -173,6 +173,7 @@ describe('every link in the nav opens a page that admits the person given it', (
       '/calls',
       '/volunteers',
       '/admin',
+      '/opportunities',
       '/admin/applications',
       '/admin/triage',
       '/admin/projects',

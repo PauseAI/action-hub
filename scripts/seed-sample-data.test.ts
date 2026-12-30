@@ -138,6 +138,15 @@ describe('seedSampleProjects', () => {
     expect(home.attention.map((a) => a.kind).sort()).toEqual(['applicants', 'submission'])
   })
 
+  it('gives the lead opportunities, soonest first, one of them taken on by PauseAI Global', async () => {
+    const listed = await (await signIn('lead')).opportunities.list({})
+    expect(listed.map((o) => [o.title, o.relevance, o.responses.length])).toEqual([
+      ['Example AI strategy consultation', 'own', 1],
+      ['Imaginary hearing on AI and jobs', 'own', 0],
+      ['Pretend Day of Action', 'allChapters', 0],
+    ])
+  })
+
   it('shows the second chapter’s project to the global admin and not to the volunteer', async () => {
     const titles = async (name: string) =>
       (await (await signIn(name)).projects.list({})).projects.map((p) => p.title)

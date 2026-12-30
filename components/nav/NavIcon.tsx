@@ -20,6 +20,7 @@ const PATHS: Record<
   onboarding: ['M4 13l4 4 4-4', 'M12 13l4 4 4-4', 'M4 7h16'],
   sent: ['M4 14v6h16v-6', 'M12 4v11', 'M8 8l4-4 4 4'],
   overview: ['M4 5h16', 'M4 10h16', 'M4 15h10', 'M4 20h7'],
+  opportunities: ['M12 3a9 9 0 100 18 9 9 0 000-18z', 'M15.5 8.5l-2 5-5 2 2-5z'],
   applications: ['M12 5v14', 'M5 12h14'],
   triage: ['M6 21V4', 'M6 4h11l-2 4 2 4H6'],
   chapter: ['M12 11a4 4 0 100-8 4 4 0 000 8z', 'M4 21c0-4 4-6 8-6s8 2 8 6'],

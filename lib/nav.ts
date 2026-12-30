@@ -19,6 +19,7 @@ export type NavIcon =
   | 'onboarding'
   | 'sent'
   | 'overview'
+  | 'opportunities'
   | 'applications'
   | 'triage'
   | 'chapter'
@@ -240,6 +241,7 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
     staffOnly: true,
     links: [
       { href: '/admin', label: 'Overview', icon: 'overview' },
+      { href: '/opportunities', label: 'Opportunities', icon: 'opportunities' },
       {
         href: '/admin/applications',
         label: 'Applications',

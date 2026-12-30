@@ -1,0 +1,100 @@
+import {
+  test,
+  expect,
+  getAlert,
+  createApprovedVolunteer,
+  readAdminToken,
+  signedInPage,
+} from '../fixtures'
+import { ensureChapter, makeChapterStaff } from '../actions/chapters'
+import { selectFilterDropdown } from '../actions/ui'
+import { createApiClient } from '../client'
+import { fake } from '../fake'
+
+// Kenya's chapter is this spec's alone.
+const COUNTRY = 'Kenya'
+
+const inDays = (days: number) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+test.describe('Opportunities', () => {
+  test('A global admin adds one, a chapter lead takes it on, and the admin sees who is on it', async ({
+    adminPage,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const title = `Consultation on ${fake.projectTitle()}`
+    const chapterId = await ensureChapter(baseUrl, COUNTRY)
+    const lead = await createApprovedVolunteer(baseUrl, { country: COUNTRY })
+    await makeChapterStaff(baseUrl, lead.id, chapterId, 'LEAD')
+
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await adminPage.getByRole('link', { name: 'Add an opportunity' }).click()
+    await adminPage.getByLabel('Title').fill(title)
+    await adminPage
+      .getByLabel('What it is and why it matters')
+      .fill('A made-up ministry wants views on its draft strategy.')
+    await adminPage.getByLabel('What to do next').fill('Send a two-page response')
+    await adminPage
+      .getByLabel('Step-by-step guide')
+      .fill('## Steps\n\n- [ ] Read the draft\n- [ ] Write the response')
+    await adminPage.getByLabel('Act by').fill(inDays(9))
+    await adminPage.getByRole('button', { name: 'Add opportunity' }).click()
+    await expect(getAlert(adminPage)).toContainText('Choose a country', { timeout: 10_000 })
+    await selectFilterDropdown(adminPage, 'Add a country', COUNTRY)
+    await snap(adminPage, 'form filled in')
+    await adminPage.getByRole('button', { name: 'Add opportunity' }).click()
+    await expect(adminPage.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
+
+    const leadPage = await signedInPage(browser, lead.token)
+    try {
+      await leadPage.goto(`${baseUrl}/opportunities`)
+      const own = leadPage.getByRole('region', { name: `For ${COUNTRY}` })
+      await expect(own.getByRole('link', { name: title })).toBeVisible({ timeout: 10_000 })
+      await own.getByRole('button', { name: `We're doing this: ${title}` }).click()
+      await expect(own.getByRole('button', { name: `Mark as done: ${title}` })).toBeVisible({
+        timeout: 10_000,
+      })
+      await snap(leadPage, 'list with an answer')
+      await own.getByRole('link', { name: title }).click()
+      await expect(leadPage.getByRole('heading', { name: 'Steps', exact: true })).toBeVisible({
+        timeout: 10_000,
+      })
+      await leadPage.getByLabel('Note for other chapters').fill('Drafting with a partner')
+      await leadPage.getByRole('button', { name: 'Save note' }).click()
+      await expect(
+        leadPage.getByRole('list', { name: 'Answers' }).getByText('Drafting with a partner'),
+      ).toBeVisible({ timeout: 10_000 })
+    } finally {
+      await leadPage.context().close()
+    }
+
+    await adminPage.reload()
+    const answers = adminPage.getByRole('list', { name: 'Answers' })
+    await expect(answers).toContainText(COUNTRY, { timeout: 10_000 })
+    await adminPage.getByRole('button', { name: 'History of answers' }).click()
+    await expect(
+      adminPage.getByRole('list', { name: 'History of answers' }).getByRole('listitem'),
+    ).toHaveCount(2)
+  })
+
+  test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {
+    const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const title = `Election in ${fake.projectTitle()}`
+    const added = await admin.admin.opportunities.create({
+      body: {
+        title,
+        summary: 'A made-up election',
+        type: 'ELECTION',
+        importance: 'LOW',
+        level: 'GLOBAL',
+        countries: [],
+      },
+    })
+    expect(added.status).toBe(200)
+    await volunteer.page.goto(`${baseUrl}/opportunities/${added.body.id}`)
+    await expect(volunteer.page).toHaveURL(/\/projects/, { timeout: 10_000 })
+    await expect(volunteer.page.getByText(title)).toHaveCount(0)
+  })
+})
