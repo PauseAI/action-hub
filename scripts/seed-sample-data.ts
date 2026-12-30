@@ -1,6 +1,6 @@
 /**
  * Sets up a local database without a production backup: migrates it, seeds the dev accounts,
- * and adds a few made-up projects and tasks so Home, Projects and Tasks have something to show.
+ * and adds a few made-up projects, tasks and opportunities so their pages have something to show.
  * Safe to run again: a database that already holds a project gets no more. Refuses any
  * database that is not on this machine, and any holding tables but not marked disposable.
  *
@@ -12,6 +12,11 @@ import { fileURLToPath } from 'node:url'
 import type { Prisma } from '@/generated/prisma/client'
 import {
   InterestStatus,
+  OpportunityImportance,
+  OpportunityLevel,
+  OpportunitySource,
+  OpportunityStatus,
+  OpportunityType,
   ProjectReach,
   ProjectStatus,
   TaskStatus,
@@ -342,6 +347,48 @@ export async function seedSampleProjects(now: Date = new Date()): Promise<boolea
         description: 'A made-up request for help. Check the spelling and tone.',
         estimatedHours: 0.5,
       },
+    })
+
+    const sample = { source: OpportunitySource.PERSON, level: OpportunityLevel.COUNTRY } as const
+    const consultation = await tx.opportunity.create({
+      data: {
+        ...sample,
+        title: 'Example AI strategy consultation',
+        summary:
+          'A made-up consultation. An imaginary ministry asks what the public thinks of its draft AI strategy.',
+        suggestedAction: 'Send a two-page response before the deadline.',
+        guide:
+          '## Before you start\n\n- [ ] Read the draft strategy\n- [ ] Ask two members to help\n\n## What to cover\n\n| Question | Our point |\n| --- | --- |\n| Safety testing | Ask for tests before release |\n| Oversight | Ask for a named regulator |',
+        sourceUrl: 'https://example.org/consultation',
+        type: OpportunityType.CONSULTATION,
+        importance: OpportunityImportance.HIGH,
+        actionDeadline: inDays(12),
+        countries: { create: { countryCode: 'UK' } },
+      },
+    })
+    await tx.opportunity.create({
+      data: {
+        ...sample,
+        title: 'Pretend Day of Action',
+        summary: 'A made-up day when every chapter holds a small event.',
+        type: OpportunityType.PROTEST,
+        importance: OpportunityImportance.MEDIUM,
+        allChapters: true,
+        eventStart: inDays(40),
+      },
+    })
+    await tx.opportunity.create({
+      data: {
+        ...sample,
+        title: 'Imaginary hearing on AI and jobs',
+        summary: 'A made-up parliamentary hearing whose date is not set yet.',
+        type: OpportunityType.PARLIAMENTARY,
+        importance: OpportunityImportance.LOW,
+        countries: { create: { countryCode: 'UK' } },
+      },
+    })
+    await tx.opportunityResponse.create({
+      data: { opportunityId: consultation.id, status: OpportunityStatus.DOING },
     })
     return true
   })

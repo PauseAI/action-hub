@@ -226,7 +226,7 @@ export function answerOpportunity(
     if (unchanged) return
     if ((current?.id ?? null) !== basedOn) {
       throw new ORPCError('CONFLICT', {
-        message: 'Someone else has changed this answer. Reload to see it, then try again.',
+        message: 'Someone else has just changed this answer. Check the latest one, then try again.',
       })
     }
     await tx.opportunityResponse.create({ data: { ...answer, status, note, respondedById } })

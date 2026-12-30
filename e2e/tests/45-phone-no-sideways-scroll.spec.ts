@@ -54,8 +54,25 @@ test.describe('Phone layout', () => {
     expect(task.status).toBe(200)
     const taskId = (task.body as { id: number }).id
 
+    const opportunity = await adminApi.admin.opportunities.create({
+      body: {
+        title: 'An opportunity to lay out on a phone',
+        summary: 'With a table wider than the screen',
+        guide: '| One | Two | Three | Four |\n| --- | --- | --- | --- |\n| a | b | c | d |',
+        type: 'OTHER',
+        importance: 'LOW',
+        level: 'GLOBAL',
+        countries: [],
+      },
+    })
+    expect(opportunity.status).toBe(200)
+    const opportunityId = opportunity.body.id
+
     await adminPage.setViewportSize(PHONE)
     for (const path of [
+      '/opportunities',
+      `/opportunities/${opportunityId}`,
+      `/opportunities/${opportunityId}/edit`,
       '/dashboard',
       '/projects',
       `/projects/${projectId}`,
