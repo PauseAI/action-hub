@@ -8,6 +8,7 @@ import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import Linkify from '@/components/Linkify'
 import Markdown from '@/components/Markdown'
+import LoadFailed from '@/components/LoadFailed'
 import NotFoundCard from '@/components/NotFoundCard'
 import OpportunityAnswer, { answersFor } from '@/components/OpportunityAnswer'
 import OpportunityFacts from '@/components/OpportunityFacts'
@@ -17,6 +18,7 @@ import TextLink from '@/components/TextLink'
 import { formatDateTime } from '@/lib/format-date'
 import { useRequireStaff } from '@/lib/hooks/auth'
 import { ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
+import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
@@ -25,7 +27,7 @@ const CARD = `${SECTION_CARD} mb-5 overflow-hidden wrap-break-word`
 /** Every version of every chapter's answer, fetched once someone asks for it. */
 function AnswerHistory({ opportunityId }: { opportunityId: number }) {
   const [open, setOpen] = useState(false)
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     ...orpc.opportunities.answerHistory.queryOptions({ input: { opportunityId } }),
     enabled: open,
   })
@@ -39,6 +41,7 @@ function AnswerHistory({ opportunityId }: { opportunityId: number }) {
       >
         History of answers
       </button>
+      {open && isError && !data && <LoadFailed what="the history" onRetry={refetch} />}
       {open && data?.length === 0 && <P className="mt-3 text-sm">No answers so far.</P>}
       {open && data && data.length > 0 && (
         <ol aria-label="History of answers" className="mt-3 list-none p-0 text-sm">
@@ -61,11 +64,23 @@ function AnswerHistory({ opportunityId }: { opportunityId: number }) {
 export default function OpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number(use(params).id)
   const { user, loading } = useRequireStaff()
-  const { data: o, isLoading } = useQuery({
+  const {
+    data: o,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     ...orpc.opportunities.getById.queryOptions({ input: { id } }),
     enabled: !!user && Number.isInteger(id),
   })
   if (loading || !user || isLoading) return <PageLoading />
+  if (!o && failedToLoad(error)) {
+    return (
+      <main className="container py-5 pb-15">
+        <LoadFailed what="this opportunity" onRetry={refetch} />
+      </main>
+    )
+  }
   if (!o) {
     return (
       <NotFoundCard title="Opportunity not found" message="It may have been given a wrong link.">

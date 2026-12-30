@@ -1,8 +1,10 @@
+import { ORPCError } from '@orpc/client'
 import { describe, expect, it } from 'vitest'
 import {
   compareByDate,
   dateLines,
   dueSoonLabel,
+  failedToLoad,
   isPast,
   nextDate,
   type OpportunityDates,
@@ -72,5 +74,14 @@ describe('dueSoonLabel', () => {
     expect(dueSoonLabel('2027-03-12', today)).toBe('30 days left')
     expect(dueSoonLabel('2027-03-13', today)).toBeNull()
     expect(dueSoonLabel(null, today)).toBeNull()
+  })
+})
+
+describe('failedToLoad', () => {
+  it('sets a failure apart from there being no such opportunity', () => {
+    expect(failedToLoad(null)).toBe(false)
+    expect(failedToLoad(new ORPCError('NOT_FOUND'))).toBe(false)
+    expect(failedToLoad(new ORPCError('INTERNAL_SERVER_ERROR'))).toBe(true)
+    expect(failedToLoad(new TypeError('Failed to fetch'))).toBe(true)
   })
 })

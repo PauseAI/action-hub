@@ -55,12 +55,20 @@ export const EMPTY_OPPORTUNITY: OpportunityValues = {
 }
 
 /** The values to send: a blank date is no date. */
-export const toInput = (v: OpportunityValues) => ({
+const toInput = (v: OpportunityValues) => ({
   ...v,
   actionDeadline: v.actionDeadline || null,
   eventStart: v.eventStart || null,
   eventEnd: v.eventEnd || null,
 })
+
+/** The fields of `input` that differ from `opened`. */
+const changedFields = <T extends object>(input: T, opened: T) =>
+  Object.fromEntries(
+    Object.entries(input).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof T]),
+    ),
+  ) as Partial<T>
 
 const options = (labels: Record<string, string>) =>
   Object.entries(labels).map(([value, label]) => (
@@ -106,8 +114,14 @@ export default function OpportunityForm({
   cancelHref: string
   withOutcome?: boolean
   busy: boolean
-  onSubmit: (input: ReturnType<typeof toInput>) => void
+  /** `changed` holds only the fields this person changed, so saving it undoes nobody else's edit. */
+  onSubmit: (
+    input: ReturnType<typeof toInput>,
+    changed: Partial<ReturnType<typeof toInput>>,
+  ) => void
 }) {
+  // Kept from when the form opened: `initial` follows the server when it is fetched again.
+  const [opened] = useState(initial)
   const [values, setValues] = useState(initial)
   const { countries, label } = useCountries()
   const set = (change: Partial<OpportunityValues>) => setValues((v) => ({ ...v, ...change }))
@@ -123,7 +137,7 @@ export default function OpportunityForm({
       className={`${SECTION_CARD} flex flex-col gap-5`}
       onSubmit={(e) => {
         e.preventDefault()
-        onSubmit(toInput(values))
+        onSubmit(toInput(values), changedFields(toInput(values), toInput(opened)))
       }}
     >
       <Field id="opportunity-title" label="Title" required>

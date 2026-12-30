@@ -54,8 +54,9 @@ const COMPONENTS: Components = {
 }
 
 /**
- * Text written in Markdown, with tables and checklists. Any HTML in it is dropped, and images are
- * left out so that reading a page never fetches from a site its author named.
+ * Text written in Markdown, with tables and checklists. Any HTML in it is
+ * shown as typed, so that a blank such as "<your town>" is kept. Images are left out, so that
+ * reading a page never fetches from a site its author named.
  */
 export default function Markdown({ text }: { text: string }) {
   return (
@@ -64,7 +65,6 @@ export default function Markdown({ text }: { text: string }) {
         remarkPlugins={[remarkGfm]}
         components={COMPONENTS}
         disallowedElements={['img']}
-        skipHtml
       >
         {text}
       </ReactMarkdown>

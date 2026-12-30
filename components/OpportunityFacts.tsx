@@ -17,6 +17,7 @@ export default function OpportunityFacts({
 }) {
   const soon = dueSoonLabel(o.nextDate, todayUtc())
   const places = [...(o.allChapters ? ['All chapters'] : []), ...o.countries.map((c) => c.name)]
+  if (places.length === 0) places.push('PauseAI Global')
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-light">
       {soon && <Badge variant="attention">{soon}</Badge>}
@@ -25,7 +26,7 @@ export default function OpportunityFacts({
         <span key={line}>{line}</span>
       ))}
       <span>{TYPE_LABELS[o.type]}</span>
-      {places.length > 0 && <span>{places.join(', ')}</span>}
+      <span>{places.join(', ')}</span>
     </div>
   )
 }

@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Volunteer } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -13,6 +13,8 @@ import {
 } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
+import { queryClient, shouldRetry } from '@/lib/query-client'
+import { orpc } from '@/lib/orpc'
 import { failNextFetch } from '@/test/rpc-fetch'
 import { clientAs } from '@/test/rpc'
 import EditOpportunityPage from './[id]/edit/page'
@@ -69,7 +71,7 @@ describe('the list', () => {
     expect(screen.queryByRole('link', { name: 'French election' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /for other countries/ }))
     expect((await card('French election')).closest('section')).toHaveAccessibleName(
-      'For other countries',
+      'For other countries and PauseAI Global',
     )
   })
 
@@ -135,8 +137,17 @@ describe('the list', () => {
     await prisma.opportunity.deleteMany()
     await forCountry('France', { title: 'Only elsewhere' })
     await renderApp(<OpportunitiesPage />, { as: lead })
-    await screen.findByRole('button', { name: 'Show 1 for other countries' })
+    await screen.findByRole('button', { name: 'Show 1 for other countries and PauseAI Global' })
     expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+  })
+
+  it('says when one is for PauseAI Global, with no country of its own', async () => {
+    await createOpportunity({ title: 'UN consultation', allChapters: false, level: 'GLOBAL' })
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    await userEvent.click(
+      await screen.findByRole('button', { name: /for other countries and PauseAI Global$/ }),
+    )
+    expect(within(await card('UN consultation')).getByText('PauseAI Global')).toBeInTheDocument()
   })
 
   it('says so when there is nothing', async () => {
@@ -206,6 +217,45 @@ describe('an opportunity', () => {
   })
 })
 
+describe('a note', () => {
+  it('stays when the answer moves to done, on the page and in what others read', async () => {
+    const o = await forCountry('Ireland', { title: 'Keeps its note' })
+    await clientAs(lead).opportunities.answer({
+      opportunityId: o.id,
+      chapterId: ireland.id,
+      basedOn: null,
+      status: 'DOING',
+      note: 'With a partner',
+    })
+    await renderApp(page(o.id), { as: lead })
+    await userEvent.click(await screen.findByRole('button', { name: /^Mark as done/ }))
+    await screen.findByText('Your answer is saved')
+    const { responses } = await clientAs(lead).opportunities.getById({ id: o.id })
+    expect(responses).toMatchObject([{ status: 'DONE', note: 'With a partner' }])
+  })
+
+  it('keeps what was typed when a colleague changes the answer meanwhile', async () => {
+    const o = await forCountry('Ireland', { title: 'Typing' })
+    const answer = { opportunityId: o.id, chapterId: ireland.id } as const
+    await clientAs(lead).opportunities.answer({ ...answer, basedOn: null, status: 'DOING' })
+    await renderApp(page(o.id), { as: lead })
+    const box = () => screen.findByLabelText('Note for other chapters')
+    await userEvent.type(await box(), 'A long note')
+    const [{ id: basedOn }] = (await clientAs(deputy).opportunities.getById({ id: o.id })).responses
+    await clientAs(deputy).opportunities.answer({ ...answer, basedOn, status: 'DONE' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    await screen.findByText(/Someone else has just changed this answer/)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Mark as done/ })).not.toBeInTheDocument(),
+    )
+    expect(await box()).toHaveValue('A long note')
+    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    const answers = screen.getByRole('list', { name: 'Answers' })
+    expect(await within(answers).findByText('A long note')).toBeInTheDocument()
+  })
+})
+
 describe('adding and editing', () => {
   it('adds one with its countries and dates, and opens it', async () => {
     await renderApp(<NewOpportunityPage />, { as: admin })
@@ -225,6 +275,8 @@ describe('adding and editing', () => {
     await userEvent.click(screen.getByLabelText('For all chapters'))
     await userEvent.click(screen.getByRole('button', { name: 'Add opportunity' }))
     await waitFor(() => expect(navigation.push).toHaveBeenCalled())
+    // The page being opened takes a moment, when a second click would add it twice.
+    expect(screen.getByRole('button', { name: 'Add opportunity' })).toBeDisabled()
     const added = await prisma.opportunity.findFirstOrThrow({
       where: { title: 'Added here' },
       include: { countries: true },
@@ -244,6 +296,8 @@ describe('adding and editing', () => {
     await renderApp(editPage(o.id), { as: admin })
     const title = await screen.findByLabelText('Title')
     await prisma.opportunity.update({ where: { id: o.id }, data: { suggestedAction: 'New step' } })
+    // As coming back to the tab does.
+    await act(() => queryClient.refetchQueries({ queryKey: orpc.opportunities.key() }))
     await userEvent.clear(title)
     await userEvent.type(title, 'After')
     await userEvent.type(screen.getByLabelText('What came of it'), 'A meeting')
@@ -270,5 +324,39 @@ describe('adding and editing', () => {
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=global-admin-only'),
     )
+  })
+})
+
+describe('when something cannot be fetched', () => {
+  // Without the wait between attempts.
+  const retry = (value: false | typeof shouldRetry) =>
+    queryClient.setDefaultOptions({ queries: { retry: value } })
+  afterEach(() => retry(shouldRetry))
+
+  it('says so rather than that there is nothing, and tries again', async () => {
+    retry(false)
+    const o = await forCountry('Ireland', { title: 'Hard to reach' })
+
+    failNextFetch('opportunities/list')
+    const list = await renderApp(<OpportunitiesPage />, { as: lead })
+    expect(await screen.findByText(/Could not load opportunities/)).toBeInTheDocument()
+    expect(screen.queryByText('Nothing here right now')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await card('Hard to reach')).toBeInTheDocument()
+    list.unmount()
+
+    failNextFetch('opportunities/getById')
+    const detail = await renderApp(page(o.id), { as: lead })
+    expect(await screen.findByText(/Could not load this opportunity/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    failNextFetch('opportunities/answerHistory')
+    await userEvent.click(await screen.findByRole('button', { name: 'History of answers' }))
+    expect(await screen.findByText(/Could not load the history/)).toBeInTheDocument()
+    detail.unmount()
+
+    queryClient.clear()
+    failNextFetch('opportunities/getById')
+    await renderApp(editPage(o.id), { as: admin })
+    expect(await screen.findByText(/Could not load this opportunity/)).toBeInTheDocument()
   })
 })

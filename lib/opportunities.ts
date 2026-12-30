@@ -1,3 +1,5 @@
+import { ORPCError } from '@orpc/client'
+
 /**
  * What an opportunity's dates say about it. Pure, so pages and the server agree. Dates are
  * calendar days as `yyyy-mm-dd`, which sort as text and never drift with a time zone.
@@ -71,6 +73,10 @@ export function dueSoonLabel(next: string | null, today: string): string | null 
   if (days > DUE_SOON_DAYS) return null
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days left`
 }
+
+/** Whether a fetch failed for any reason but there being no such opportunity. */
+export const failedToLoad = (error: unknown) =>
+  Boolean(error) && !(error instanceof ORPCError && error.code === 'NOT_FOUND')
 
 /** Whether a chapter or PauseAI Global is doing it or has done it. */
 export const isPickedUp = (o: { responses: { status: string }[] }) =>

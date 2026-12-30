@@ -47,6 +47,8 @@ export default function OpportunityAnswer({
 }) {
   const showToast = useToast()
   const queryClient = useQueryClient()
+  // Held here, so that it outlives a new version of the answer. Null while nothing is typed.
+  const [draft, setDraft] = useState<string | null>(null)
   const current = opportunity.responses.find((r) => r.chapterId === chapterId)
   const mutation = useMutation({
     ...orpc.opportunities.answer.mutationOptions(),
@@ -56,25 +58,23 @@ export default function OpportunityAnswer({
     // After a refusal too, which means the answer shown is out of date.
     onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.opportunities.key() }),
   })
-  const answer = (status: OpportunityStatus, note: string | null = null) =>
-    mutation.mutate({
-      opportunityId: opportunity.id,
-      chapterId,
-      basedOn: current?.id ?? null,
-      status,
-      note,
-    })
+  const answer = (status: OpportunityStatus, note: string | null = null, onSaved?: () => void) =>
+    mutation.mutate(
+      { opportunityId: opportunity.id, chapterId, basedOn: current?.id ?? null, status, note },
+      { onSuccess: onSaved },
+    )
   const button = (
     label: string,
     status: OpportunityStatus,
     variant: 'primary' | 'secondary' | 'ghost',
+    note?: string | null,
   ) => (
     <Button
       size="sm"
       variant={variant}
       disabled={mutation.isPending}
       aria-label={`${label}: ${opportunity.title}`}
-      onClick={() => answer(status)}
+      onClick={() => answer(status, note)}
     >
       {label}
     </Button>
@@ -87,7 +87,7 @@ export default function OpportunityAnswer({
         {current && (
           <Badge variant={ANSWER_VARIANTS[current.status]}>{ANSWER_LABELS[current.status]}</Badge>
         )}
-        {current?.status === 'DOING' && button('Mark as done', 'DONE', 'secondary')}
+        {current?.status === 'DOING' && button('Mark as done', 'DONE', 'secondary', current.note)}
         {current?.status !== 'DOING' &&
           current?.status !== 'DONE' &&
           button("We're doing this", 'DOING', 'primary')}
@@ -96,11 +96,12 @@ export default function OpportunityAnswer({
       </div>
       {withNote && current && (
         <NoteForm
-          key={current.id}
           id={`answer-note-${chapterId ?? 'global'}`}
-          note={current.note ?? ''}
+          text={draft ?? current.note ?? ''}
+          saved={current.note ?? ''}
           busy={mutation.isPending}
-          onSave={(note) => answer(current.status, note)}
+          onChange={setDraft}
+          onSave={(note) => answer(current.status, note, () => setDraft(null))}
         />
       )}
     </div>
@@ -109,16 +110,19 @@ export default function OpportunityAnswer({
 
 function NoteForm({
   id,
-  note,
+  text,
+  saved,
   busy,
+  onChange,
   onSave,
 }: {
   id: string
-  note: string
+  text: string
+  saved: string
   busy: boolean
+  onChange: (text: string) => void
   onSave: (note: string) => void
 }) {
-  const [text, setText] = useState(note)
   return (
     <form
       className="mt-3"
@@ -133,12 +137,12 @@ function NoteForm({
         className="min-h-20"
         maxLength={2000}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onChange(e.target.value)}
       />
       <P className="text-sm text-text-light mt-1">
         Such as who is working on it. Leads and deputies everywhere can read it.
       </P>
-      <Button type="submit" size="sm" variant="secondary" disabled={busy || text.trim() === note}>
+      <Button type="submit" size="sm" variant="secondary" disabled={busy || text.trim() === saved}>
         Save note
       </Button>
     </form>

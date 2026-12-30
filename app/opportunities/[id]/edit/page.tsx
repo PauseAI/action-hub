@@ -4,20 +4,14 @@ import { use } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { H1 } from '@/components/Heading'
+import LoadFailed from '@/components/LoadFailed'
 import NotFoundCard from '@/components/NotFoundCard'
-import OpportunityForm, { toInput, type OpportunityValues } from '@/components/OpportunityForm'
+import OpportunityForm, { type OpportunityValues } from '@/components/OpportunityForm'
 import PageLoading from '@/components/PageLoading'
 import { useRequireAdmin } from '@/lib/hooks/auth'
+import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
-
-/** The fields of `input` that differ, so a save leaves alone what someone else changed meanwhile. */
-const changed = <T extends object>(input: T, initial: T) =>
-  Object.fromEntries(
-    Object.entries(input).filter(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(initial[key as keyof T]),
-    ),
-  ) as Partial<T>
 
 export default function EditOpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number(use(params).id)
@@ -25,7 +19,12 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
   const router = useRouter()
   const showToast = useToast()
   const queryClient = useQueryClient()
-  const { data: o, isLoading } = useQuery({
+  const {
+    data: o,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     ...orpc.opportunities.getById.queryOptions({ input: { id } }),
     enabled: !!user?.isAdmin && Number.isInteger(id),
   })
@@ -40,6 +39,13 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
       showToast(err instanceof Error ? err.message : 'Something went wrong', 'error'),
   })
   if (loading || !user?.isAdmin || isLoading) return <PageLoading />
+  if (!o && failedToLoad(error)) {
+    return (
+      <main className="container py-5 pb-15">
+        <LoadFailed what="this opportunity" onRetry={refetch} />
+      </main>
+    )
+  }
   if (!o) {
     return (
       <NotFoundCard title="Opportunity not found" message="It may have been given a wrong link." />
@@ -69,8 +75,8 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
         submitLabel="Save"
         cancelHref={`/opportunities/${id}`}
         withOutcome
-        busy={update.isPending}
-        onSubmit={(input) => update.mutate({ id, ...changed(input, toInput(initial)) })}
+        busy={update.isPending || update.isSuccess}
+        onSubmit={(_, changed) => update.mutate({ id, ...changed })}
       />
     </main>
   )

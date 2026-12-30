@@ -32,7 +32,7 @@ export default function NewOpportunityPage() {
         initial={EMPTY_OPPORTUNITY}
         submitLabel="Add opportunity"
         cancelHref="/opportunities"
-        busy={create.isPending}
+        busy={create.isPending || create.isSuccess}
         onSubmit={(input) => create.mutate(input)}
       />
     </main>

@@ -9,6 +9,7 @@ import Button from '@/components/Button'
 import EmptyState from '@/components/EmptyState'
 import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
 import { H1, H2, H3 } from '@/components/Heading'
+import LoadFailed from '@/components/LoadFailed'
 import OpportunityAnswer, { answersFor } from '@/components/OpportunityAnswer'
 import OpportunityFacts from '@/components/OpportunityFacts'
 import PageLoading from '@/components/PageLoading'
@@ -91,7 +92,7 @@ export default function OpportunitiesPage() {
   const show = useFilterOptions(SHOW, 'current')
   const [elsewhere, setElsewhere] = useState(false)
   const past = show.value === 'past'
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     ...orpc.opportunities.list.queryOptions({ input: { past } }),
     enabled: !!user,
   })
@@ -124,6 +125,8 @@ export default function OpportunitiesPage() {
         <P role="status" className="mt-6 text-text-light">
           Loading…
         </P>
+      ) : isError && !data ? (
+        <LoadFailed what="opportunities" onRetry={refetch} />
       ) : shown.length === 0 ? (
         <div className="mt-6">
           <EmptyState title="Nothing here right now" />
@@ -144,13 +147,13 @@ export default function OpportunitiesPage() {
           />
           {others.length > 0 && !elsewhere && (
             <Button variant="outline" className="mt-6" onClick={() => setElsewhere(true)}>
-              Show {others.length} for other countries
+              Show {others.length} for other countries and PauseAI Global
             </Button>
           )}
           {elsewhere && (
             <Group
               id="other-opportunities"
-              title="For other countries"
+              title="For other countries and PauseAI Global"
               opportunities={others}
               answerers={answerers}
             />

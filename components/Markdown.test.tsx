@@ -65,15 +65,16 @@ describe('Markdown', () => {
     )
   })
 
-  it('drops HTML, images and links that would run script', () => {
+  it('shows HTML as typed, and drops images and links that would run script', () => {
     const { container } = render(
       <Markdown
         text={
-          'Before <script>alert(1)</script><b>bold</b> ![x](https://example.org/x.png) [go](javascript:alert(1))'
+          'Dear <MP name>, <script>alert(1)</script><b>bold</b> ![x](https://example.org/x.png) [go](javascript:alert(1))'
         }
       />,
     )
     expect(container.querySelector('script, b, img')).toBeNull()
+    expect(container).toHaveTextContent('Dear <MP name>, <script>alert(1)</script><b>bold</b>')
     expect(screen.getByText('go')).not.toHaveAttribute('href', expect.stringContaining('script'))
   })
 })
