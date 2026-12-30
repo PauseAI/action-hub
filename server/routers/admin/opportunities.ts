@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { OpportunitySource } from '@/generated/prisma/enums'
+import { LONGER_FIELDS } from '@/lib/input-limits'
 import {
   createOpportunity,
   OpportunityPatchSchema,
@@ -10,7 +11,10 @@ import {
   SaveOpportunitySchema,
   updateOpportunity,
 } from '@/lib/opportunities-server'
+import { importOpportunities } from '@/lib/opportunities-import'
 import { answerRecorderProcedure, opportunityManagerProcedure } from '../../procedures'
+
+const ImportInput = z.object({ file: z.string().max(LONGER_FIELDS.file) })
 
 export const adminOpportunitiesRouter = {
   create: opportunityManagerProcedure.input(OpportunitySchema).handler(({ input, context }) =>
@@ -40,4 +44,14 @@ export const adminOpportunitiesRouter = {
       await recordAnswer(input, context.volunteer.id)
       return { message: 'Answer recorded' }
     }),
+
+  /** What importing a file would do, entry by entry, writing nothing. */
+  previewImport: opportunityManagerProcedure
+    .input(ImportInput)
+    .handler(({ input, context }) => importOpportunities(input.file, context.volunteer.id, true)),
+
+  /** Imports a file (lib/opportunities-import.ts) and reports what came of each entry. */
+  runImport: opportunityManagerProcedure
+    .input(ImportInput)
+    .handler(({ input, context }) => importOpportunities(input.file, context.volunteer.id, false)),
 }

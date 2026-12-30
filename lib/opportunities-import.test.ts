@@ -1,0 +1,215 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { prisma } from '@/lib/prisma'
+import { chapterFor, createAdmin, nextSeq } from '@/test/factories'
+import { importOpportunities } from './opportunities-import'
+import { updateOpportunity } from './opportunities-server'
+
+let adminId: number
+let ireland: Awaited<ReturnType<typeof chapterFor>>
+beforeAll(async () => {
+  adminId = (await createAdmin()).id
+  ireland = await chapterFor('Ireland')
+})
+
+const entry = (
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> & Record<'externalRef' | 'title' | 'summary', string> => ({
+  externalRef: `old-${nextSeq()}`,
+  title: 'National AI strategy consultation',
+  summary: 'The ministry is asking for views on its draft strategy.',
+  type: 'Consultation',
+  importance: 'high',
+  level: 'country',
+  allChapters: false,
+  countries: ['Ireland'],
+  source: 'scan',
+  ...overrides,
+})
+
+const file = (...opportunities: unknown[]) => JSON.stringify({ version: 1, opportunities })
+const dryRun = (...entries: unknown[]) => importOpportunities(file(...entries), adminId, true)
+const run = (...entries: unknown[]) => importOpportunities(file(...entries), adminId, false)
+const stored = (externalRef: string) =>
+  prisma.opportunity.findUnique({
+    where: { externalRef },
+    include: { countries: true, responses: { orderBy: { id: 'asc' } } },
+  })
+
+describe('importing opportunities', () => {
+  it('adds an entry with every field, and its answers', async () => {
+    const full = entry({
+      type: 'Conference or summit',
+      level: 'country_and_regional',
+      suggestedAction: 'Send a two-page response',
+      guide: '## Steps\n\n1. Read the draft',
+      sourceUrl: 'https://example.org/consultation',
+      countries: ['United Kingdom', 'Ireland'],
+      actionDeadline: '2027-02-12',
+      eventStart: '2027-03-01',
+      eventEnd: null,
+      outcomeNote: null,
+      answers: [
+        { chapter: 'Ireland', status: 'doing', note: 'Drafting with a partner' },
+        { chapter: 'PauseAI Global', status: 'not_for_us' },
+      ],
+      unassignedStatus: null,
+    })
+    expect(await run(full)).toEqual([
+      {
+        externalRef: full.externalRef,
+        title: full.title,
+        result: 'added',
+        fields: [],
+        notes: [],
+        answersAdded: ['Ireland', 'PauseAI Global'],
+        unassignedStatus: null,
+      },
+    ])
+    expect(await stored(full.externalRef)).toMatchObject({
+      type: 'CONFERENCE',
+      importance: 'HIGH',
+      level: 'COUNTRY_AND_REGIONAL',
+      source: 'SCAN',
+      createdById: adminId,
+      actionDeadline: new Date('2027-02-12'),
+      countries: [{ countryCode: 'Ireland' }, { countryCode: 'UK' }],
+      responses: [
+        { nationalChapterId: ireland.id, status: 'DOING', note: 'Drafting with a partner' },
+        { nationalChapterId: null, status: 'NOT_FOR_US', respondedById: null },
+      ],
+    })
+  })
+
+  it('reports the same from a dry run, and writes nothing', async () => {
+    const listed = entry()
+    await run(listed)
+    const before = await stored(listed.externalRef)
+    const file = [
+      { ...listed, title: 'Renamed', answers: [{ chapter: 'Ireland', status: 'done' }] },
+      entry(),
+      entry({ countries: ['Atlantis'] }),
+    ]
+    const count = await prisma.opportunity.count()
+    const report = await dryRun(...file)
+    expect(report.map((r) => r.result)).toEqual(['updated', 'added', 'problem'])
+    expect(await stored(listed.externalRef)).toEqual(before)
+    expect(await prisma.opportunity.count()).toBe(count)
+    expect(await run(...file)).toEqual(report)
+  })
+
+  it('run again, updates what changed, adds what is new and leaves the rest', async () => {
+    const [same, changed, missing] = [entry(), entry({ guide: 'Old guide' }), entry()]
+    await run(same, changed, missing)
+    const { guide: _, ...withoutGuide } = changed
+    const added = entry()
+    const report = await run(same, { ...withoutGuide, title: 'New title' }, added)
+    expect(report.map((r) => [r.result, r.fields])).toEqual([
+      ['unchanged', []],
+      ['updated', ['title', 'guide']],
+      ['added', []],
+    ])
+    expect(await stored(changed.externalRef)).toMatchObject({ title: 'New title', guide: null })
+    expect(await stored(missing.externalRef)).not.toBeNull()
+    // Its own update is not an edit made here.
+    expect((await run({ ...changed, title: 'Newer title' }))[0].result).toBe('updated')
+  })
+
+  it('skips an entry edited here, or never imported, saying what differs', async () => {
+    const edited = entry()
+    await run(edited)
+    const { id } = (await stored(edited.externalRef))!
+    await updateOpportunity(id, { title: 'Corrected here' })
+    const byHand = entry()
+    await prisma.opportunity.create({
+      data: {
+        title: 'Added here',
+        summary: byHand.summary,
+        type: 'CONSULTATION',
+        importance: 'HIGH',
+        level: 'COUNTRY',
+        source: 'SCAN',
+        externalRef: byHand.externalRef,
+        countries: { create: { countryCode: 'Ireland' } },
+      },
+    })
+    const report = await run({ ...edited, summary: 'Newer summary' }, byHand)
+    expect(report.map((r) => [r.result, r.fields])).toEqual([
+      ['skipped', ['title', 'summary']],
+      ['skipped', ['title']],
+    ])
+    expect((await stored(edited.externalRef))!.title).toBe('Corrected here')
+    expect((await stored(byHand.externalRef))!.title).toBe('Added here')
+  })
+
+  it('never touches an answer given here, nor brings back one taken back', async () => {
+    const one = entry({ answers: [{ chapter: 'Ireland', status: 'doing' }] })
+    await run({ ...one, answers: [] })
+    const { id } = (await stored(one.externalRef))!
+    await prisma.opportunityResponse.create({
+      data: { opportunityId: id, nationalChapterId: ireland.id, status: 'WITHDRAWN' },
+    })
+    expect((await run(one))[0]).toMatchObject({ result: 'unchanged', answersAdded: [] })
+    expect((await stored(one.externalRef))!.responses.map((r) => r.status)).toEqual(['WITHDRAWN'])
+  })
+
+  it('lists a status that names no chapter, and an answer whose chapter is not here', async () => {
+    const report = await run(
+      entry({
+        unassignedStatus: 'In progress',
+        answers: [
+          { chapter: 'Japan', status: 'doing' },
+          { chapter: 'Atlantis', status: 'doing' },
+        ],
+      }),
+    )
+    expect(report[0]).toMatchObject({
+      result: 'added',
+      unassignedStatus: 'In progress',
+      answersAdded: [],
+      notes: ['No chapter for the answer from Japan', 'No chapter for the answer from Atlantis'],
+    })
+  })
+
+  it('reports each entry it cannot read, and imports the others', async () => {
+    const twice = entry()
+    const good = entry()
+    const report = await run(
+      entry({ type: 'Party' }),
+      entry({ actionDeadline: '12 February' }),
+      entry({ countries: [] }),
+      entry({ deadline: '2027-01-01' }),
+      twice,
+      { ...twice, title: 'Second' },
+      'not an entry',
+      good,
+    )
+    expect(report.map((r) => [r.result, r.notes])).toEqual([
+      ['problem', [expect.stringMatching(/^type: /)]],
+      ['problem', [expect.stringMatching(/^actionDeadline: /)]],
+      ['problem', [expect.stringMatching(/^countries: Choose a country/)]],
+      ['problem', [expect.stringContaining('"deadline"')]],
+      ['added', []],
+      ['problem', ['externalRef: Used by an earlier entry in this file']],
+      ['problem', [expect.any(String)]],
+      ['added', []],
+    ])
+    expect((await stored(twice.externalRef))!.title).toBe(twice.title)
+  })
+
+  it('carries on past an entry the database refuses', async () => {
+    // Postgres stores no NUL character.
+    const report = await run(entry({ guide: 'Broken \u0000 text' }), entry())
+    expect(report.map((r) => [r.result, r.notes])).toEqual([
+      ['problem', ['Could not be saved. Try importing the file again.']],
+      ['added', []],
+    ])
+  })
+
+  it('refuses a file that is not an export', async () => {
+    for (const text of ['not json', '[]', JSON.stringify({ version: 2, opportunities: [] })]) {
+      await expect(importOpportunities(text, adminId, true)).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+    }
+  })
+})

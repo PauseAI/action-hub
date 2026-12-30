@@ -27,3 +27,4 @@ Size: S. Kind: small fix.
 - 2026-12-30 (x2): both runs for the opportunities migration carried the `schema_migrations` line
 - 2026-12-31 (x2): both runs for the opportunity rules migration carried the `schema_migrations` line, and dropped a column the local database had from another branch
 - 2026-12-31: the global roles migration carried the `schema_migrations` line, and dropped a column from another branch
+- 2026-12-30: the opportunities import migration carried the `schema_migrations` line

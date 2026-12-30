@@ -80,3 +80,21 @@ export const ACCESS_POINT_LABELS: Record<AccessPoint, string> = {
   INDUSTRY: 'Industry or AI labs',
   MEDIA_PUBLIC: 'Media or public',
 }
+
+/** An opportunity's fields as the form names them. */
+export const FIELD_LABELS: Record<string, string> = {
+  title: 'Title',
+  summary: 'What it is and why it matters',
+  suggestedAction: 'What to do next',
+  guide: 'Step-by-step guide',
+  sourceUrl: 'Source link',
+  type: 'Type',
+  importance: 'Importance',
+  level: 'Best handled at',
+  allChapters: 'For all chapters',
+  countries: 'Countries',
+  actionDeadline: 'Act by',
+  eventStart: 'Event starts',
+  eventEnd: 'Event ends',
+  outcomeNote: 'What came of it',
+}

@@ -149,23 +149,35 @@ async function write<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
   }
 }
 
+type Author = { source: OpportunitySource; createdById: number }
+
+/** Adds an opportunity within `tx`; `extra` sets columns that are not part of its fields. */
+export async function insertOpportunity(
+  tx: Tx,
+  fields: OpportunityFields,
+  by: Author,
+  extra: { importedAt?: Date; updatedAt?: Date } = {},
+) {
+  const codes = await countryCodes(tx, fields.countries)
+  return tx.opportunity.create({
+    data: {
+      ...columns(fields),
+      ...by,
+      ...extra,
+      countries: { create: codes.map((countryCode) => ({ countryCode })) },
+    },
+    select: { id: true },
+  })
+}
+
 export function createOpportunity(
   fields: OpportunityFields,
-  { source, createdById }: { source: OpportunitySource; createdById: number },
+  by: Author,
   { newSourceOnly = false }: { newSourceOnly?: boolean } = {},
 ) {
   return write(async (tx) => {
     if (newSourceOnly) await assertNewSource(tx, fields.sourceUrl)
-    const codes = await countryCodes(tx, fields.countries)
-    return tx.opportunity.create({
-      data: {
-        ...columns(fields),
-        source,
-        createdById,
-        countries: { create: codes.map((countryCode) => ({ countryCode })) },
-      },
-      select: { id: true },
-    })
+    return insertOpportunity(tx, fields, by)
   })
 }
 
@@ -176,10 +188,63 @@ async function lock(tx: Tx, id: number) {
   if (rows.length === 0) throw NOT_FOUND()
 }
 
+/** The first thing wrong with an opportunity, with the field it is in. */
+export const problemWith = ({ issues: [issue] }: z.ZodError) =>
+  issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message
+
 /**
- * Changes the given fields, holding the result to the same rules as a new opportunity. When
- * nothing differs it writes nothing, so `updatedAt` is when an opportunity last changed. `check`
- * sees the stored row before a change to it, and throws to refuse.
+ * Locks an opportunity and works out what a patch would change, holding the result to the same
+ * rules as a new one. `apply` writes it.
+ */
+export async function planUpdate(
+  tx: Tx,
+  id: number,
+  patch: z.output<typeof OpportunityPatchSchema>,
+) {
+  await lock(tx, id)
+  const { countries, ...stored } = await tx.opportunity.findUniqueOrThrow({
+    where: { id },
+    include: { countries: true },
+  })
+  const storedCodes = countries.map((c) => c.countryCode).sort()
+  const result = OpportunitySchema.safeParse({
+    ...stored,
+    ...datesOf(stored),
+    countries: storedCodes,
+    ...patch,
+  })
+  if (!result.success) {
+    throw new ORPCError('BAD_REQUEST', { message: result.error.issues[0].message })
+  }
+  const codes = await countryCodes(tx, result.data.countries)
+  const data = columns(result.data)
+  const fields = Object.entries(data)
+    .filter(([key, value]) => !isDeepStrictEqual(value, stored[key as keyof typeof data]))
+    .map(([key]) => key)
+  if (!isDeepStrictEqual(codes, storedCodes)) fields.push('countries')
+  return {
+    stored,
+    /** The names of the fields that differ. */
+    fields,
+    apply: (extra: { importedAt?: Date; updatedAt?: Date } = {}) =>
+      tx.opportunity.update({
+        where: { id },
+        data: {
+          ...data,
+          ...extra,
+          countries: {
+            deleteMany: {},
+            create: codes.map((countryCode) => ({ countryCode })),
+          },
+        },
+      }),
+  }
+}
+
+/**
+ * Changes the given fields. When nothing differs it writes nothing, so `updatedAt` is when an
+ * opportunity last changed. `check` sees the stored row before a change to it, and throws to
+ * refuse.
  */
 export function updateOpportunity(
   id: number,
@@ -187,39 +252,10 @@ export function updateOpportunity(
   check?: (stored: { updatedAt: Date }) => void,
 ) {
   return write(async (tx) => {
-    await lock(tx, id)
-    const { countries, ...stored } = await tx.opportunity.findUniqueOrThrow({
-      where: { id },
-      include: { countries: true },
-    })
-    const result = OpportunitySchema.safeParse({
-      ...stored,
-      ...datesOf(stored),
-      countries: countries.map((c) => c.countryCode),
-      ...patch,
-    })
-    if (!result.success) {
-      throw new ORPCError('BAD_REQUEST', { message: result.error.issues[0].message })
-    }
-    const codes = await countryCodes(tx, result.data.countries)
-    const data = columns(result.data)
-    const sameFields = Object.entries(data).every(([key, value]) =>
-      isDeepStrictEqual(value, stored[key as keyof typeof data]),
-    )
-    if (sameFields && isDeepStrictEqual(codes, countries.map((c) => c.countryCode).sort())) {
-      return { id, changed: false }
-    }
+    const { stored, fields, apply } = await planUpdate(tx, id, patch)
+    if (fields.length === 0) return { id, changed: false }
     check?.(stored)
-    await tx.opportunity.update({
-      where: { id },
-      data: {
-        ...data,
-        countries: {
-          deleteMany: {},
-          create: codes.map((countryCode) => ({ countryCode })),
-        },
-      },
-    })
+    await apply()
     return { id, changed: true }
   })
 }
@@ -256,7 +292,7 @@ async function assertNewSource(tx: Tx, sourceUrl: string | null) {
  */
 export async function saveOpportunity(
   { id, basedOn, allowSameSource, ...patch }: z.output<typeof SaveOpportunitySchema>,
-  by: { source: OpportunitySource; createdById: number },
+  by: Author,
 ): Promise<{
   id: number
   /** The reference it is listed by, which may not be the one sent. */
@@ -300,8 +336,7 @@ export async function saveOpportunity(
 
   const parsed = OpportunitySchema.safeParse(patch)
   if (!parsed.success) {
-    const [issue] = parsed.error.issues
-    throw new ORPCError('BAD_REQUEST', { message: `${issue.path.join('.')}: ${issue.message}` })
+    throw new ORPCError('BAD_REQUEST', { message: problemWith(parsed.error) })
   }
   try {
     const added = await createOpportunity(parsed.data, by, { newSourceOnly: !allowSameSource })

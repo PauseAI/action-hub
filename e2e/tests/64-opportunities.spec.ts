@@ -160,6 +160,52 @@ test.describe('Opportunities', () => {
     }
   })
 
+  test('A global admin sees what a file would import, then imports it', async ({
+    adminPage,
+    baseUrl,
+    snap,
+  }) => {
+    const title = `Imported ${fake.projectTitle()}`
+    const entry = {
+      externalRef: title,
+      title,
+      summary: 'A made-up conference',
+      type: 'Conference or summit',
+      importance: 'medium',
+      level: 'country',
+      allChapters: false,
+      countries: ['Ghana'],
+      source: 'person',
+      answers: [{ chapter: 'PauseAI Global', status: 'doing' }],
+      unassignedStatus: 'Someone may be on it',
+    }
+    const opportunities = [
+      entry,
+      { ...entry, externalRef: `${title} 2`, title: 'A made-up entry', countries: ['Atlantis'] },
+    ]
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await adminPage.getByRole('link', { name: 'Import' }).click()
+    await adminPage.getByLabel('Export file (JSON)').setInputFiles({
+      name: 'export.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ version: 1, opportunities })),
+    })
+    await expect(adminPage.getByRole('region', { name: 'Will be added (1)' })).toContainText(
+      title,
+      { timeout: 10_000 },
+    )
+    await expect(adminPage.getByRole('region', { name: 'Cannot be imported (1)' })).toContainText(
+      'Atlantis',
+    )
+    await snap(adminPage, 'dry run')
+    await adminPage.getByRole('button', { name: 'Import 1' }).click()
+    await expect(adminPage.getByRole('region', { name: 'Added (1)' })).toBeVisible({
+      timeout: 10_000,
+    })
+    await adminPage.getByRole('link', { name: 'All opportunities' }).click()
+    await expect(adminPage.getByRole('link', { name: title })).toBeVisible({ timeout: 10_000 })
+  })
+
   test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {
     const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
     const title = `Election in ${fake.projectTitle()}`

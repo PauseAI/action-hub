@@ -1,0 +1,231 @@
+import { ORPCError } from '@orpc/server'
+import { z } from 'zod'
+import type { Prisma } from '@/generated/prisma/client'
+import {
+  OpportunityImportance,
+  OpportunityLevel,
+  OpportunitySource,
+  OpportunityStatus,
+  OpportunityType,
+} from '@/generated/prisma/enums'
+import { logger } from './logger'
+import { TYPE_LABELS } from './opportunity-labels'
+import {
+  countryCodes,
+  insertOpportunity,
+  OpportunitySchema,
+  planUpdate,
+  problemWith,
+} from './opportunities-server'
+import { prisma } from './prisma'
+
+type Tx = Prisma.TransactionClient
+
+/** Reads the file's lower-case options, such as `not_for_us`, as the database's. */
+const option = <T extends z.ZodType>(values: T) =>
+  z.preprocess((v) => (typeof v === 'string' ? v.toUpperCase() : v), values)
+
+const TYPE_BY_LABEL = new Map(
+  Object.entries(TYPE_LABELS).map(([type, label]) => [label.toLowerCase(), type]),
+)
+const GLOBAL = 'PauseAI Global'
+
+/** One opportunity in the file: format version 1. A field left out is blank. */
+const EntrySchema = z.strictObject({
+  externalRef: z.string().trim().min(1),
+  title: z.string(),
+  summary: z.string(),
+  suggestedAction: z.string().nullable().default(null),
+  guide: z.string().nullable().default(null),
+  sourceUrl: z.string().nullable().default(null),
+  type: z.preprocess(
+    (v) => (typeof v === 'string' ? TYPE_BY_LABEL.get(v.trim().toLowerCase()) : v),
+    z.enum(OpportunityType, `Must be one of: ${Object.values(TYPE_LABELS).join(', ')}`),
+  ),
+  importance: option(z.enum(OpportunityImportance)),
+  level: option(z.enum(OpportunityLevel)),
+  allChapters: z.boolean(),
+  countries: z.array(z.string()),
+  actionDeadline: z.string().nullable().default(null),
+  eventStart: z.string().nullable().default(null),
+  eventEnd: z.string().nullable().default(null),
+  outcomeNote: z.string().nullable().default(null),
+  source: option(z.enum(OpportunitySource)),
+  answers: z
+    .array(
+      z.strictObject({
+        /** A chapter's country, or "PauseAI Global". */
+        chapter: z.string(),
+        status: option(z.enum(OpportunityStatus).exclude(['WITHDRAWN'])),
+        note: z.string().trim().max(2000).nullish(),
+      }),
+    )
+    .default([]),
+  /** A status the old list held without saying whose it was: reported, never stored. */
+  unassignedStatus: z.string().nullable().default(null),
+})
+type Entry = z.output<typeof EntrySchema>
+
+const FileSchema = z.object({ version: z.literal(1), opportunities: z.array(z.unknown()) })
+
+export type ImportedEntry = {
+  externalRef: string | null
+  title: string | null
+  /** `skipped` was edited here, so it is left as it is; `problem` could not be read. */
+  result: 'added' | 'updated' | 'unchanged' | 'skipped' | 'problem'
+  /** The fields that differ from what is stored. */
+  fields: string[]
+  notes: string[]
+  /** The chapters whose answer is added. */
+  answersAdded: string[]
+  unassignedStatus: string | null
+}
+
+function parseFile(text: string): unknown[] {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new ORPCError('BAD_REQUEST', { message: 'That file is not JSON' })
+  }
+  const file = FileSchema.safeParse(json)
+  if (!file.success) {
+    throw new ORPCError('BAD_REQUEST', {
+      message: 'That file is not an opportunities export: it needs version 1 and opportunities',
+    })
+  }
+  return file.data.opportunities
+}
+
+/** Adds each answer whose chapter has never answered; one given or taken back here stands. */
+async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers']) {
+  const added: string[] = []
+  const notes: string[] = []
+  for (const { chapter: name, status, note } of answers) {
+    let nationalChapterId: number | null = null
+    if (name.trim().toLowerCase() !== GLOBAL.toLowerCase()) {
+      const [country] = await countryCodes(tx, [name]).catch(() => [])
+      const chapter = country && (await tx.nationalChapter.findUnique({ where: { country } }))
+      if (!chapter) {
+        notes.push(`No chapter for the answer from ${name}`)
+        continue
+      }
+      nationalChapterId = chapter.id
+    }
+    const answer = { opportunityId, nationalChapterId }
+    if (await tx.opportunityResponse.count({ where: answer })) continue
+    await tx.opportunityResponse.create({ data: { ...answer, status, note: note || null } })
+    added.push(name)
+  }
+  return { answersAdded: added, notes }
+}
+
+/** Adds or updates one entry within `tx`. */
+async function importEntry(
+  tx: Tx,
+  { answers, unassignedStatus, source, ...entry }: Entry,
+  importerId: number,
+): Promise<ImportedEntry> {
+  // Checked whole first, so that a problem names its field.
+  const parsed = OpportunitySchema.safeParse(entry)
+  if (!parsed.success) {
+    throw new ORPCError('BAD_REQUEST', { message: problemWith(parsed.error) })
+  }
+  // One time for both, so that `updatedAt` passes `importedAt` only when someone edits it.
+  const now = new Date()
+  const stamp = { importedAt: now, updatedAt: now }
+  const listed = await tx.opportunity.findUnique({
+    where: { externalRef: entry.externalRef },
+    select: { id: true },
+  })
+  let id: number
+  let result: ImportedEntry['result']
+  let fields: string[] = []
+  if (listed) {
+    id = listed.id
+    const plan = await planUpdate(tx, id, entry)
+    fields = plan.fields
+    const { importedAt, updatedAt } = plan.stored
+    if (fields.length === 0) result = 'unchanged'
+    else if (!importedAt || updatedAt > importedAt) result = 'skipped'
+    else {
+      await plan.apply(stamp)
+      result = 'updated'
+    }
+  } else {
+    const by = { source, createdById: importerId }
+    id = (await insertOpportunity(tx, parsed.data, by, stamp)).id
+    result = 'added'
+  }
+  return {
+    externalRef: entry.externalRef,
+    title: parsed.data.title,
+    result,
+    fields,
+    unassignedStatus,
+    ...(await addAnswers(tx, id, answers)),
+  }
+}
+
+/** Ends a dry run's transaction, so that everything it wrote is undone. */
+class Undo extends Error {
+  constructor(readonly report: ImportedEntry) {
+    super('Dry run')
+  }
+}
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value : null)
+
+/**
+ * Adds the file's opportunities, or updates those it added before, and reports what came of each.
+ * An entry edited here since is skipped, one that cannot be read is reported, and the rest go in.
+ * A dry run does the same work and undoes it, so its report is what a run would do.
+ */
+export async function importOpportunities(
+  file: string,
+  importerId: number,
+  dryRun: boolean,
+): Promise<ImportedEntry[]> {
+  const report: ImportedEntry[] = []
+  const seen = new Set<string>()
+  for (const raw of parseFile(file)) {
+    const given = (raw ?? {}) as Record<string, unknown>
+    const problem = (note: string): ImportedEntry => ({
+      externalRef: textOf(given.externalRef),
+      title: textOf(given.title),
+      result: 'problem',
+      fields: [],
+      notes: [note],
+      answersAdded: [],
+      unassignedStatus: null,
+    })
+    const entry = EntrySchema.safeParse(raw)
+    if (!entry.success) {
+      report.push(problem(problemWith(entry.error)))
+      continue
+    }
+    if (seen.has(entry.data.externalRef)) {
+      report.push(problem('externalRef: Used by an earlier entry in this file'))
+      continue
+    }
+    seen.add(entry.data.externalRef)
+    try {
+      report.push(
+        await prisma.$transaction(async (tx) => {
+          const imported = await importEntry(tx, entry.data, importerId)
+          if (dryRun) throw new Undo(imported)
+          return imported
+        }),
+      )
+    } catch (e) {
+      if (e instanceof Undo) report.push(e.report)
+      else if (e instanceof ORPCError) report.push(problem(e.message))
+      else {
+        // The rest still go in, and importing again is safe.
+        logger.error(e, 'Importing an opportunity failed')
+        report.push(problem('Could not be saved. Try importing the file again.'))
+      }
+    }
+  }
+  return report
+}
