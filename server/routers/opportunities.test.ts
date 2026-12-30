@@ -1,0 +1,348 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { prisma } from '@/lib/prisma'
+import {
+  chapterFor,
+  createAdmin,
+  createChapterDeputy,
+  createChapterLead,
+  createCoordinator,
+  createMember,
+} from '@/test/factories'
+import { clientAs } from '@/test/rpc'
+
+const forbidden = { code: 'FORBIDDEN' }
+const notFound = { code: 'NOT_FOUND' }
+const badRequest = { code: 'BAD_REQUEST' }
+
+const inDays = (days: number) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
+type Client = ReturnType<typeof clientAs>
+type NewOpportunity = Parameters<Client['admin']['opportunities']['create']>[0]
+
+const consultation: NewOpportunity = {
+  title: 'National AI strategy consultation',
+  summary: 'The ministry is asking for views on its draft strategy.',
+  type: 'CONSULTATION',
+  importance: 'HIGH',
+  level: 'COUNTRY',
+  countries: ['Ireland'],
+}
+
+type Chapter = Awaited<ReturnType<typeof chapterFor>>
+
+let ireland: Chapter
+let france: Chapter
+let admin: Client
+let lead: Client
+let deputy: Client
+let otherLead: Client
+
+beforeAll(async () => {
+  ireland = await chapterFor('Ireland')
+  france = await chapterFor('France')
+  admin = clientAs(await createAdmin())
+  lead = clientAs(await createChapterLead(ireland, { name: 'Irish Lead' }))
+  deputy = clientAs(await createChapterDeputy(ireland, { name: 'Irish Deputy' }))
+  otherLead = clientAs(await createChapterLead(france, { name: 'French Lead' }))
+})
+
+const add = async (overrides: Partial<NewOpportunity> = {}) =>
+  (await admin.admin.opportunities.create({ ...consultation, ...overrides })).id
+
+describe('who may use opportunities', () => {
+  it('shows them to staff and global admins only', async () => {
+    const id = await add()
+    for (const staff of [admin, lead, deputy, otherLead]) {
+      expect((await staff.opportunities.list({})).map((o) => o.id)).toContain(id)
+      expect((await staff.opportunities.getById({ id })).title).toBe(consultation.title)
+    }
+    for (const person of [await createMember(ireland), await createCoordinator(ireland)]) {
+      await expect(clientAs(person).opportunities.list({})).rejects.toMatchObject(forbidden)
+      await expect(clientAs(person).opportunities.getById({ id })).rejects.toMatchObject(forbidden)
+      await expect(
+        clientAs(person).opportunities.answerHistory({ opportunityId: id }),
+      ).rejects.toMatchObject(forbidden)
+      await expect(
+        clientAs(person).opportunities.answer({
+          opportunityId: id,
+          chapterId: ireland.id,
+          basedOn: null,
+          status: 'DOING',
+        }),
+      ).rejects.toMatchObject(forbidden)
+    }
+    await expect(clientAs(null).opportunities.list({})).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    })
+  })
+
+  it('lets only global admins add and edit them', async () => {
+    const id = await add()
+    await expect(lead.admin.opportunities.create(consultation)).rejects.toMatchObject(forbidden)
+    await expect(lead.admin.opportunities.update({ id, title: 'Mine' })).rejects.toMatchObject(
+      forbidden,
+    )
+  })
+
+  it('lets staff answer for their own chapter, and global admins for any and for Global', async () => {
+    const opportunityId = await add()
+    const status = 'DOING' as const
+    const answers = (client: Client, chapterId: number | null) =>
+      client.opportunities.answer({ opportunityId, chapterId, basedOn: null, status })
+
+    for (const chapterId of [france.id, null]) {
+      await expect(answers(lead, chapterId)).rejects.toMatchObject(forbidden)
+    }
+    await answers(lead, ireland.id)
+    await answers(deputy, ireland.id)
+    await answers(admin, france.id)
+    await answers(admin, null)
+    const { responses } = await otherLead.opportunities.getById({ id: opportunityId })
+    expect(responses.map((r) => r.chapterName)).toEqual(['PauseAI Global', 'France', 'Ireland'])
+  })
+})
+
+describe('listing', () => {
+  it("shows a new chapter its country's opportunities straight away", async () => {
+    const id = await add({ countries: ['Kosovo'] })
+    const newLead = clientAs(await createChapterLead(await chapterFor('Kosovo')))
+    expect((await newLead.opportunities.list({}))[0]).toMatchObject({ id, relevance: 'own' })
+  })
+
+  it("leads with the caller's country, then all chapters, then the rest, soonest first", async () => {
+    const elsewhere = await add({ countries: ['France'], actionDeadline: inDays(1) })
+    const everyone = await add({ countries: [], allChapters: true, actionDeadline: inDays(2) })
+    const undated = await add()
+    const later = await add({ eventStart: inDays(9), guide: '1. Write in' })
+    const sooner = await add({ actionDeadline: inDays(5) })
+    const made = [elsewhere, everyone, undated, later, sooner]
+    const order = async (client: Client) =>
+      (await client.opportunities.list({})).filter((o) => made.includes(o.id)).map((o) => o.id)
+
+    expect(await order(lead)).toEqual([sooner, later, undated, everyone, elsewhere])
+    expect(await order(otherLead)).toEqual([elsewhere, everyone, sooner, later, undated])
+    expect(await order(admin)).toEqual([elsewhere, everyone, sooner, later, undated])
+    const listed = await lead.opportunities.list({})
+    expect(listed.find((o) => o.id === sooner)).toMatchObject({
+      relevance: 'own',
+      countries: [{ code: 'Ireland', name: 'Ireland' }],
+      nextDate: inDays(5),
+      hasGuide: false,
+      responses: [],
+    })
+    expect(listed.find((o) => o.id === later)?.hasGuide).toBe(true)
+    expect(listed.find((o) => o.id === everyone)?.relevance).toBe('allChapters')
+    expect(listed.find((o) => o.id === elsewhere)?.relevance).toBe('other')
+  })
+
+  it('moves past ones to their own list, the latest first', async () => {
+    const older = await add({ actionDeadline: inDays(-9) })
+    const recent = await add({ actionDeadline: inDays(-9), eventStart: inDays(-2) })
+    const current = (await lead.opportunities.list({})).map((o) => o.id)
+    expect(current).not.toContain(older)
+    expect(current).not.toContain(recent)
+    const past = (await lead.opportunities.list({ past: true })).map((o) => o.id)
+    expect(past).toEqual([recent, older])
+    await expect(lead.opportunities.getById({ id: older })).resolves.toMatchObject({ past: true })
+  })
+})
+
+describe('answering', () => {
+  const current = async (opportunityId: number, chapterId: number | null) =>
+    (await admin.opportunities.getById({ id: opportunityId })).responses.find(
+      (r) => r.chapterId === chapterId,
+    )
+  const history = async (opportunityId: number) =>
+    (await otherLead.opportunities.answerHistory({ opportunityId })).map((r) => [
+      r.chapterName,
+      r.status,
+      r.note,
+      r.respondedBy,
+    ])
+
+  it('keeps every version, with the newest as the current answer', async () => {
+    const opportunityId = await add()
+    const irish = { opportunityId, chapterId: ireland.id }
+    await otherLead.opportunities.answer({
+      opportunityId,
+      chapterId: france.id,
+      basedOn: null,
+      status: 'NOT_FOR_US',
+    })
+    await lead.opportunities.answer({
+      ...irish,
+      basedOn: null,
+      status: 'DOING',
+      note: 'Drafting it',
+    })
+    const first = await current(opportunityId, ireland.id)
+    expect(first).toMatchObject({ status: 'DOING', note: 'Drafting it', respondedBy: 'Irish Lead' })
+    await deputy.opportunities.answer({
+      ...irish,
+      basedOn: first!.id,
+      status: 'NOT_FOR_US',
+      note: ' No capacity ',
+    })
+
+    const { responses } = await lead.opportunities.getById({ id: opportunityId })
+    expect(responses.map((r) => [r.chapterName, r.status, r.note])).toEqual([
+      ['France', 'NOT_FOR_US', null],
+      ['Ireland', 'NOT_FOR_US', 'No capacity'],
+    ])
+    expect(await history(opportunityId)).toEqual([
+      ['Ireland', 'NOT_FOR_US', 'No capacity', 'Irish Deputy'],
+      ['Ireland', 'DOING', 'Drafting it', 'Irish Lead'],
+      ['France', 'NOT_FOR_US', null, 'French Lead'],
+    ])
+    // Nobody's answer hides it from anyone.
+    for (const client of [lead, otherLead]) {
+      expect((await client.opportunities.list({})).map((o) => o.id)).toContain(opportunityId)
+    }
+  })
+
+  it('takes an answer back, keeping its history, and starts afresh after that', async () => {
+    const opportunityId = await add()
+    const answer = (basedOn: number | null, status: 'DOING' | 'WITHDRAWN') =>
+      lead.opportunities.answer({ opportunityId, chapterId: ireland.id, basedOn, status })
+    await answer(null, 'WITHDRAWN')
+    expect(await history(opportunityId)).toEqual([])
+    await answer(null, 'DOING')
+    await answer((await current(opportunityId, ireland.id))!.id, 'WITHDRAWN')
+    expect(await current(opportunityId, ireland.id)).toBeUndefined()
+    const listed = await lead.opportunities.list({})
+    expect(listed.find((o) => o.id === opportunityId)?.responses).toEqual([])
+    await answer(null, 'DOING')
+    expect((await history(opportunityId)).map(([, status]) => status)).toEqual([
+      'DOING',
+      'WITHDRAWN',
+      'DOING',
+    ])
+  })
+
+  it('refuses an answer made from an out-of-date one', async () => {
+    const opportunityId = await add()
+    const irish = { opportunityId, chapterId: ireland.id }
+    await lead.opportunities.answer({ ...irish, basedOn: null, status: 'DOING' })
+    const seen = (await current(opportunityId, ireland.id))!.id
+    await expect(
+      deputy.opportunities.answer({ ...irish, basedOn: null, status: 'NOT_FOR_US' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    await deputy.opportunities.answer({ ...irish, basedOn: seen, status: 'WITHDRAWN' })
+    await expect(
+      lead.opportunities.answer({ ...irish, basedOn: seen, status: 'DONE' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+
+  it('adds one PauseAI Global version when the same answer is sent many times at once', async () => {
+    const opportunityId = await add()
+    const answer = { opportunityId, chapterId: null, basedOn: null, status: 'DOING' } as const
+    await Promise.all(Array.from({ length: 5 }, () => admin.opportunities.answer(answer)))
+    expect(await prisma.opportunityResponse.count({ where: { opportunityId } })).toBe(1)
+  })
+
+  it('lets one of two different PauseAI Global answers sent at once through', async () => {
+    const opportunityId = await add()
+    const answer = { opportunityId, chapterId: null, basedOn: null } as const
+    const results = await Promise.allSettled([
+      admin.opportunities.answer({ ...answer, status: 'DOING' }),
+      admin.opportunities.answer({ ...answer, status: 'NOT_FOR_US' }),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(await prisma.opportunityResponse.count({ where: { opportunityId } })).toBe(1)
+  })
+
+  it('refuses an opportunity or a chapter that does not exist', async () => {
+    const opportunityId = await add()
+    const doing = { basedOn: null, status: 'DOING' } as const
+    await expect(
+      admin.opportunities.answer({ ...doing, opportunityId: 987654, chapterId: null }),
+    ).rejects.toMatchObject(notFound)
+    await expect(
+      admin.opportunities.answer({ ...doing, opportunityId, chapterId: 987654 }),
+    ).rejects.toMatchObject(notFound)
+    await expect(lead.opportunities.getById({ id: 987654 })).rejects.toMatchObject(notFound)
+  })
+
+  it("goes with its chapter, and never becomes PauseAI Global's", async () => {
+    const opportunityId = await add()
+    const closing = await chapterFor('Norway')
+    await admin.opportunities.answer({
+      opportunityId,
+      chapterId: closing.id,
+      basedOn: null,
+      status: 'DOING',
+    })
+    await prisma.nationalChapter.delete({ where: { id: closing.id } })
+    expect(await prisma.opportunityResponse.count({ where: { opportunityId } })).toBe(0)
+  })
+})
+
+describe('adding and editing', () => {
+  it('records who added it, that a person did, and every field', async () => {
+    const adder = await createAdmin()
+    const full = {
+      ...consultation,
+      suggestedAction: 'Send a two-page response',
+      guide: `# Steps\n${'- [ ] A step\n'.repeat(3000)}`,
+      sourceUrl: 'https://example.org/consultation',
+      countries: ['France', 'Ireland'],
+      actionDeadline: inDays(3),
+      eventStart: inDays(20),
+      eventEnd: inDays(21),
+      externalRef: 'made-up-1',
+    }
+    const { id } = await clientAs(adder).admin.opportunities.create(full)
+    expect(await lead.opportunities.getById({ id })).toMatchObject({
+      ...full,
+      guide: full.guide.trim(),
+      countries: [
+        { code: 'France', name: 'France' },
+        { code: 'Ireland', name: 'Ireland' },
+      ],
+    })
+    expect(await prisma.opportunity.findUnique({ where: { id } })).toMatchObject({
+      source: 'PERSON',
+      createdById: adder.id,
+    })
+    await expect(add({ externalRef: 'made-up-1' })).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+
+  it('changes only the fields it is given', async () => {
+    const id = await add({ actionDeadline: inDays(3), suggestedAction: 'Write in' })
+    await admin.admin.opportunities.update({ id, title: 'Renamed', suggestedAction: null })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
+      title: 'Renamed',
+      suggestedAction: null,
+      actionDeadline: inDays(3),
+      countries: [{ code: 'Ireland' }],
+    })
+    await admin.admin.opportunities.update({ id, countries: ['France'], actionDeadline: null })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
+      actionDeadline: null,
+      countries: [{ code: 'France' }],
+    })
+    await expect(
+      admin.admin.opportunities.update({ id: 987654, title: 'Nothing there' }),
+    ).rejects.toMatchObject(notFound)
+  })
+
+  it('refuses what does not hold together, counting what is already stored', async () => {
+    await expect(add({ countries: ['Atlantis'] })).rejects.toMatchObject({
+      message: 'Not a country in the list: Atlantis',
+    })
+    await expect(add({ countries: [] })).rejects.toMatchObject(badRequest)
+    await expect(add({ sourceUrl: 'javascript:alert(1)' })).rejects.toMatchObject(badRequest)
+    await expect(add({ eventEnd: inDays(1) })).rejects.toMatchObject(badRequest)
+    await expect(add({ actionDeadline: '12 February' })).rejects.toMatchObject(badRequest)
+    await expect(add({ countries: [], level: 'GLOBAL' })).resolves.toEqual(expect.any(Number))
+
+    const id = await add({ eventStart: inDays(5) })
+    await expect(
+      admin.admin.opportunities.update({ id, eventEnd: inDays(4) }),
+    ).rejects.toMatchObject({ message: 'The event cannot end before it starts' })
+    await expect(admin.admin.opportunities.update({ id, countries: [] })).rejects.toMatchObject(
+      badRequest,
+    )
+  })
+})

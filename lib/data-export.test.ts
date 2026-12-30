@@ -13,6 +13,7 @@ import {
 } from './data-export'
 import {
   createChapter,
+  createOpportunity,
   createProject,
   createSkill,
   createTeam,
@@ -405,6 +406,13 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.notificationPreference.create({
       data: { volunteerId: who.id, type: 'mention', delivery: 'email' },
     }),
+  'Opportunity.createdBy': (who) => createOpportunity({ createdById: who.id }),
+  'OpportunityResponse.respondedBy': async (who, other) => {
+    const { id: opportunityId } = await createOpportunity({ createdById: other.id })
+    return prisma.opportunityResponse.create({
+      data: { opportunityId, status: 'DOING', respondedById: who.id },
+    })
+  },
   'PasswordResetToken.volunteer': (who) =>
     prisma.passwordResetToken.create({
       data: { volunteerId: who.id, token: `p${nextSeq()}`, expiresAt: new Date() },

@@ -84,6 +84,8 @@ export const EXPORTED_LINKS: readonly string[] = [
   'Notification.volunteer',
   'NotificationDigest.volunteer',
   'NotificationPreference.volunteer',
+  'Opportunity.createdBy',
+  'OpportunityResponse.respondedBy',
   'PasswordResetToken.volunteer',
   'ProjectDeputy.volunteer',
   'RejectedApplication.emailHash',
