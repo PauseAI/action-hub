@@ -58,6 +58,8 @@ import { journalistOutreachRouter } from './routers/journalistOutreach'
 import { versionRouter } from './routers/version'
 import { maintenanceRouter } from './routers/maintenance'
 import { callsRouter } from './routers/calls'
+import { opportunitiesRouter } from './routers/opportunities'
+import { adminOpportunitiesRouter } from './routers/admin/opportunities'
 import { onboardingRouter } from './routers/onboarding'
 import { adminCoordinatorsRouter } from './routers/admin/coordinators'
 
@@ -96,8 +98,10 @@ export const appRouter = {
   journalistOutreach: journalistOutreachRouter,
   calls: callsRouter,
   onboarding: onboardingRouter,
+  opportunities: opportunitiesRouter,
   admin: {
     coordinators: adminCoordinatorsRouter,
+    opportunities: adminOpportunitiesRouter,
     journalistOutreach: adminJournalistOutreachRouter,
     applications: adminApplicationsRouter,
     volunteers: adminVolunteersRouter,

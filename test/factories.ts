@@ -255,3 +255,19 @@ export function createOnboardingCall(
     },
   })
 }
+
+/** A made-up opportunity for every chapter, with no dates. */
+export function createOpportunity(overrides: Partial<Prisma.OpportunityUncheckedCreateInput> = {}) {
+  return prisma.opportunity.create({
+    data: {
+      title: `Opportunity ${nextSeq()}`,
+      summary: 'A made-up consultation.',
+      type: 'CONSULTATION',
+      importance: 'MEDIUM',
+      level: 'COUNTRY',
+      allChapters: true,
+      source: 'PERSON',
+      ...overrides,
+    },
+  })
+}

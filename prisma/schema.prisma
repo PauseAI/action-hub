@@ -142,6 +142,7 @@ model NationalChapter {
   transfersOut          ChapterTransferRequest[] @relation("TransferFrom")
   auditEvents           ChapterAuditEvent[]
   firstSteps            FirstStep[]
+  opportunityResponses  OpportunityResponse[]
 
   @@map("national_chapters")
 }
@@ -1438,6 +1439,8 @@ model Volunteer {
   profilePicture                          ProfilePicture?
   onboardingMember                        OnboardingMember?
   onboardingCallsHosted                   OnboardingCall[]         @relation("OnboardingCallHost")
+  opportunitiesCreated                    Opportunity[]
+  opportunityResponses                    OpportunityResponse[]
 
   @@index([country], map: "idx_volunteers_country")
   @@index([nationalChapterId], map: "idx_volunteers_chapter")
@@ -1518,11 +1521,12 @@ model AnonymisedEmail {
 /// store, e.g. "UK". A disabled country is offered in no picker, but values already stored still
 /// show its name.
 model Country {
-  code       String           @id
-  name       String
-  enabled    Boolean          @default(true)
-  chapter    NationalChapter?
-  firstSteps FirstStep[]
+  code          String               @id
+  name          String
+  enabled       Boolean              @default(true)
+  chapter       NationalChapter?
+  firstSteps    FirstStep[]
+  opportunities OpportunityCountry[]
 
   @@map("countries")
 }
@@ -1922,8 +1926,8 @@ model FirstStep {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
 
-  countryEntry Country?         @relation(fields: [country], references: [code], onDelete: Cascade, onUpdate: NoAction)
-  chapter      NationalChapter? @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  countryEntry Country?           @relation(fields: [country], references: [code], onDelete: Cascade, onUpdate: NoAction)
+  chapter      NationalChapter?   @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   settled      FirstStepSettled[]
 
   @@index([country], map: "idx_first_steps_country")
@@ -1956,4 +1960,117 @@ model FirstStepSettled {
   @@id([firstStepId, volunteerId])
   @@index([volunteerId], map: "idx_first_steps_settled_volunteer")
   @@map("first_steps_settled")
+}
+
+enum OpportunityType {
+  CONSULTATION
+  CONFERENCE
+  PARLIAMENTARY
+  ELECTION
+  GOVERNMENT_MEETING
+  MEDIA
+  PROTEST
+  FUNDING
+  COALITION
+  OTHER
+}
+
+enum OpportunityImportance {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/// Who is best placed to act on an opportunity.
+enum OpportunityLevel {
+  COUNTRY
+  REGIONAL
+  COUNTRY_AND_REGIONAL
+  GLOBAL
+}
+
+enum OpportunitySource {
+  /// A web scan, through the MCP server.
+  SCAN
+  PERSON
+}
+
+enum OpportunityStatus {
+  DOING
+  DONE
+  NOT_FOR_US
+  /// Takes the answer back: the chapter has none.
+  WITHDRAWN
+}
+
+/// Something chapters can act on, such as a consultation or an election, entered once however
+/// many countries it affects. Whether it is past is worked out from its dates
+/// (lib/opportunities.ts).
+model Opportunity {
+  id              Int                   @id @default(autoincrement())
+  title           String
+  summary         String
+  suggestedAction String?               @map("suggested_action")
+  /// Step by step, in Markdown.
+  guide           String?
+  sourceUrl       String?               @map("source_url")
+  type            OpportunityType
+  importance      OpportunityImportance
+  level           OpportunityLevel
+  /// For every chapter, whichever countries it names.
+  allChapters     Boolean               @default(false) @map("all_chapters")
+  actionDeadline  DateTime?             @map("action_deadline") @db.Date
+  eventStart      DateTime?             @map("event_start") @db.Date
+  eventEnd        DateTime?             @map("event_end") @db.Date
+  /// What came of it, written afterwards.
+  outcomeNote     String?               @map("outcome_note")
+  source          OpportunitySource
+  createdById     Int?                  @map("created_by_id")
+  /// Its id in the list it was copied from, so copying it again finds this row.
+  externalRef     String?               @unique @map("external_ref")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @default(now()) @updatedAt @map("updated_at")
+
+  createdBy Volunteer?            @relation(fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  countries OpportunityCountry[]
+  responses OpportunityResponse[]
+
+  @@index([createdById], map: "idx_opportunities_created_by")
+  @@map("opportunities")
+}
+
+/// A country an opportunity affects, which may have no chapter.
+model OpportunityCountry {
+  opportunityId Int    @map("opportunity_id")
+  countryCode   String @map("country_code")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  country     Country     @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([opportunityId, countryCode])
+  @@index([countryCode], map: "idx_opportunity_countries_country")
+  @@map("opportunity_countries")
+}
+
+/// One version of a chapter's answer to an opportunity; no chapter means PauseAI Global. Rows are
+/// its history, never edited, and the newest is the current answer. Written only by
+/// `answerOpportunity` (lib/opportunities-server.ts), which locks the opportunity.
+model OpportunityResponse {
+  id                Int               @id @default(autoincrement())
+  opportunityId     Int               @map("opportunity_id")
+  nationalChapterId Int?              @map("national_chapter_id")
+  status            OpportunityStatus
+  note              String?
+  respondedById     Int?              @map("responded_by_id")
+  createdAt         DateTime          @default(now()) @map("created_at")
+
+  opportunity Opportunity      @relation(fields: [opportunityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  /// Cascades: emptying the chapter would turn its answer into PauseAI Global's.
+  chapter     NationalChapter? @relation(fields: [nationalChapterId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  respondedBy Volunteer?       @relation(fields: [respondedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([opportunityId, nationalChapterId, createdAt], map: "idx_opportunity_responses_current")
+  @@index([nationalChapterId], map: "idx_opportunity_responses_chapter")
+  @@index([respondedById], map: "idx_opportunity_responses_responded_by")
+  @@map("opportunity_responses")
 }

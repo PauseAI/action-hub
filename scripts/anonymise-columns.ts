@@ -95,6 +95,17 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   national_chapters: { country: 'keep', name: 'keep' },
   notifications: { type: 'keep', title: 'redact', body: 'null', link: 'keep' },
   notification_preferences: { type: 'keep' },
+  opportunities: {
+    title: 'keep',
+    summary: 'keep',
+    suggested_action: 'keep',
+    guide: 'keep',
+    source_url: 'keep',
+    outcome_note: 'redact',
+    external_ref: 'keep',
+  },
+  opportunity_countries: { country_code: 'keep' },
+  opportunity_responses: { note: 'redact' },
   password_reset_tokens: { token: 'token' },
   // Real people's faces.
   profile_pictures: { public_id: 'rows-deleted' },

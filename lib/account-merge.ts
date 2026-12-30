@@ -74,6 +74,8 @@ export const MERGE_REFERENCES = {
   'notifications.volunteer_id': 'move',
   'notification_digests.volunteer_id': 'move',
   'notification_preferences.volunteer_id': 'move',
+  'opportunities.created_by_id': 'move',
+  'opportunity_responses.responded_by_id': 'move',
   'password_reset_tokens.volunteer_id': 'delete',
   // The kept account's own picture wins over the merged one's.
   'profile_pictures.volunteer_id': 'move',
