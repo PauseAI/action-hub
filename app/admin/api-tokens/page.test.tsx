@@ -28,6 +28,10 @@ describe('API tokens page', () => {
     await userEvent.click(
       screen.getByRole('checkbox', { name: 'Read bug reports and their comments' }),
     )
+    // Ticked by mistake, then unticked.
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Add and update opportunities' }))
+    }
     await pick('Expires after', 'Never')
     await userEvent.click(create)
 
