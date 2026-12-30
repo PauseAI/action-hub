@@ -481,26 +481,51 @@ describe('saving from a scan', () => {
   const save = (input: Parameters<Client['admin']['opportunities']['save']>[0]) =>
     admin.admin.opportunities.save(input)
 
+  const version = async (id: number) => (await admin.opportunities.getById({ id })).updatedAt
+
   it('adds one, then updates it by its reference or id with only the fields given', async () => {
     const found = scanned({ suggestedAction: 'Write in' })
-    const added = await save(found)
-    expect(added.outcome).toBe('added')
-    expect(await prisma.opportunity.findUnique({ where: { id: added.id } })).toMatchObject({
-      source: 'SCAN',
-    })
-    expect(await save({ externalRef: found.externalRef, title: 'New title' })).toEqual({
-      id: added.id,
-      outcome: 'updated',
-    })
-    expect(await save({ id: added.id, actionDeadline: inDays(4) })).toEqual({
-      id: added.id,
-      outcome: 'updated',
-    })
-    expect(await admin.opportunities.getById({ id: added.id })).toMatchObject({
+    const { id, outcome } = await save(found)
+    expect(outcome).toBe('added')
+    expect(await prisma.opportunity.findUnique({ where: { id } })).toMatchObject({ source: 'SCAN' })
+    const byRef = { externalRef: found.externalRef, basedOn: await version(id) }
+    expect(await save({ ...byRef, title: 'New title' })).toEqual({ id, outcome: 'updated' })
+    const byId = { id, basedOn: await version(id) }
+    expect(await save({ ...byId, actionDeadline: inDays(4) })).toEqual({ id, outcome: 'updated' })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
       title: 'New title',
       suggestedAction: 'Write in',
       actionDeadline: inDays(4),
     })
+  })
+
+  it("leaves a person's correction alone unless the scan has read it", async () => {
+    const found = scanned({ actionDeadline: inDays(3) })
+    const { id } = await save(found)
+    const before = await version(id)
+    await admin.admin.opportunities.update({ id, actionDeadline: inDays(8) })
+    for (const basedOn of [undefined, before]) {
+      await expect(save({ ...found, basedOn })).rejects.toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringContaining(`id ${id}`),
+      })
+    }
+    expect((await admin.opportunities.getById({ id })).actionDeadline).toBe(inDays(8))
+  })
+
+  it("keeps an entry's reference when another scan updates it by id", async () => {
+    const found = scanned()
+    const { id } = await save(found)
+    await save({ id, basedOn: await version(id), externalRef: 'another-scan', title: 'Renamed' })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
+      title: 'Renamed',
+      externalRef: found.externalRef,
+    })
+    // One added by hand has none to keep.
+    const byHand = await add()
+    const externalRef = `scan-${nextSeq()}`
+    await save({ id: byHand, basedOn: await version(byHand), externalRef })
+    expect(await admin.opportunities.getById({ id: byHand })).toMatchObject({ externalRef })
   })
 
   it('writes nothing when nothing changed, whatever order the countries come in', async () => {
@@ -530,6 +555,10 @@ describe('saving from a scan', () => {
       message: expect.stringContaining(`id ${id}`),
     })
     expect((await save({ ...second, allowSameSource: true })).outcome).toBe('added')
+
+    const link = { sourceUrl: `https://example.org/${nextSeq()}` }
+    const atOnce = await Promise.allSettled([1, 2, 3].map(() => save(scanned(link))))
+    expect(atOnce.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
   })
 
   it('takes countries by name or code, in any case', async () => {

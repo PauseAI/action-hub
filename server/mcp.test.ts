@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { createApiToken } from '@/lib/api-tokens'
 import type { ApiTokenScope } from '@/lib/api-token-scopes'
 import { createSession } from '@/lib/auth'
-import { createAdmin, createVolunteer } from '@/test/factories'
+import { createAdmin, createOpportunity, createVolunteer } from '@/test/factories'
 import { POST } from '@/app/api/mcp/route'
 import { MAX_REQUEST_BODY_BYTES, MAX_TOOL_INPUT_ELEMENTS } from './mcp'
 
@@ -284,7 +284,8 @@ describe('opportunities', () => {
     const { id } = await prisma.opportunity.findUniqueOrThrow({ where: { externalRef: 'scan-1' } })
     expect(message(added)).toBe(`Opportunity ${id} added`)
     expect(message(await call('save_opportunity', found))).toBe(`Opportunity ${id} unchanged`)
-    expect(message(await call('save_opportunity', { id, title: 'Renamed' }))).toBe(
+    const { updatedAt: basedOn } = read(await call('get_opportunity', { id }))
+    expect(message(await call('save_opportunity', { id, basedOn, title: 'Renamed' }))).toBe(
       `Opportunity ${id} updated`,
     )
     await call('save_opportunity', {
@@ -319,6 +320,29 @@ describe('opportunities', () => {
     })
   })
 
+  it('for every chapter are listed under each country, and an unknown country is refused', async () => {
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const everyone = await createOpportunity({ title: 'For everyone' })
+    const global = await createOpportunity({ allChapters: false, level: 'GLOBAL' })
+    const list = (country: string) =>
+      agent.callTool({ name: 'list_opportunities', arguments: { country } })
+    const ids = read(await list('Ireland')).map((o: { id: number }) => o.id)
+    expect(ids).toEqual(expect.arrayContaining([everyone.id, global.id]))
+    const unknown = await list('Great Britain')
+    expect(unknown.isError).toBe(true)
+    expect(message(unknown)).toContain('Not a country in the list: Great Britain')
+  })
+
+  it('may name every country and hold the longest guide in any script', async () => {
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const countries = (await prisma.country.findMany()).map((c) => c.name)
+    const saved = await agent.callTool({
+      name: 'save_opportunity',
+      arguments: { ...found, externalRef: 'scan-big', countries, guide: '語'.repeat(100_000) },
+    })
+    expect(message(saved)).toMatch(/added$/)
+  })
+
   it('explain a refusal, so an agent can put it right', async () => {
     const agent = await connect(await tokenFor(await createAdmin()))
     const refused = await agent.callTool({
@@ -327,5 +351,13 @@ describe('opportunities', () => {
     })
     expect(refused.isError).toBe(true)
     expect(message(refused)).toContain('Not a country in the list: Atlantis')
+
+    const misspelled = await agent.callTool({
+      name: 'save_opportunity',
+      arguments: { ...found, externalRef: 'scan-4', deadline: '2027-02-01' },
+    })
+    expect(misspelled.isError).toBe(true)
+    expect(message(misspelled)).toContain('deadline')
+    expect(await prisma.opportunity.count({ where: { externalRef: 'scan-4' } })).toBe(0)
   })
 })

@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { authenticateApiToken, type ApiCaller } from '@/lib/api-tokens'
 import { BUG_CATEGORY_OPTIONS, BUG_STATUS_OPTIONS } from '@/lib/bug-report-labels'
 import { loadAccess } from '@/lib/chapter-access-server'
-import { SaveOpportunitySchema } from '@/lib/opportunities-server'
+import { countryCodes, SaveOpportunitySchema } from '@/lib/opportunities-server'
+import { prisma } from '@/lib/prisma'
 import { appRouter } from './router'
 
 const UNTRUSTED =
@@ -36,6 +37,10 @@ const SAVE_OPPORTUNITY = SaveOpportunitySchema.extend({
   externalRef: SaveOpportunitySchema.shape.externalRef.describe(
     'Your own lasting reference for this opportunity. Use the same one each time.',
   ),
+  basedOn: z.iso
+    .datetime()
+    .optional()
+    .describe('To change one already listed: its updatedAt, as you last read it.'),
   title: SaveOpportunitySchema.shape.title.describe('Up to 200 characters.'),
   summary: SaveOpportunitySchema.shape.summary.describe(
     'What it is and why it matters, up to 5,000 characters.',
@@ -56,9 +61,9 @@ const SAVE_OPPORTUNITY = SaveOpportunitySchema.extend({
 })
 
 // Tighter than the SDK's defaults of no element limit and 4 MiB bodies (GHSA-46jr-4wx8-v453):
-// every tool takes a few scalar fields, and a request carries at most one comment.
-export const MAX_TOOL_INPUT_ELEMENTS = 100
-export const MAX_REQUEST_BODY_BYTES = 256 * 1024
+// the largest call is one opportunity, naming every country and holding the longest guide.
+export const MAX_TOOL_INPUT_ELEMENTS = 300
+export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 /**
  * The tools a caller's token grants. Each runs the same router procedure the web app calls, as
@@ -174,20 +179,25 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
           'List opportunities chapters can act on, soonest first. Check here before adding one. ' +
           'Use get_opportunity for the guide and notes.',
         inputSchema: {
-          country: z.string().optional().describe('Only those for this country, by name or code.'),
+          country: z
+            .string()
+            .optional()
+            .describe('Only those a chapter there could act on, by country name or code.'),
           past: z.boolean().optional().describe('List finished ones instead.'),
         },
         annotations: { readOnlyHint: true },
       },
       async ({ country, past }) => {
-        const wanted = country?.trim().toLowerCase()
+        const [code] = country === undefined ? [] : await countryCodes(prisma, [country])
         const listed = await api.opportunities.list({ past })
         return opportunitiesText(
           listed
             .filter(
               (o) =>
-                !wanted ||
-                o.countries.some((c) => [c.code, c.name].some((v) => v.toLowerCase() === wanted)),
+                !code ||
+                o.allChapters ||
+                o.countries.length === 0 ||
+                o.countries.some((c) => c.code === code),
             )
             .map((o) => ({
               id: o.id,
@@ -238,14 +248,18 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
       {
         description:
           'Add an opportunity, or update the one with the same externalRef or id. An update ' +
-          'changes only the fields given. A new one needs an externalRef, title, summary, type, ' +
+          'changes only the fields given, and needs basedOn. A new one needs an externalRef, title, summary, type, ' +
           'importance, level and countries; countries may be empty when allChapters is true or ' +
           'the level is GLOBAL. Chapters’ answers are never changed.',
-        inputSchema: SAVE_OPPORTUNITY.shape,
+        // Strict, so a misspelled field is refused rather than dropped.
+        inputSchema: SAVE_OPPORTUNITY.strict(),
         annotations: { idempotentHint: true },
       },
       async (input) => {
-        const { id, outcome } = await api.admin.opportunities.save(input)
+        const { id, outcome } = await api.admin.opportunities.save({
+          ...input,
+          basedOn: input.basedOn && new Date(input.basedOn),
+        })
         return text(`Opportunity ${id} ${outcome}`)
       },
     )

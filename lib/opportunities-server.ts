@@ -110,7 +110,7 @@ export const datesOf = (o: {
 })
 
 /** The codes of countries given by code or name, in any case; refuses any not in the list. */
-async function countryCodes(tx: Tx, given: string[]): Promise<string[]> {
+export async function countryCodes(tx: Pick<Tx, 'country'>, given: string[]): Promise<string[]> {
   const countries = await tx.country.findMany({ select: { code: true, name: true } })
   const byLabel = new Map(
     countries.flatMap((c) => [
@@ -151,8 +151,10 @@ async function write<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
 export function createOpportunity(
   fields: OpportunityFields,
   { source, createdById }: { source: OpportunitySource; createdById: number },
+  { newSourceOnly = false }: { newSourceOnly?: boolean } = {},
 ) {
   return write(async (tx) => {
+    if (newSourceOnly) await assertNewSource(tx, fields.sourceUrl)
     const codes = await countryCodes(tx, fields.countries)
     return tx.opportunity.create({
       data: {
@@ -175,9 +177,14 @@ async function lock(tx: Tx, id: number) {
 
 /**
  * Changes the given fields, holding the result to the same rules as a new opportunity. When
- * nothing differs it writes nothing, so `updatedAt` is when an opportunity last changed.
+ * nothing differs it writes nothing, so `updatedAt` is when an opportunity last changed. `check`
+ * sees the stored row before a change to it, and throws to refuse.
  */
-export function updateOpportunity(id: number, patch: z.output<typeof OpportunityPatchSchema>) {
+export function updateOpportunity(
+  id: number,
+  patch: z.output<typeof OpportunityPatchSchema>,
+  check?: (stored: { updatedAt: Date }) => void,
+) {
   return write(async (tx) => {
     await lock(tx, id)
     const { countries, ...stored } = await tx.opportunity.findUniqueOrThrow({
@@ -201,6 +208,7 @@ export function updateOpportunity(id: number, patch: z.output<typeof Opportunity
     if (sameFields && isDeepStrictEqual(codes, countries.map((c) => c.countryCode).sort())) {
       return { id, changed: false }
     }
+    check?.(stored)
     await tx.opportunity.update({
       where: { id },
       data: {
@@ -218,47 +226,66 @@ export function updateOpportunity(id: number, patch: z.output<typeof Opportunity
 /** What a scan sends: any of the fields, with the reference or id that says which it means. */
 export const SaveOpportunitySchema = OpportunityPatchSchema.extend({
   id: z.number().int().optional(),
+  /** The `updatedAt` of the version the scan read, needed to change one already listed. */
+  basedOn: z.coerce.date().optional(),
   /** Adds one though another from the same link is listed. */
   allowSameSource: z.boolean().default(false),
 })
 
-const byRef = (externalRef: string) =>
-  prisma.opportunity.findUnique({ where: { externalRef }, select: { id: true } })
-
-/** Refuses a link another opportunity came from: likely the same one under another reference. */
-async function assertNewSource(sourceUrl: string | null) {
+/**
+ * Refuses a link another opportunity came from: likely the same one under another reference. Holds
+ * a lock on the link until `tx` ends, so two saves from it at once take turns.
+ */
+async function assertNewSource(tx: Tx, sourceUrl: string | null) {
   if (!sourceUrl) return
-  const same = await prisma.opportunity.findFirst({
-    where: { sourceUrl },
-    select: { id: true, title: true },
-  })
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${sourceUrl}))`
+  const same = await tx.opportunity.findFirst({ where: { sourceUrl }, select: { id: true } })
   if (!same) return
   throw new ORPCError('CONFLICT', {
     message:
-      `Already listed from that source: "${same.title}" (id ${same.id}). ` +
-      'Save it with that id to update it, or set allowSameSource if this is a different one.',
+      `Already listed from that source, as id ${same.id}. Read that one, and update it if it is ` +
+      'the same. Set allowSameSource if yours is a different one.',
   })
 }
 
 /**
- * Updates the opportunity with the given id or `externalRef`, or adds it when no other has the
- * reference, so sending the same entry again never adds it twice.
+ * Adds an opportunity, or updates the one with the given id or `externalRef`, so sending the same
+ * entry again never adds it twice. A change must be based on the version now stored: whoever
+ * sends an old copy is told to read it first, so a person's correction is never undone unseen.
  */
 export async function saveOpportunity(
-  { id, allowSameSource, ...patch }: z.output<typeof SaveOpportunitySchema>,
+  { id, basedOn, allowSameSource, ...patch }: z.output<typeof SaveOpportunitySchema>,
   by: { source: OpportunitySource; createdById: number },
 ): Promise<{ id: number; outcome: 'added' | 'updated' | 'unchanged' }> {
   const externalRef = patch.externalRef?.trim()
+  const find = () =>
+    id !== undefined
+      ? prisma.opportunity.findUnique({ where: { id } })
+      : externalRef
+        ? prisma.opportunity.findUnique({ where: { externalRef } })
+        : null
+  const update = async (listed: { id: number; externalRef: string | null }) => {
+    const { changed } = await updateOpportunity(
+      listed.id,
+      // The reference another scan finds it by stays.
+      { ...patch, externalRef: listed.externalRef ?? externalRef },
+      ({ updatedAt }) => {
+        if (basedOn?.getTime() === updatedAt.getTime()) return
+        throw new ORPCError('CONFLICT', {
+          message:
+            `Already listed, as id ${listed.id}, and it differs from yours: someone may have ` +
+            'corrected it. Read it, then send only what should change, with its updatedAt as basedOn.',
+        })
+      },
+    )
+    return { id: listed.id, outcome: changed ? ('updated' as const) : ('unchanged' as const) }
+  }
   if (id === undefined && !externalRef) {
     throw new ORPCError('BAD_REQUEST', { message: 'Give the externalRef or the id' })
   }
-  const update = async (existing: number) => {
-    const { changed } = await updateOpportunity(existing, patch)
-    return { id: existing, outcome: changed ? ('updated' as const) : ('unchanged' as const) }
-  }
-  if (id !== undefined) return update(id)
-  const existing = await byRef(externalRef!)
-  if (existing) return update(existing.id)
+  const listed = await find()
+  if (listed) return update(listed)
+  if (id !== undefined) throw NOT_FOUND()
 
   const parsed = OpportunitySchema.safeParse(patch)
   if (!parsed.success) {
@@ -266,12 +293,12 @@ export async function saveOpportunity(
     throw new ORPCError('BAD_REQUEST', { message: `${issue.path.join('.')}: ${issue.message}` })
   }
   try {
-    if (!allowSameSource) await assertNewSource(parsed.data.sourceUrl)
-    return { ...(await createOpportunity(parsed.data, by)), outcome: 'added' }
+    const added = await createOpportunity(parsed.data, by, { newSourceOnly: !allowSameSource })
+    return { ...added, outcome: 'added' }
   } catch (e) {
     // Another save of the same reference may have added it meanwhile.
-    const added = await byRef(externalRef!)
-    if (added) return update(added.id)
+    const added = await find()
+    if (added) return update(added)
     throw e
   }
 }
