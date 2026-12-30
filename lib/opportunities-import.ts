@@ -13,6 +13,7 @@ import { TYPE_LABELS } from './opportunity-labels'
 import {
   countryCodes,
   insertOpportunity,
+  NEWEST_FIRST,
   OpportunitySchema,
   planUpdate,
   problemWith,
@@ -97,10 +98,14 @@ function parseFile(text: string): unknown[] {
   return file.data.opportunities
 }
 
-/** Adds each answer whose chapter has never answered; one given or taken back here stands. */
+/**
+ * Adds each answer whose chapter has never answered. One given or taken back here stands, with a
+ * note when the file's differs.
+ */
 async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers']) {
   const added: string[] = []
   const notes: string[] = []
+  const seen = new Set<number | null>()
   for (const { chapter: name, status, note } of answers) {
     let nationalChapterId: number | null = null
     if (name.trim().toLowerCase() !== GLOBAL.toLowerCase()) {
@@ -113,7 +118,18 @@ async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers
       nationalChapterId = chapter.id
     }
     const answer = { opportunityId, nationalChapterId }
-    if (await tx.opportunityResponse.count({ where: answer })) continue
+    if (seen.has(nationalChapterId)) {
+      notes.push(`More than one answer from ${name}: only the first is used`)
+      continue
+    }
+    seen.add(nationalChapterId)
+    const latest = await tx.opportunityResponse.findFirst({ where: answer, orderBy: NEWEST_FIRST })
+    if (latest) {
+      if (latest.status !== status || latest.note !== (note || null)) {
+        notes.push(`The answer here from ${name} differs, and stays`)
+      }
+      continue
+    }
     await tx.opportunityResponse.create({ data: { ...answer, status, note: note || null } })
     added.push(name)
   }
@@ -131,7 +147,8 @@ async function importEntry(
   if (!parsed.success) {
     throw new ORPCError('BAD_REQUEST', { message: problemWith(parsed.error) })
   }
-  // One time for both, so that `updatedAt` passes `importedAt` only when someone edits it.
+  // One time for both, so that they differ only once someone edits it. Which is later says nothing,
+  // as two servers' clocks can disagree.
   const now = new Date()
   const stamp = { importedAt: now, updatedAt: now }
   const listed = await tx.opportunity.findUnique({
@@ -147,7 +164,7 @@ async function importEntry(
     fields = plan.fields
     const { importedAt, updatedAt } = plan.stored
     if (fields.length === 0) result = 'unchanged'
-    else if (!importedAt || updatedAt > importedAt) result = 'skipped'
+    else if (updatedAt.getTime() !== importedAt?.getTime()) result = 'skipped'
     else {
       await plan.apply(stamp)
       result = 'updated'

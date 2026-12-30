@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Volunteer } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -73,6 +73,9 @@ describe('importing opportunities', () => {
       opportunities: [entry('1', { title: 'Renamed', actionDeadline: '2030-01-01' })],
     })
     const updated = await section('Will be updated (1)')
+    // Emptied, as a browser says nothing when the file already chosen is chosen again.
+    expect(screen.getByLabelText<HTMLInputElement>('Export file (JSON)').value).toBe('')
+    expect(screen.getByText('Chosen: export.json')).toBeInTheDocument()
     expect(within(updated).getByText('Differs in: Title, Act by')).toBeInTheDocument()
   })
 
@@ -83,7 +86,8 @@ describe('importing opportunities', () => {
     await upload(' '.repeat(2_000_001))
     expect(await screen.findByText(/That file is over 2 MB/)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'What this would do' })).not.toBeInTheDocument()
-    await userEvent.upload(screen.getByLabelText('Export file (JSON)'), [])
+    // As closing the file picker without choosing does in some browsers.
+    fireEvent.change(screen.getByLabelText('Export file (JSON)'), { target: { files: [] } })
   })
 
   it('is for global admins only', async () => {

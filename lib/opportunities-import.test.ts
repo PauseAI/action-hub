@@ -152,6 +152,40 @@ describe('importing opportunities', () => {
     expect((await stored(one.externalRef))!.responses.map((r) => r.status)).toEqual(['WITHDRAWN'])
   })
 
+  it('says when an answer in the file differs from the one here, or comes twice', async () => {
+    const answers = (status: string) => ({ answers: [{ chapter: 'Ireland', status }] })
+    const one = entry()
+    await run({ ...one, ...answers('doing') })
+    expect((await run({ ...one, ...answers('doing') }))[0].notes).toEqual([])
+    expect((await run({ ...one, ...answers('done') }))[0]).toMatchObject({
+      result: 'unchanged',
+      notes: ['The answer here from Ireland differs, and stays'],
+    })
+
+    await chapterFor('UK')
+    const twice = entry({
+      answers: [
+        { chapter: 'UK', status: 'doing' },
+        { chapter: 'United Kingdom', status: 'done' },
+      ],
+    })
+    expect((await run(twice))[0]).toMatchObject({
+      answersAdded: ['UK'],
+      notes: ['More than one answer from United Kingdom: only the first is used'],
+    })
+  })
+
+  it('counts an edit saved by a server whose clock is behind', async () => {
+    const one = entry()
+    await run(one)
+    const { id, importedAt } = (await stored(one.externalRef))!
+    await prisma.opportunity.update({
+      where: { id },
+      data: { title: 'Corrected', updatedAt: new Date(importedAt!.getTime() - 7000) },
+    })
+    expect((await run(one))[0].result).toBe('skipped')
+  })
+
   it('lists a status that names no chapter, and an answer whose chapter is not here', async () => {
     const report = await run(
       entry({

@@ -70,6 +70,7 @@ export default function ImportOpportunitiesPage() {
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [file, setFile] = useState('')
+  const [fileName, setFileName] = useState('')
   const onError = (err: unknown) =>
     showToast(err instanceof Error ? err.message : 'Something went wrong', 'error')
   const preview = useMutation({
@@ -96,6 +97,7 @@ export default function ImportOpportunitiesPage() {
       return
     }
     setFile(text)
+    setFileName(chosen.name)
     preview.mutate({ file: text })
   }
 
@@ -122,10 +124,16 @@ export default function ImportOpportunitiesPage() {
           id="opportunities-file"
           type="file"
           accept="application/json,.json"
-          className="max-w-full cursor-pointer text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-2 file:border-solid file:border-text-light file:bg-transparent file:px-4 file:py-2 file:font-bold file:text-brand-text"
+          className="max-w-full cursor-pointer text-sm text-transparent file:mr-3 file:cursor-pointer file:rounded-lg file:border-2 file:border-solid file:border-text-light file:bg-transparent file:px-4 file:py-2 file:font-bold file:text-brand-text"
           disabled={preview.isPending || run.isPending}
-          onChange={(e) => void choose(e.target.files?.[0])}
+          onChange={(e) => {
+            const chosen = e.target.files?.[0]
+            // So that choosing the same file again, once corrected, counts as a change.
+            e.target.value = ''
+            void choose(chosen)
+          }}
         />
+        {fileName && <P className="mt-2 mb-0 text-sm">Chosen: {fileName}</P>}
         {preview.isPending && (
           <P role="status" className="mt-4 mb-0 text-text-light">
             Checking the file…
