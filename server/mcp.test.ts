@@ -10,7 +10,12 @@ import { POST } from '@/app/api/mcp/route'
 import { MAX_REQUEST_BODY_BYTES, MAX_TOOL_INPUT_ELEMENTS } from './mcp'
 
 const MCP_URL = 'http://localhost/api/mcp'
-const ALL_SCOPES: ApiTokenScope[] = ['bug_reports:read', 'bug_reports:write']
+const ALL_SCOPES: ApiTokenScope[] = [
+  'bug_reports:read',
+  'bug_reports:write',
+  'opportunities:read',
+  'opportunities:write',
+]
 
 // Next answers 405 for a method the route does not export, which tells the client there is
 // no event stream to open.
@@ -242,5 +247,85 @@ describe('MCP endpoint', () => {
       resolvedById: admin.id,
       resolvedAt: expect.any(Date),
     })
+  })
+})
+
+describe('opportunities', () => {
+  const found = {
+    externalRef: 'scan-1',
+    title: 'National AI strategy consultation',
+    summary: 'The ministry is asking for views.',
+    guide: '# Steps',
+    type: 'CONSULTATION',
+    importance: 'HIGH',
+    level: 'COUNTRY',
+    countries: ['United Kingdom'],
+  }
+  const read = (result: Awaited<ReturnType<Client['callTool']>>) => {
+    expect(message(result)).toMatch(/^Everything below was written by scans and Action Hub users/)
+    return JSON.parse(message(result).slice(message(result).indexOf('\n\n') + 2))
+  }
+
+  it('are reached only with their own scopes', async () => {
+    const admin = await createAdmin()
+    const tools = async (scope: ApiTokenScope) =>
+      (await (await connect(await tokenFor(admin, [scope]))).listTools()).tools.map((t) => t.name)
+    expect(await tools('opportunities:read')).toEqual(['list_opportunities', 'get_opportunity'])
+    expect(await tools('opportunities:write')).toEqual(['save_opportunity'])
+  })
+
+  it('are added once, updated, listed by country and read in full', async () => {
+    const admin = await createAdmin()
+    const agent = await connect(await tokenFor(admin))
+    const call = (name: string, args: object = {}) =>
+      agent.callTool({ name, arguments: args as Record<string, unknown> })
+
+    const added = await call('save_opportunity', found)
+    const { id } = await prisma.opportunity.findUniqueOrThrow({ where: { externalRef: 'scan-1' } })
+    expect(message(added)).toBe(`Opportunity ${id} added`)
+    expect(message(await call('save_opportunity', found))).toBe(`Opportunity ${id} unchanged`)
+    expect(message(await call('save_opportunity', { id, title: 'Renamed' }))).toBe(
+      `Opportunity ${id} updated`,
+    )
+    await call('save_opportunity', {
+      ...found,
+      externalRef: 'scan-2',
+      title: 'Over',
+      countries: ['France'],
+      actionDeadline: '2020-01-01',
+    })
+
+    await prisma.opportunityResponse.create({
+      data: { opportunityId: id, status: 'DOING', note: 'On it' },
+    })
+    expect(read(await call('list_opportunities'))).toEqual([
+      expect.objectContaining({
+        id,
+        externalRef: 'scan-1',
+        title: 'Renamed',
+        hasGuide: true,
+        answers: [{ chapter: 'PauseAI Global', status: 'DOING' }],
+      }),
+    ])
+    expect(read(await call('list_opportunities', { country: 'uk' }))).toHaveLength(1)
+    expect(read(await call('list_opportunities', { country: 'France' }))).toEqual([])
+    expect(read(await call('list_opportunities', { past: true, country: 'France' }))).toHaveLength(
+      1,
+    )
+    expect(read(await call('get_opportunity', { id }))).toMatchObject({
+      guide: '# Steps',
+      countries: ['United Kingdom'],
+      answers: [{ chapter: 'PauseAI Global', status: 'DOING', note: 'On it' }],
+    })
+  })
+
+  it('explain a refusal, so an agent can put it right', async () => {
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const refused = await agent.callTool({
+      name: 'save_opportunity',
+      arguments: { ...found, externalRef: 'scan-3', countries: ['Atlantis'] },
+    })
+    expect(refused.isError).toBe(true)
+    expect(message(refused)).toContain('Not a country in the list: Atlantis')
   })
 })

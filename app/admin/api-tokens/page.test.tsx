@@ -23,8 +23,10 @@ describe('API tokens page', () => {
     const create = screen.getByRole('button', { name: 'Create token' })
     expect(create).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Name'), 'Orca agents')
+    expect(create).toBeDisabled()
+    expect(screen.queryByRole('checkbox', { checked: true })).not.toBeInTheDocument()
     await userEvent.click(
-      screen.getByRole('checkbox', { name: 'Comment on bug reports and change their status' }),
+      screen.getByRole('checkbox', { name: 'Read bug reports and their comments' }),
     )
     await pick('Expires after', 'Never')
     await userEvent.click(create)
@@ -109,6 +111,9 @@ describe('API tokens page', () => {
     await renderApp(<AdminApiTokensPage />, { as: await createAdmin() })
     await screen.findByText('You have no tokens.')
     await userEvent.type(screen.getByLabelText('Name'), 'x'.repeat(101))
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Read bug reports and their comments' }),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
     await screen.findByText('Name must be 100 characters or fewer')
   })

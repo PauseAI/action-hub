@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { Prisma } from '@/generated/prisma/client'
@@ -39,7 +40,7 @@ const FIELDS = z.object({
   importance: z.enum(OpportunityImportance),
   level: z.enum(OpportunityLevel),
   allChapters: z.boolean().default(false),
-  /** Codes from the Country table. */
+  /** Codes or names from the Country table. */
   countries: z.array(z.string()).transform((codes) => [...new Set(codes)]),
   actionDeadline: day,
   eventStart: day,
@@ -108,17 +109,22 @@ export const datesOf = (o: {
   eventEnd: toDateInputValue(o.eventEnd) || null,
 })
 
-async function assertCountries(tx: Tx, codes: string[]) {
-  const known = await tx.country.findMany({
-    where: { code: { in: codes } },
-    select: { code: true },
-  })
-  const unknown = codes.filter((code) => !known.some((c) => c.code === code))
+/** The codes of countries given by code or name, in any case; refuses any not in the list. */
+async function countryCodes(tx: Tx, given: string[]): Promise<string[]> {
+  const countries = await tx.country.findMany({ select: { code: true, name: true } })
+  const byLabel = new Map(
+    countries.flatMap((c) => [
+      [c.name.toLowerCase(), c.code],
+      [c.code.toLowerCase(), c.code],
+    ]),
+  )
+  const unknown = given.filter((label) => !byLabel.has(label.trim().toLowerCase()))
   if (unknown.length > 0) {
     throw new ORPCError('BAD_REQUEST', {
       message: `Not a country in the list: ${unknown.join(', ')}`,
     })
   }
+  return [...new Set(given.map((label) => byLabel.get(label.trim().toLowerCase())!))].sort()
 }
 
 const columns = ({ countries: _, ...o }: OpportunityFields) => ({
@@ -129,7 +135,7 @@ const columns = ({ countries: _, ...o }: OpportunityFields) => ({
 })
 
 /** Runs a write, naming the clash when its `externalRef` belongs to another opportunity. */
-async function write(work: (tx: Tx) => Promise<{ id: number }>) {
+async function write<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
   try {
     return await prisma.$transaction(work)
   } catch (e) {
@@ -147,13 +153,13 @@ export function createOpportunity(
   { source, createdById }: { source: OpportunitySource; createdById: number },
 ) {
   return write(async (tx) => {
-    await assertCountries(tx, fields.countries)
+    const codes = await countryCodes(tx, fields.countries)
     return tx.opportunity.create({
       data: {
         ...columns(fields),
         source,
         createdById,
-        countries: { create: fields.countries.map((countryCode) => ({ countryCode })) },
+        countries: { create: codes.map((countryCode) => ({ countryCode })) },
       },
       select: { id: true },
     })
@@ -167,37 +173,107 @@ async function lock(tx: Tx, id: number) {
   if (rows.length === 0) throw NOT_FOUND()
 }
 
-/** Changes the given fields, holding the result to the same rules as a new opportunity. */
+/**
+ * Changes the given fields, holding the result to the same rules as a new opportunity. When
+ * nothing differs it writes nothing, so `updatedAt` is when an opportunity last changed.
+ */
 export function updateOpportunity(id: number, patch: z.output<typeof OpportunityPatchSchema>) {
   return write(async (tx) => {
     await lock(tx, id)
-    const stored = await tx.opportunity.findUniqueOrThrow({
+    const { countries, ...stored } = await tx.opportunity.findUniqueOrThrow({
       where: { id },
       include: { countries: true },
     })
     const result = OpportunitySchema.safeParse({
       ...stored,
       ...datesOf(stored),
-      countries: stored.countries.map((c) => c.countryCode),
+      countries: countries.map((c) => c.countryCode),
       ...patch,
     })
     if (!result.success) {
       throw new ORPCError('BAD_REQUEST', { message: result.error.issues[0].message })
     }
-    const fields = result.data
-    await assertCountries(tx, fields.countries)
-    return tx.opportunity.update({
+    const codes = await countryCodes(tx, result.data.countries)
+    const data = columns(result.data)
+    const sameFields = Object.entries(data).every(([key, value]) =>
+      isDeepStrictEqual(value, stored[key as keyof typeof data]),
+    )
+    if (sameFields && isDeepStrictEqual(codes, countries.map((c) => c.countryCode).sort())) {
+      return { id, changed: false }
+    }
+    await tx.opportunity.update({
       where: { id },
       data: {
-        ...columns(fields),
+        ...data,
         countries: {
           deleteMany: {},
-          create: fields.countries.map((countryCode) => ({ countryCode })),
+          create: codes.map((countryCode) => ({ countryCode })),
         },
       },
-      select: { id: true },
     })
+    return { id, changed: true }
   })
+}
+
+/** What a scan sends: any of the fields, with the reference or id that says which it means. */
+export const SaveOpportunitySchema = OpportunityPatchSchema.extend({
+  id: z.number().int().optional(),
+  /** Adds one though another from the same link is listed. */
+  allowSameSource: z.boolean().default(false),
+})
+
+const byRef = (externalRef: string) =>
+  prisma.opportunity.findUnique({ where: { externalRef }, select: { id: true } })
+
+/** Refuses a link another opportunity came from: likely the same one under another reference. */
+async function assertNewSource(sourceUrl: string | null) {
+  if (!sourceUrl) return
+  const same = await prisma.opportunity.findFirst({
+    where: { sourceUrl },
+    select: { id: true, title: true },
+  })
+  if (!same) return
+  throw new ORPCError('CONFLICT', {
+    message:
+      `Already listed from that source: "${same.title}" (id ${same.id}). ` +
+      'Save it with that id to update it, or set allowSameSource if this is a different one.',
+  })
+}
+
+/**
+ * Updates the opportunity with the given id or `externalRef`, or adds it when no other has the
+ * reference, so sending the same entry again never adds it twice.
+ */
+export async function saveOpportunity(
+  { id, allowSameSource, ...patch }: z.output<typeof SaveOpportunitySchema>,
+  by: { source: OpportunitySource; createdById: number },
+): Promise<{ id: number; outcome: 'added' | 'updated' | 'unchanged' }> {
+  const externalRef = patch.externalRef?.trim()
+  if (id === undefined && !externalRef) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Give the externalRef or the id' })
+  }
+  const update = async (existing: number) => {
+    const { changed } = await updateOpportunity(existing, patch)
+    return { id: existing, outcome: changed ? ('updated' as const) : ('unchanged' as const) }
+  }
+  if (id !== undefined) return update(id)
+  const existing = await byRef(externalRef!)
+  if (existing) return update(existing.id)
+
+  const parsed = OpportunitySchema.safeParse(patch)
+  if (!parsed.success) {
+    const [issue] = parsed.error.issues
+    throw new ORPCError('BAD_REQUEST', { message: `${issue.path.join('.')}: ${issue.message}` })
+  }
+  try {
+    if (!allowSameSource) await assertNewSource(parsed.data.sourceUrl)
+    return { ...(await createOpportunity(parsed.data, by)), outcome: 'added' }
+  } catch (e) {
+    // Another save of the same reference may have added it meanwhile.
+    const added = await byRef(externalRef!)
+    if (added) return update(added.id)
+    throw e
+  }
 }
 
 /**

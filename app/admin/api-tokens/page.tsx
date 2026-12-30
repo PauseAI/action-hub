@@ -32,7 +32,7 @@ export default function AdminApiTokensPage() {
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
-  const [scopes, setScopes] = useState<ApiTokenScope[]>(ALL_SCOPES)
+  const [scopes, setScopes] = useState<ApiTokenScope[]>([])
   const [expiry, setExpiry] = useState('90')
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
   const [revoking, setRevoking] = useState<{ id: number; name: string } | null>(null)

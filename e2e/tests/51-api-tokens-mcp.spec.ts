@@ -41,6 +41,12 @@ test.describe('API tokens and the MCP server', () => {
       timeout: 10_000,
     })
     await adminPage.getByLabel('Name').fill(tokenName)
+    for (const scope of [
+      'Read bug reports and their comments',
+      'Comment on bug reports and change their status',
+    ]) {
+      await adminPage.getByLabel(scope).check({ force: true })
+    }
     await adminPage.getByRole('button', { name: 'Create token' }).click()
     const shown = adminPage.getByRole('region', { name: 'New token' })
     await expect(shown).toContainText('It is not shown again.')
@@ -70,6 +76,40 @@ test.describe('API tokens and the MCP server', () => {
     await expect(row).toBeHidden()
 
     expect((await callTool(baseUrl, token, 'get_bug_report', { id: reportId })).status).toBe(401)
+  })
+
+  test('An agent with only the opportunity scopes adds one, and an admin finds it in the list', async ({
+    adminPage,
+    baseUrl,
+  }) => {
+    const title = `Hearing on ${fake.projectTitle()}`
+    await adminPage.goto(`${baseUrl}/admin/api-tokens`)
+    await adminPage.getByLabel('Name').fill(`Scan ${title}`)
+    for (const scope of ['List and read opportunities', 'Add and update opportunities']) {
+      await adminPage.getByLabel(scope).check({ force: true })
+    }
+    await adminPage.getByRole('button', { name: 'Create token' }).click()
+    const shown = adminPage.getByRole('region', { name: 'New token' })
+    const token = (await shown.getByText(/^cat_/).textContent())!
+
+    const entry = {
+      externalRef: title,
+      title,
+      summary: 'A made-up hearing',
+      type: 'PARLIAMENTARY',
+      importance: 'LOW',
+      level: 'COUNTRY',
+      countries: ['Ghana'],
+    }
+    for (const outcome of ['added', 'unchanged']) {
+      const saved = await callTool(baseUrl, token, 'save_opportunity', entry)
+      expect((await saved.json()).result.content[0].text).toMatch(new RegExp(`${outcome}$`))
+    }
+    const refused = await callTool(baseUrl, token, 'list_bug_reports', {})
+    expect(JSON.stringify(await refused.json())).toContain('not found')
+
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await expect(adminPage.getByRole('link', { name: title })).toHaveCount(1, { timeout: 10_000 })
   })
 
   test('A volunteer is sent away from the API tokens page', async ({ volunteer, baseUrl }) => {
