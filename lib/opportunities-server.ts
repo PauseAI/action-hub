@@ -414,6 +414,15 @@ export async function chapterNamed(tx: Tx, name: string): Promise<number | null 
   return (await tx.nationalChapter.findUnique({ where: { country } }))?.id
 }
 
+/** Whether chapters cannot open it, so that none can have answered it. */
+export async function isHiddenFromChapters(tx: Tx, id: number): Promise<boolean> {
+  const opportunity = await tx.opportunity.findUniqueOrThrow({
+    where: { id },
+    include: { countries: true },
+  })
+  return isCommentMoment(opportunity) || opportunity.confirmedAt === null
+}
+
 export const RecordAnswerSchema = z.object({
   opportunityId: z.number().int(),
   chapter: z.string(),
@@ -436,12 +445,7 @@ export function recordAnswer(
     if (nationalChapterId === undefined) {
       throw new ORPCError('BAD_REQUEST', { message: `There is no chapter for ${chapter}` })
     }
-    const opportunity = await tx.opportunity.findUniqueOrThrow({
-      where: { id: opportunityId },
-      include: { countries: true },
-    })
-    const hidden = isCommentMoment(opportunity) || opportunity.confirmedAt === null
-    if (nationalChapterId !== null && hidden) {
+    if (nationalChapterId !== null && (await isHiddenFromChapters(tx, opportunityId))) {
       throw new ORPCError('BAD_REQUEST', {
         message: 'Chapters cannot see that one, so none can have answered it',
       })

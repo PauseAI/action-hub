@@ -14,6 +14,7 @@ import { ACCESS_POINT_LABELS, TYPE_LABELS } from './opportunity-labels'
 import {
   chapterNamed,
   insertOpportunity,
+  isHiddenFromChapters,
   NEWEST_FIRST,
   OpportunitySchema,
   planUpdate,
@@ -123,10 +124,15 @@ async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers
   const added: string[] = []
   const notes: string[] = []
   const seen = new Set<number | null>()
+  const hidden = answers.length > 0 && (await isHiddenFromChapters(tx, opportunityId))
   for (const { chapter: name, status, note, link } of answers) {
     const nationalChapterId = await chapterNamed(tx, name)
     if (nationalChapterId === undefined) {
       notes.push(`No chapter for the answer from ${name}`)
+      continue
+    }
+    if (hidden && nationalChapterId !== null) {
+      notes.push(`Chapters cannot see this one, so the answer from ${name} is left out`)
       continue
     }
     const answer = { opportunityId, nationalChapterId }
@@ -174,6 +180,7 @@ async function importEntry(
   let id: number
   let result: ImportedEntry['result']
   let fields: string[] = []
+  const notes: string[] = []
   if (listed) {
     id = listed.id
     const plan = await planUpdate(tx, id, entry)
@@ -186,19 +193,29 @@ async function importEntry(
       result = 'updated'
     }
   } else {
+    // Only one the import did not add: the old list may hold several from one link.
+    const same =
+      parsed.data.sourceUrl &&
+      (await tx.opportunity.findFirst({
+        where: { sourceUrl: parsed.data.sourceUrl, importedAt: null },
+        select: { id: true },
+      }))
+    if (same) notes.push(`Opportunity ${same.id} is already here from the same link`)
     const by = { source, createdById: importerId }
     const added = addedOn ? new Date(addedOn) : now
     const dates = { ...stamp, createdAt: added, confirmedAt: added }
     id = (await insertOpportunity(tx, parsed.data, by, dates)).id
     result = 'added'
   }
+  const answered = await addAnswers(tx, id, answers)
   return {
     externalRef: entry.externalRef,
     title: parsed.data.title,
     result,
     fields,
+    notes: [...notes, ...answered.notes],
+    answersAdded: answered.answersAdded,
     unassignedStatus,
-    ...(await addAnswers(tx, id, answers)),
   }
 }
 

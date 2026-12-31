@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { prisma } from '@/lib/prisma'
-import { chapterFor, createAdmin, nextSeq } from '@/test/factories'
+import { chapterFor, createAdmin, createOpportunity, nextSeq } from '@/test/factories'
 import { importOpportunities } from './opportunities-import'
 import { updateOpportunity } from './opportunities-server'
 
@@ -223,6 +223,31 @@ describe('importing opportunities', () => {
       answersAdded: [],
       notes: ['No chapter for the answer from Japan', 'No chapter for the answer from Atlantis'],
     })
+  })
+
+  it('gives no chapter an answer to what chapters cannot see', async () => {
+    const answers = ['Ireland', 'PauseAI Global'].map((chapter) => ({ chapter, status: 'doing' }))
+    const moment = { type: 'Media moment', level: 'global', countries: [], answers }
+    const [report] = await run(entry(moment))
+    expect(report).toMatchObject({
+      result: 'added',
+      answersAdded: ['PauseAI Global'],
+      notes: ['Chapters cannot see this one, so the answer from Ireland is left out'],
+    })
+  })
+
+  it('points out one that is already here under another reference', async () => {
+    const sourceUrl = `https://example.org/${nextSeq()}`
+    const scanned = await createOpportunity({ sourceUrl, externalRef: `scan-${nextSeq()}` })
+    const [first, second] = [entry({ sourceUrl }), entry({ sourceUrl })]
+    const notes = [`Opportunity ${scanned.id} is already here from the same link`]
+    const report = await dryRun(first, second)
+    expect(report.map((r) => [r.result, r.notes])).toEqual([
+      ['added', notes],
+      ['added', notes],
+    ])
+    expect(await run(first, second)).toEqual(report)
+    expect((await run(first))[0].notes).toEqual([])
   })
 
   it('reports each entry it cannot read, and imports the others', async () => {
