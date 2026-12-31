@@ -8,9 +8,11 @@ CREATE TABLE "claude_connections" (
     "code_challenge" TEXT NOT NULL,
     "access_token_hash" TEXT,
     "access_expires_at" TIMESTAMP(3),
+    "family_hash" TEXT,
     "refresh_token_hash" TEXT,
     "refresh_expires_at" TIMESTAMP(3),
-    "previous_refresh_hash" TEXT,
+    "spent_refresh_hash" TEXT,
+    "renewal_salt" TEXT,
     "refreshed_at" TIMESTAMP(3),
     "last_used_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -25,10 +27,7 @@ CREATE UNIQUE INDEX "claude_connections_code_hash_key" ON "claude_connections"("
 CREATE UNIQUE INDEX "claude_connections_access_token_hash_key" ON "claude_connections"("access_token_hash");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "claude_connections_refresh_token_hash_key" ON "claude_connections"("refresh_token_hash");
-
--- CreateIndex
-CREATE UNIQUE INDEX "claude_connections_previous_refresh_hash_key" ON "claude_connections"("previous_refresh_hash");
+CREATE UNIQUE INDEX "claude_connections_family_hash_key" ON "claude_connections"("family_hash");
 
 -- CreateIndex
 CREATE INDEX "idx_claude_connections_volunteer" ON "claude_connections"("volunteer_id");

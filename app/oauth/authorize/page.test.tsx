@@ -35,6 +35,7 @@ describe('allowing Claude in', () => {
     await renderApp(<AuthorizePage />, { as: organiser, url })
     expect(await screen.findByText('Olive Organiser')).toBeInTheDocument()
     expect(screen.getByText('List and read opportunities')).toBeInTheDocument()
+    expect(screen.getByText('claude.ai')).toBeInTheDocument()
 
     failNextFetch('claude/approve')
     await userEvent.click(screen.getByRole('button', { name: 'Allow' }))

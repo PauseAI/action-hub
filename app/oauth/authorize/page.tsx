@@ -71,11 +71,14 @@ function Authorize() {
               Claude does here will be in your name. It will be able to:
             </P>
             <ul className="mb-3 list-disc pl-6">
-              {request.data.map((can) => (
+              {request.data.permissions.map((can) => (
                 <li key={can}>{can}</li>
               ))}
             </ul>
-            <P>It can&apos;t see members&apos; details or do anything else in Action Hub.</P>
+            <P>
+              It can&apos;t see members&apos; details or do anything else in Action Hub. You will be
+              sent back to <strong className="font-semibold">{request.data.returnsTo}</strong>.
+            </P>
             <P className="text-text-light">
               Only allow this if you have just asked Claude to connect. You can disconnect it at any
               time under Opportunities, Connect Claude.

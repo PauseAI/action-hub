@@ -9,7 +9,11 @@ import { renderApp } from '@/test/render'
 import { failNextFetch } from '@/test/rpc-fetch'
 import ConnectClaudePage from './page'
 
-const connection = (volunteerId: number, lastUsedAt: Date | null) =>
+const connection = (
+  volunteerId: number,
+  lastUsedAt: Date | null,
+  refreshExpiresAt = new Date(Date.now() + 60_000),
+) =>
   prisma.claudeConnection.create({
     data: {
       volunteerId,
@@ -17,8 +21,9 @@ const connection = (volunteerId: number, lastUsedAt: Date | null) =>
       codeHash: `code-${nextSeq()}`,
       codeExpiresAt: new Date(),
       codeChallenge: 'challenge',
-      refreshTokenHash: `refresh-${nextSeq()}`,
+      familyHash: `family-${nextSeq()}`,
       lastUsedAt,
+      refreshExpiresAt,
     },
   })
 
@@ -40,11 +45,15 @@ describe('Connect Claude', () => {
     const organiser = await createOrganiser()
     await connection(organiser.id, null)
     await connection(organiser.id, new Date())
+    // Run out, so Claude can no longer use it.
+    await connection(organiser.id, new Date(0), new Date(Date.now() - 1000))
     await renderApp(<ConnectClaudePage />, { as: organiser })
     expect(await screen.findByText('Last connected just now')).toBeInTheDocument()
     expect(screen.getByText('Connected, not used yet')).toBeInTheDocument()
 
-    const [first] = screen.getAllByRole('button', { name: 'Disconnect' })
+    const buttons = screen.getAllByRole('button', { name: 'Disconnect' })
+    expect(buttons).toHaveLength(2)
+    const [first] = buttons
     failNextFetch('claude/disconnect')
     await userEvent.click(first)
     await screen.findByRole('alert')

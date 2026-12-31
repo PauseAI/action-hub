@@ -193,7 +193,10 @@ describe('connecting', () => {
       })
     }
     await expect(anon().claude.approve(input)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-    expect(await anon().claude.signInRequest(input)).toHaveLength(2)
+    expect(await anon().claude.signInRequest(input)).toMatchObject({
+      permissions: ['List and read opportunities', expect.any(String)],
+      returnsTo: 'claude.ai',
+    })
     const { redirectTo } = await anon().claude.decline(input)
     expect(redirectTo).toBe(`${CLAUDE_CALLBACK}?error=access_denied&state=claude-state`)
   })
@@ -217,7 +220,7 @@ describe('what is refused', () => {
         await expect(attempt({ ...good, ...bad })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
       }
     }
-    expect(await prisma.claudeConnection.count({ where: { refreshTokenHash: null } })).toBe(0)
+    expect(await prisma.claudeConnection.count({ where: { familyHash: null } })).toBe(0)
   })
 
   it('is a code with the wrong proof, client, callback or address, or too late', async () => {
@@ -243,9 +246,25 @@ describe('what is refused', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     later(2 * 60_000)
     expect(await error({})).toBe('invalid_grant')
-    // Never swapped, it is cleared away by the next approval.
-    await approve(organiser)
-    expect(await prisma.claudeConnection.count({ where: { volunteerId: organiser.id } })).toBe(1)
+  })
+
+  it('is a body too big to be a request, without reading it all', async () => {
+    let sent = 0
+    const endless = new ReadableStream({
+      pull(controller) {
+        sent += 1000
+        controller.enqueue(new TextEncoder().encode('x'.repeat(1000)))
+      },
+    })
+    const response = await token(
+      new Request(`${APP}/api/oauth/token`, {
+        method: 'POST',
+        body: endless,
+        duplex: 'half',
+      } as RequestInit),
+    )
+    expect(response.status).toBe(400)
+    expect(sent).toBeLessThan(20_000)
   })
 
   it('is too many tries', async () => {
@@ -282,11 +301,67 @@ describe('staying connected', () => {
     expect((await renew(second.refresh_token)).body.error).toBe('invalid_grant')
   })
 
-  it('survives Claude asking again because the answer was lost', async () => {
+  it('gives two renewals at once, or one asked for again, the same answer', async () => {
+    const first = await connect(await createOrganiser())
+    const answers = await Promise.all([renew(first.refresh_token), renew(first.refresh_token)])
+    const [one, two] = answers.map((a) => a.body)
+    expect(two.refresh_token).toBe(one.refresh_token)
+    expect(two.access_token).toBe(one.access_token)
+    expect(await status(one.access_token)).toBe(200)
+    // Whichever answer Claude kept, it goes on from there.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    later(30_000)
+    const again = await renew(first.refresh_token)
+    expect(again.body.refresh_token).toBe(one.refresh_token)
+    expect(again.body.expires_in).toBeLessThanOrEqual(3570)
+    later(60 * 60_000)
+    expect((await renew(one.refresh_token)).status).toBe(200)
+  })
+
+  /** Whether the connection someone copied is over for everyone who holds any part of it. */
+  const isOver = async (...held: { access_token: string; refresh_token: string }[]) => {
+    for (const { access_token: access, refresh_token: refresh } of held) {
+      expect(await status(access)).toBe(401)
+      expect((await renew(refresh)).body.error).toBe('invalid_grant')
+    }
+  }
+
+  it('is cut off when a copy renews twice before Claude does', async () => {
+    const claude = await connect(await createOrganiser())
+    const { body: copy1 } = await renew(claude.refresh_token)
+    const { body: copy2 } = await renew(copy1.refresh_token)
+    expect((await renew(claude.refresh_token)).body.error).toBe('invalid_grant')
+    await isOver(copy2, copy1, claude)
+  })
+
+  it('is cut off when a copy is used just after Claude renews, at the next renewal', async () => {
+    const stolen = await connect(await createOrganiser())
+    const { body: claude } = await renew(stolen.refresh_token)
+    const { body: copy } = await renew(stolen.refresh_token)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    later(59 * 60_000)
+    const { body: next } = await renew(claude.refresh_token)
+    later(61_000)
+    expect((await renew(copy.refresh_token)).body.error).toBe('invalid_grant')
+    await isOver(next, copy)
+  })
+
+  it('allows a renewal to be asked for again for one minute, however often it is', async () => {
     const first = await connect(await createOrganiser())
     await renew(first.refresh_token)
-    const { body } = await renew(first.refresh_token)
-    expect(await status(body.access_token)).toBe(200)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    later(40_000)
+    expect((await renew(first.refresh_token)).status).toBe(200)
+    later(40_000)
+    expect((await renew(first.refresh_token)).body.error).toBe('invalid_grant')
+  })
+
+  it('is cut off by its very first renewal token, however many came since', async () => {
+    const first = await connect(await createOrganiser())
+    let latest = first
+    for (let n = 0; n < 5; n++) latest = (await renew(latest.refresh_token)).body
+    expect((await renew(first.refresh_token)).body.error).toBe('invalid_grant')
+    await isOver(latest)
   })
 
   it('gives one set of tokens for a code sent twice at once', async () => {

@@ -6,6 +6,7 @@ import {
   renew,
 } from '@/lib/claude-connections'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { readBody } from '@/lib/read-body'
 
 const MAX_BODY_BYTES = 10_000
 
@@ -19,8 +20,8 @@ export async function POST(request: Request): Promise<Response> {
   const { allowed } = checkRateLimit(request, 'oauth:token', { limit: 300, windowMs: 60_000 })
   if (!allowed) return refuse('temporarily_unavailable', 429)
 
-  const text = await request.text()
-  if (text.length > MAX_BODY_BYTES) return refuse('invalid_request')
+  const text = await readBody(request, MAX_BODY_BYTES)
+  if (text === null) return refuse('invalid_request')
   const form = new URLSearchParams(text)
   if (form.get('client_id') !== CLAUDE_CLIENT_ID) return refuse('invalid_client', 401)
   const resource = form.get('resource')

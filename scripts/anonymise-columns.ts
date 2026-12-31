@@ -52,7 +52,9 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     code_challenge: 'rows-deleted',
     access_token_hash: 'rows-deleted',
     refresh_token_hash: 'rows-deleted',
-    previous_refresh_hash: 'rows-deleted',
+    family_hash: 'rows-deleted',
+    spent_refresh_hash: 'rows-deleted',
+    renewal_salt: 'rows-deleted',
   },
   coordinators: { remit: 'keep' },
   onboarding_members: {
