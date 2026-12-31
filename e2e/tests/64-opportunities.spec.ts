@@ -64,7 +64,7 @@ test.describe('Opportunities', () => {
         timeout: 10_000,
       })
       await leadPage.getByLabel('Note for other chapters').fill('Drafting with a partner')
-      await leadPage.getByRole('button', { name: 'Save note' }).click()
+      await leadPage.getByRole('button', { name: 'Save note and link' }).click()
       await expect(
         leadPage.getByRole('list', { name: 'Answers' }).getByText('Drafting with a partner'),
       ).toBeVisible({ timeout: 10_000 })
@@ -115,9 +115,7 @@ test.describe('Opportunities', () => {
     const leadPage = await signedInPage(browser, lead.token)
     try {
       await leadPage.goto(`${baseUrl}/admin`)
-      await expect(leadPage.getByRole('link', { name: 'Applications' }).first()).toBeVisible({
-        timeout: 10_000,
-      })
+      await expect(leadPage.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 10_000 })
       await expect(leadPage.getByRole('link', { name: 'Opportunities' })).toHaveCount(0)
       await leadPage.goto(`${baseUrl}/opportunities`)
       await expect(leadPage).toHaveURL(/\/projects/, { timeout: 10_000 })

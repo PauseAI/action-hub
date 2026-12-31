@@ -1,10 +1,12 @@
 import type {
+  AccessPoint,
   OpportunityImportance,
   OpportunityLevel,
   OpportunityStatus,
   OpportunityType,
 } from '@/generated/prisma/enums'
 import type { BadgeVariant } from '@/components/Badge'
+import type { OpportunityLabel } from './opportunities'
 
 export const TYPE_LABELS: Record<OpportunityType, string> = {
   CONSULTATION: 'Consultation',
@@ -34,6 +36,7 @@ export const LEVEL_LABELS: Record<OpportunityLevel, string> = {
 
 export const ANSWER_LABELS: Record<OpportunityStatus, string> = {
   DOING: 'Doing this',
+  DOING_REGIONAL: 'Doing it with the region',
   DONE: 'Done',
   NOT_FOR_US: 'Not for us',
   WITHDRAWN: 'Took back their answer',
@@ -41,7 +44,39 @@ export const ANSWER_LABELS: Record<OpportunityStatus, string> = {
 
 export const ANSWER_VARIANTS: Record<OpportunityStatus, BadgeVariant> = {
   DOING: 'info',
+  DOING_REGIONAL: 'info',
   DONE: 'success',
   NOT_FOR_US: 'neutral',
   WITHDRAWN: 'neutral',
+}
+
+/** The label as a badge; an opportunity that is neither urgent nor important has none. */
+export const LABEL_BADGES: Record<
+  OpportunityLabel,
+  { text: string; variant: BadgeVariant } | null
+> = {
+  1: { text: 'Urgent and important', variant: 'attention' },
+  2: { text: 'Important', variant: 'neutral' },
+  3: { text: 'Urgent', variant: 'attention' },
+  4: null,
+}
+
+export const ACCESS_POINT_LABELS: Record<AccessPoint, string> = {
+  EU: 'EU institutions',
+  COUNCIL_OF_EUROPE: 'Council of Europe',
+  UN: 'UN system',
+  OECD_GPAI: 'OECD / GPAI',
+  G7_G20: 'G7 / G20',
+  AI_SUMMITS: 'AI Summit series',
+  AFRICAN_UNION: 'African Union',
+  ECOWAS: 'ECOWAS',
+  EAC: 'EAC',
+  MERCOSUR: 'Mercosur',
+  ASEAN: 'ASEAN',
+  COMMONWEALTH: 'Commonwealth',
+  PARLIAMENT: 'National parliament',
+  GOVERNMENT: 'National government or regulator',
+  STANDARDS_BODIES: 'Standards bodies',
+  INDUSTRY: 'Industry or AI labs',
+  MEDIA_PUBLIC: 'Media or public',
 }

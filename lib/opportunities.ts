@@ -1,8 +1,13 @@
 import { ORPCError } from '@orpc/client'
+import type {
+  OpportunityImportance,
+  OpportunityLevel,
+  OpportunityType,
+} from '@/generated/prisma/enums'
 
 /**
- * What an opportunity's dates say about it. Pure, so pages and the server agree. Dates are
- * calendar days as `yyyy-mm-dd`, which sort as text and never drift with a time zone.
+ * The rules that say what an opportunity is worth now. Pure, so pages and the server agree. Dates
+ * are calendar days as `yyyy-mm-dd`, which sort as text and never drift with a time zone.
  */
 export type OpportunityDates = {
   actionDeadline: string | null
@@ -10,32 +15,52 @@ export type OpportunityDates = {
   eventEnd: string | null
 }
 
+/** What the rules read. */
+export type Ruled = OpportunityDates & {
+  type: OpportunityType
+  importance: OpportunityImportance
+  level: OpportunityLevel
+  allChapters: boolean
+  countries: readonly object[]
+}
+
 /** Today's date in UTC, the day every stored date is read in. */
 export const todayUtc = () => new Date().toISOString().slice(0, 10)
 
-const datesOf = (o: OpportunityDates) =>
-  [o.actionDeadline, o.eventStart, o.eventEnd].filter((d) => d !== null).sort()
+/** Something in the news for PauseAI Global to comment on: no chapter's, and hidden from them. */
+export const isCommentMoment = (
+  o: Pick<Ruled, 'type' | 'level' | 'allChapters' | 'countries'>,
+): boolean =>
+  o.type === 'MEDIA' && o.level === 'GLOBAL' && !o.allChapters && o.countries.length === 0
 
-export const lastDate = (o: OpportunityDates): string | null => datesOf(o).at(-1) ?? null
+/** Whether only the event still counts: a comment can be made once the pitch date has gone. */
+const pitchGone = (o: Ruled, today: string) =>
+  isCommentMoment(o) &&
+  o.actionDeadline !== null &&
+  o.actionDeadline < today &&
+  o.eventStart !== null
 
-/** Whether its last date has gone. One with no dates is never past. */
-export function isPast(o: OpportunityDates, today: string): boolean {
-  const last = lastDate(o)
+/** The date to act by: the action deadline, or the event when there is none. */
+export const keyDate = (o: Ruled, today: string): string | null =>
+  pitchGone(o, today) ? o.eventStart : (o.actionDeadline ?? o.eventStart)
+
+/** The last day it can be acted on. */
+export const lastDay = (o: Ruled, today: string): string | null => {
+  const eventEnds = o.eventEnd ?? o.eventStart
+  return pitchGone(o, today) ? eventEnds : (o.actionDeadline ?? eventEnds)
+}
+
+/**
+ * Whether it is too late to act: the day after its deadline, even with the event still ahead, or
+ * after the event when it has no deadline. A later deadline brings it back; no date is never past.
+ */
+export function isPast(o: Ruled, today: string): boolean {
+  const last = lastDay(o, today)
   return last !== null && last < today
 }
 
-/** The soonest of its dates still to come, today included. */
-export function nextDate(o: OpportunityDates, today: string): string | null {
-  return datesOf(o).find((d) => d >= today) ?? null
-}
-
-/** Soonest first, then those with no date to come. */
-export function compareByDate(a: string | null, b: string | null): number {
-  if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
-  return a < b ? -1 : 1
-}
+const isUnderWay = (o: Ruled, today: string) =>
+  o.eventStart !== null && o.eventStart <= today && (o.eventEnd ?? o.eventStart) >= today
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
@@ -63,14 +88,53 @@ export function dateLines(o: OpportunityDates): string[] {
   return lines.length > 0 ? lines : ['Date to be confirmed']
 }
 
-/** How near a date must be to count as due soon. */
-export const DUE_SOON_DAYS = 30
+/** How near its key date must be for an opportunity to be urgent. */
+export const URGENT_DAYS = 28
 
-/** "Today", "Tomorrow" or "12 days left" for one due soon; null for one further off or undated. */
-export function dueSoonLabel(next: string | null, today: string): string | null {
-  if (next === null) return null
-  const days = daysUntil(next, today)
-  if (days > DUE_SOON_DAYS) return null
+export function isUrgent(o: Ruled, today: string): boolean {
+  if (isPast(o, today)) return false
+  const key = keyDate(o, today)
+  return isUnderWay(o, today) || (key !== null && daysUntil(key, today) <= URGENT_DAYS)
+}
+
+/** 1: urgent and important; 2: important; 3: urgent; 4: neither. Important means High. */
+export type OpportunityLabel = 1 | 2 | 3 | 4
+
+export function labelOf(o: Ruled, today: string): OpportunityLabel {
+  const urgent = isUrgent(o, today)
+  if (o.importance === 'HIGH') return urgent ? 1 : 2
+  return urgent ? 3 : 4
+}
+
+/** Soonest first, then those with no date. */
+export function compareByDate(a: string | null, b: string | null): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return a < b ? -1 : 1
+}
+
+type Labelled = { label: OpportunityLabel; keyDate: string | null }
+
+/** The order of every list: by label, then key date, then those with no date. */
+export const compareByLabel = (a: Labelled, b: Labelled): number =>
+  a.label - b.label || compareByDate(a.keyDate, b.keyDate)
+
+/** Whether it was confirmed in the last 7 days. */
+export const isNew = (confirmedAt: Date | null, now: Date): boolean =>
+  confirmedAt !== null && now.getTime() - confirmedAt.getTime() < 7 * MS_PER_DAY
+
+/** Whether someone should write its guide by now. */
+export const isGuideDue = (
+  o: Ruled & { hasGuide: boolean; noGuideNeeded: boolean },
+  today: string,
+): boolean => !o.hasGuide && !o.noGuideNeeded && isUrgent(o, today)
+
+/** "On now", "Today", "Tomorrow" or "12 days left" for an urgent one; null for any other. */
+export function soonLabel(o: Ruled, today: string): string | null {
+  if (!isUrgent(o, today)) return null
+  if (isUnderWay(o, today)) return 'On now'
+  const days = daysUntil(keyDate(o, today)!, today)
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days left`
 }
 
@@ -78,6 +142,20 @@ export function dueSoonLabel(next: string | null, today: string): string | null 
 export const failedToLoad = (error: unknown) =>
   Boolean(error) && !(error instanceof ORPCError && error.code === 'NOT_FOUND')
 
+/** The answers of a chapter, or PauseAI Global, that is on it. */
+export const DOING_STATUSES: readonly string[] = ['DOING', 'DOING_REGIONAL']
+
 /** Whether a chapter or PauseAI Global is doing it or has done it. */
 export const isPickedUp = (o: { responses: { status: string }[] }) =>
-  o.responses.some((r) => r.status === 'DOING' || r.status === 'DONE')
+  o.responses.some((r) => r.status === 'DONE' || DOING_STATUSES.includes(r.status))
+
+/** What came of a finished opportunity, going by the answers to it. */
+export function outcomeLine(responses: { chapterName: string; status: string }[]): string {
+  const names = (statuses: readonly string[]) =>
+    responses.filter((r) => statuses.includes(r.status)).map((r) => r.chapterName)
+  const done = names(['DONE'])
+  const doing = names(DOING_STATUSES)
+  if (done.length > 0) return `Done by ${done.join(', ')}`
+  if (doing.length > 0) return `Not marked as done by ${doing.join(', ')}`
+  return 'Nobody took this on'
+}

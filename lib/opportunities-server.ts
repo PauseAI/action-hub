@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { Prisma } from '@/generated/prisma/client'
 import {
+  AccessPoint,
   OpportunityImportance,
   OpportunityLevel,
   OpportunityStatus,
@@ -24,14 +25,16 @@ const optionalText = (max: number) =>
     .transform((v) => v || null)
 const day = z.iso.date('Give the date as yyyy-mm-dd').nullable().default(null)
 
+const link = optionalText(2000).refine((url) => url === null || isHttpUrl(url), {
+  message: 'Give the full link, starting with https://',
+})
+
 const FIELDS = z.object({
   title: z.string().trim().min(1, 'Give it a title').max(200),
   summary: z.string().trim().min(1, 'Say what it is').max(LONGER_FIELDS.summary),
   suggestedAction: optionalText(2000),
   guide: optionalText(LONGER_FIELDS.guide),
-  sourceUrl: optionalText(2000).refine((url) => url === null || isHttpUrl(url), {
-    message: 'Give the full link, starting with https://',
-  }),
+  sourceUrl: link,
   type: z.enum(OpportunityType),
   importance: z.enum(OpportunityImportance),
   level: z.enum(OpportunityLevel),
@@ -43,6 +46,13 @@ const FIELDS = z.object({
   eventEnd: day,
   outcomeNote: optionalText(2000),
   externalRef: optionalText(200),
+  accessPoints: z
+    .array(z.enum(AccessPoint))
+    .default([])
+    .transform((points) => [...new Set(points)].sort()),
+  sharedDraftPlanned: z.boolean().default(false),
+  sharedDraftUrl: link,
+  noGuideNeeded: z.boolean().default(false),
 })
 
 /** An opportunity as it is added: every field, and the rules that span several. */
@@ -78,6 +88,10 @@ export const OpportunityPatchSchema = z
     eventEnd: z.string().nullable(),
     outcomeNote: z.string().nullable(),
     externalRef: z.string().nullable(),
+    accessPoints: z.array(z.enum(AccessPoint)),
+    sharedDraftPlanned: z.boolean(),
+    sharedDraftUrl: z.string().nullable(),
+    noGuideNeeded: z.boolean(),
   })
   .partial()
 
@@ -202,6 +216,8 @@ export const AnswerSchema = z.object({
   basedOn: z.number().int().nullable(),
   status: z.enum(OpportunityStatus),
   note: optionalText(2000),
+  /** Where to see what was sent or done. */
+  link,
 })
 
 /**
@@ -209,7 +225,7 @@ export const AnswerSchema = z.object({
  * made from an answer that has changed since the caller saw it.
  */
 export function answerOpportunity(
-  { opportunityId, chapterId, basedOn, status, note }: z.output<typeof AnswerSchema>,
+  { opportunityId, chapterId, basedOn, status, note, link }: z.output<typeof AnswerSchema>,
   respondedById: number,
 ) {
   return prisma.$transaction(async (tx) => {
@@ -221,7 +237,7 @@ export function answerOpportunity(
     const latest = await tx.opportunityResponse.findFirst({ where: answer, orderBy: NEWEST_FIRST })
     const current = latest?.status === OpportunityStatus.WITHDRAWN ? null : latest
     const unchanged = current
-      ? current.status === status && current.note === note
+      ? current.status === status && current.note === note && current.link === link
       : status === OpportunityStatus.WITHDRAWN
     if (unchanged) return
     if ((current?.id ?? null) !== basedOn) {
@@ -229,6 +245,6 @@ export function answerOpportunity(
         message: 'Someone else has just changed this answer. Check the latest one, then try again.',
       })
     }
-    await tx.opportunityResponse.create({ data: { ...answer, status, note, respondedById } })
+    await tx.opportunityResponse.create({ data: { ...answer, status, note, link, respondedById } })
   })
 }

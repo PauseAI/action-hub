@@ -72,7 +72,7 @@ describe('the list', () => {
     expect(within(own).getByText('3 days left')).toBeInTheDocument()
     const all = await card('Day of action')
     expect(all.closest('section')).toHaveAccessibleName('For all chapters')
-    expect(within(all).getByText('High importance')).toBeInTheDocument()
+    expect(within(all).getByText('Important')).toBeInTheDocument()
     expect(within(all).getByText('Date to be confirmed')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Add an opportunity' })).not.toBeInTheDocument()
 
@@ -126,19 +126,23 @@ describe('the list', () => {
     await forCountry('France', { title: 'Over', actionDeadline: inDays(-5) })
     await renderApp(<OpportunitiesPage />, { as: admin })
 
-    expect((await card('Free, far off')).closest('section')).toHaveAccessibleName('Soonest first')
+    expect((await card('Free, far off')).closest('section')).toHaveAccessibleName(
+      'Most urgent and important first',
+    )
     expect(screen.getByRole('link', { name: 'Add an opportunity' })).toBeInTheDocument()
     const show = async (option: string) => {
       await userEvent.click(screen.getByRole('button', { name: 'Show' }))
       await userEvent.click(await screen.findByRole('option', { name: option }))
     }
-    await show('Due within 30 days, nobody on it')
+    await show('Urgent, nobody on it')
     expect(await card('Free and due')).toBeInTheDocument()
     for (const title of ['Free, far off', 'Taken']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument()
     }
     await show('Past')
-    expect((await card('Over')).closest('section')).toHaveAccessibleName('Latest first')
+    const over = await card('Over')
+    expect(over.closest('section')).toHaveAccessibleName('Latest first')
+    expect(within(over).getByText('Nobody took this on')).toBeInTheDocument()
   })
 
   it('leaves out a heading with nothing under it', async () => {
@@ -156,6 +160,23 @@ describe('the list', () => {
       await screen.findByRole('button', { name: /for other countries and PauseAI Global$/ }),
     )
     expect(within(await card('UN consultation')).getByText('PauseAI Global')).toBeInTheDocument()
+  })
+
+  it('shows comment moments to a global admin in a section of their own, and new ones as new', async () => {
+    await createOpportunity({
+      title: 'In the news',
+      type: 'MEDIA',
+      level: 'GLOBAL',
+      allChapters: false,
+    })
+    await createOpportunity({ title: 'Suggested', confirmedAt: null })
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    const moment = await card('In the news')
+    expect(moment.closest('section')).toHaveAccessibleName('Comment moments')
+    expect(within(moment).getByText('New')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'In the news' })).toHaveLength(1)
+    const suggested = await card('Suggested')
+    expect(within(suggested).getByText('Waiting to be confirmed')).toBeInTheDocument()
   })
 
   it('says so when there is nothing', async () => {
@@ -182,7 +203,7 @@ describe('the list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'See it as' }))
     await userEvent.click(await screen.findByRole('option', { name: 'A global admin' }))
     const all = await card('Spanish hearing')
-    expect(all.closest('section')).toHaveAccessibleName('Soonest first')
+    expect(all.closest('section')).toHaveAccessibleName('Most urgent and important first')
     expect(
       within(all)
         .getAllByRole('group')
@@ -218,6 +239,8 @@ describe('an opportunity', () => {
       sourceUrl: 'https://example.org/consultation',
       outcomeNote: 'They replied',
       eventStart: inDays(-3),
+      accessPoints: ['UN', 'PARLIAMENT'],
+      sharedDraftUrl: 'https://example.org/draft',
     })
     await renderApp(page(o.id), { as: lead })
     expect(await screen.findByRole('heading', { name: 'Full one' })).toBeInTheDocument()
@@ -225,6 +248,11 @@ describe('an opportunity', () => {
     expect(screen.getByText('Send two pages')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'First' })).toBeInTheDocument()
     expect(screen.getByText('They replied')).toBeInTheDocument()
+    expect(screen.getByText('Ways in: UN system, National parliament')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the draft to share or adapt' })).toHaveAttribute(
+      'href',
+      'https://example.org/draft',
+    )
     expect(screen.getByRole('link', { name: 'Read the source' })).toHaveAttribute(
       'href',
       'https://example.org/consultation',
@@ -236,12 +264,27 @@ describe('an opportunity', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /^We're doing this/ }))
     await userEvent.type(await screen.findByLabelText('Note for other chapters'), 'With a partner')
-    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    await userEvent.type(screen.getByLabelText('Link to what you sent'), 'https://example.org/sent')
+    await userEvent.click(screen.getByRole('button', { name: 'Save note and link' }))
     const answers = await screen.findByRole('list', { name: 'Answers' })
     expect(await within(answers).findByText('With a partner')).toBeInTheDocument()
+    expect(within(answers).getByRole('link', { name: 'What they sent' })).toHaveAttribute(
+      'href',
+      'https://example.org/sent',
+    )
     const history = await screen.findByRole('list', { name: 'History of answers' })
     await waitFor(() => expect(within(history).getAllByRole('listitem')).toHaveLength(2))
     expect(within(history).getAllByText(/Irish Lead/)).toHaveLength(2)
+  })
+
+  it('lets a chapter do it with its region, and says a shared draft is coming', async () => {
+    const o = await forCountry('Ireland', { title: 'Together', sharedDraftPlanned: true })
+    await renderApp(page(o.id), { as: lead })
+    expect(await screen.findByText(/PauseAI is writing a draft/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Doing it with our region/ }))
+    await screen.findByRole('button', { name: /^Mark as done/ })
+    expect(screen.getAllByText('Doing it with the region').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /^Doing it with our region/ })).toBeNull()
   })
 
   it('lets a global admin answer for PauseAI Global', async () => {
@@ -288,13 +331,13 @@ describe('a note', () => {
     const [{ id: basedOn }] = (await clientAs(deputy).opportunities.getById({ id: o.id })).responses
     await clientAs(deputy).opportunities.answer({ ...answer, basedOn, status: 'DONE' })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save note and link' }))
     await screen.findByText(/Someone else has just changed this answer/)
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /^Mark as done/ })).not.toBeInTheDocument(),
     )
     expect(await box()).toHaveValue('A long note')
-    await userEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save note and link' }))
     const answers = screen.getByRole('list', { name: 'Answers' })
     expect(await within(answers).findByText('A long note')).toBeInTheDocument()
   })
@@ -317,6 +360,13 @@ describe('adding and editing', () => {
     }
     await userEvent.click(screen.getByRole('button', { name: 'Remove France' }))
     await userEvent.click(screen.getByLabelText('For all chapters'))
+    await userEvent.click(screen.getByLabelText('Needs no guide'))
+    await userEvent.click(screen.getByLabelText(/PauseAI is writing a draft/))
+    await userEvent.click(screen.getByText('Ways in', { selector: 'summary' }))
+    for (const point of ['UN system', 'EU institutions', 'ASEAN', 'ASEAN']) {
+      await userEvent.click(screen.getByLabelText(point))
+    }
+    expect(screen.getByText('Ways in (2 chosen)', { selector: 'summary' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add opportunity' }))
     await waitFor(() => expect(navigation.push).toHaveBeenCalled())
     // The page being opened takes a moment, when a second click would add it twice.
@@ -329,6 +379,9 @@ describe('adding and editing', () => {
     expect(added).toMatchObject({
       type: 'ELECTION',
       allChapters: true,
+      noGuideNeeded: true,
+      sharedDraftPlanned: true,
+      accessPoints: ['EU', 'UN'],
       actionDeadline: new Date('2030-02-12'),
       eventStart: null,
       countries: [{ countryCode: 'Ireland' }],

@@ -15,7 +15,7 @@ import OpportunityFacts from '@/components/OpportunityFacts'
 import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
-import { compareByDate, dueSoonLabel, isPickedUp, todayUtc } from '@/lib/opportunities'
+import { compareByLabel, DOING_STATUSES, isPickedUp, outcomeLine } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
@@ -24,7 +24,7 @@ type Answerers = ReturnType<typeof answersFor>
 
 const SHOW = [
   { value: 'current', label: 'Everything to come' },
-  { value: 'unclaimed', label: 'Due within 30 days, nobody on it' },
+  { value: 'unclaimed', label: 'Urgent, nobody on it' },
   { value: 'past', label: 'Past' },
 ] as const
 
@@ -36,7 +36,7 @@ function OpportunityCard({
   answerers: Answerers
 }) {
   const doing = o.responses.filter(
-    (r) => r.status === 'DOING' && !answerers.some((a) => a.chapterId === r.chapterId),
+    (r) => DOING_STATUSES.includes(r.status) && !answerers.some((a) => a.chapterId === r.chapterId),
   )
   return (
     <li className={`${SECTION_CARD} mb-4 overflow-hidden wrap-break-word`}>
@@ -47,7 +47,8 @@ function OpportunityCard({
       </H3>
       <OpportunityFacts opportunity={o} />
       <P className="line-clamp-3">{o.summary}</P>
-      {doing.length > 0 && (
+      {o.past && <P className="text-sm">{outcomeLine(o.responses)}</P>}
+      {!o.past && doing.length > 0 && (
         <P className="text-sm">Also doing this: {doing.map((r) => r.chapterName).join(', ')}</P>
       )}
       <div className="flex flex-col gap-2">
@@ -62,11 +63,13 @@ function OpportunityCard({
 function Group({
   id,
   title,
+  hint,
   opportunities,
   answerers,
 }: {
   id: string
   title: string
+  hint?: string
   opportunities: Opportunity[]
   answerers: Answerers
 }) {
@@ -74,6 +77,7 @@ function Group({
   return (
     <section aria-labelledby={id} className="mt-6">
       <H2 id={id}>{title}</H2>
+      {hint && <P className="text-text-light">{hint}</P>}
       <ul className="list-none p-0 m-0">
         {opportunities.map((o) => (
           <OpportunityCard key={o.id} opportunity={o} answerers={answerers} />
@@ -100,17 +104,18 @@ export default function OpportunitiesPage() {
   })
   if (loading || !user) return <PageLoading />
 
-  const today = todayUtc()
   const shown = (data ?? []).filter(
-    (o) =>
-      show.value !== 'unclaimed' || (dueSoonLabel(o.nextDate, today) !== null && !isPickedUp(o)),
+    (o) => show.value !== 'unclaimed' || (o.urgent && !isPickedUp(o)),
   )
   const runs = user.access.role ? user.chapter : null
   const chapter = seenAs === 'chapter' ? runs : null
   // Seen as a chapter, a card offers what its lead or deputies would see.
   const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
   const of = (relevance: Opportunity['relevance']) => shown.filter((o) => o.relevance === relevance)
-  const others = of('other')
+  const others = of('other').filter((o) => !o.commentMoment)
+  const chapterOnes = shown.filter((o) => !o.commentMoment)
+  const commentMoments = shown.filter((o) => o.commentMoment)
+  const global = answersFor(user).filter((a) => a.chapterId === null)
 
   return (
     <main className="container py-5 pb-15">
@@ -179,11 +184,18 @@ export default function OpportunitiesPage() {
       ) : (
         <Group
           id="every-opportunity"
-          title={past ? 'Latest first' : 'Soonest first'}
-          opportunities={
-            past ? shown : shown.toSorted((a, b) => compareByDate(a.nextDate, b.nextDate))
-          }
+          title={past ? 'Latest first' : 'Most urgent and important first'}
+          opportunities={past ? chapterOnes : chapterOnes.toSorted(compareByLabel)}
           answerers={answerers}
+        />
+      )}
+      {!chapter && (
+        <Group
+          id="comment-moments"
+          title="Comment moments"
+          hint="Something in the news for PauseAI Global to comment on. Only global admins see these."
+          opportunities={commentMoments}
+          answerers={global}
         />
       )}
     </main>

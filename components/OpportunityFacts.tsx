@@ -1,27 +1,35 @@
 import { Badge } from '@/components/Badge'
-import { dateLines, dueSoonLabel, todayUtc, type OpportunityDates } from '@/lib/opportunities'
-import { TYPE_LABELS } from '@/lib/opportunity-labels'
-import type { OpportunityImportance, OpportunityType } from '@/generated/prisma/enums'
+import {
+  dateLines,
+  soonLabel,
+  todayUtc,
+  type OpportunityLabel,
+  type Ruled,
+} from '@/lib/opportunities'
+import { LABEL_BADGES, TYPE_LABELS } from '@/lib/opportunity-labels'
 
-/** The line under an opportunity's title: how soon, how important, its dates, type and places. */
+/** The line under an opportunity's title: how much it matters now, its dates, type and places. */
 export default function OpportunityFacts({
   opportunity: o,
 }: {
-  opportunity: OpportunityDates & {
-    nextDate: string | null
-    importance: OpportunityImportance
-    type: OpportunityType
-    allChapters: boolean
+  opportunity: Omit<Ruled, 'countries'> & {
+    label: OpportunityLabel
+    past: boolean
+    isNew: boolean
+    confirmedAt: Date | null
     countries: { name: string }[]
   }
 }) {
-  const soon = dueSoonLabel(o.nextDate, todayUtc())
+  const soon = soonLabel(o, todayUtc())
+  const badge = LABEL_BADGES[o.label]
   const places = [...(o.allChapters ? ['All chapters'] : []), ...o.countries.map((c) => c.name)]
   if (places.length === 0) places.push('PauseAI Global')
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-light">
-      {soon && <Badge variant="attention">{soon}</Badge>}
-      {o.importance === 'HIGH' && <Badge>High importance</Badge>}
+      {o.past ? <Badge>Past</Badge> : badge && <Badge variant={badge.variant}>{badge.text}</Badge>}
+      {!o.confirmedAt && <Badge variant="info">Waiting to be confirmed</Badge>}
+      {o.isNew && <Badge variant="success">New</Badge>}
+      {soon && <strong className="font-semibold text-brand-text">{soon}</strong>}
       {dateLines(o).map((line) => (
         <span key={line}>{line}</span>
       ))}
