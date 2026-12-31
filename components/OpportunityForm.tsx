@@ -9,14 +9,21 @@ import { P } from '@/components/Text'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
 import Textarea from '@/components/ui/Textarea'
+import Checkbox from '@/components/Checkbox'
 import type {
+  AccessPoint,
   OpportunityImportance,
   OpportunityLevel,
   OpportunityType,
 } from '@/generated/prisma/enums'
 import { useCountries } from '@/lib/hooks/countries'
 import { LONGER_FIELDS } from '@/lib/input-limits'
-import { IMPORTANCE_LABELS, LEVEL_LABELS, TYPE_LABELS } from '@/lib/opportunity-labels'
+import {
+  ACCESS_POINT_LABELS,
+  IMPORTANCE_LABELS,
+  LEVEL_LABELS,
+  TYPE_LABELS,
+} from '@/lib/opportunity-labels'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 /** An opportunity as the form holds it: an empty string is a blank. */
@@ -35,6 +42,10 @@ export type OpportunityValues = {
   eventStart: string
   eventEnd: string
   outcomeNote: string
+  accessPoints: AccessPoint[]
+  sharedDraftPlanned: boolean
+  sharedDraftUrl: string
+  noGuideNeeded: boolean
 }
 
 export const EMPTY_OPPORTUNITY: OpportunityValues = {
@@ -52,6 +63,10 @@ export const EMPTY_OPPORTUNITY: OpportunityValues = {
   eventStart: '',
   eventEnd: '',
   outcomeNote: '',
+  accessPoints: [],
+  sharedDraftPlanned: false,
+  sharedDraftUrl: '',
+  noGuideNeeded: false,
 }
 
 /** The values to send: a blank date is no date. */
@@ -126,7 +141,11 @@ export default function OpportunityForm({
   const { countries, label } = useCountries()
   const set = (change: Partial<OpportunityValues>) => setValues((v) => ({ ...v, ...change }))
   /** The props of a field that holds one of the text values. */
-  const bind = (key: Exclude<keyof OpportunityValues, 'allChapters' | 'countries'>) => ({
+  const bind = (
+    key: {
+      [K in keyof OpportunityValues]: OpportunityValues[K] extends string ? K : never
+    }[keyof OpportunityValues],
+  ) => ({
     id: `opportunity-${key}`,
     value: values[key],
     onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value }),
@@ -160,6 +179,21 @@ export default function OpportunityForm({
         hint="Markdown works here: headings, lists, checklists, tables and links."
       >
         <Textarea {...bind('guide')} rows={10} maxLength={LONGER_FIELDS.guide} />
+      </Field>
+      <Toggle
+        checked={values.noGuideNeeded}
+        onChange={(e) => set({ noGuideNeeded: e.target.checked })}
+      >
+        Needs no guide
+      </Toggle>
+      <Toggle
+        checked={values.sharedDraftPlanned}
+        onChange={(e) => set({ sharedDraftPlanned: e.target.checked })}
+      >
+        PauseAI is writing a draft for chapters to share
+      </Toggle>
+      <Field id="opportunity-sharedDraftUrl" label="Link to the shared draft">
+        <Input {...bind('sharedDraftUrl')} type="url" placeholder="https://" maxLength={2000} />
       </Field>
       <Field id="opportunity-sourceUrl" label="Source link">
         <Input {...bind('sourceUrl')} type="url" placeholder="https://" maxLength={2000} />
@@ -214,6 +248,29 @@ export default function OpportunityForm({
       <Toggle checked={values.allChapters} onChange={(e) => set({ allChapters: e.target.checked })}>
         For all chapters
       </Toggle>
+      <details>
+        <summary className="cursor-pointer font-medium">
+          Ways in{values.accessPoints.length > 0 && ` (${values.accessPoints.length} chosen)`}
+        </summary>
+        <fieldset className="mt-3 grid gap-2 sm:grid-cols-2">
+          <legend className="sr-only">Ways in</legend>
+          {(Object.keys(ACCESS_POINT_LABELS) as AccessPoint[]).map((point) => (
+            <Checkbox
+              key={point}
+              checked={values.accessPoints.includes(point)}
+              onChange={(e) =>
+                set({
+                  accessPoints: e.target.checked
+                    ? [...values.accessPoints, point].sort()
+                    : values.accessPoints.filter((p) => p !== point),
+                })
+              }
+            >
+              {ACCESS_POINT_LABELS[point]}
+            </Checkbox>
+          ))}
+        </fieldset>
+      </details>
       <div className="grid gap-5 sm:grid-cols-3">
         <Field id="opportunity-actionDeadline" label="Act by">
           <Input {...bind('actionDeadline')} type="date" />

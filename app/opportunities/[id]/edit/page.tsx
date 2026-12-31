@@ -66,6 +66,10 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
     eventStart: o.eventStart ?? '',
     eventEnd: o.eventEnd ?? '',
     outcomeNote: o.outcomeNote ?? '',
+    accessPoints: o.accessPoints,
+    sharedDraftPlanned: o.sharedDraftPlanned,
+    sharedDraftUrl: o.sharedDraftUrl ?? '',
+    noGuideNeeded: o.noGuideNeeded,
   }
   return (
     <main className="container py-5 pb-15">

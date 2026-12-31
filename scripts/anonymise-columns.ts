@@ -103,9 +103,10 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     source_url: 'keep',
     outcome_note: 'redact',
     external_ref: 'keep',
+    shared_draft_url: 'null',
   },
   opportunity_countries: { country_code: 'keep' },
-  opportunity_responses: { note: 'redact' },
+  opportunity_responses: { note: 'redact', link: 'null' },
   password_reset_tokens: { token: 'token' },
   // Real people's faces.
   profile_pictures: { public_id: 'rows-deleted' },

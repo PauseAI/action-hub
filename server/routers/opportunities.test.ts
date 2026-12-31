@@ -143,35 +143,85 @@ describe('listing', () => {
     expect((await newLead.opportunities.list({}))[0]).toMatchObject({ id, relevance: 'own' })
   })
 
-  it("leads with the caller's country, then all chapters, then the rest, soonest first", async () => {
+  it("leads with the caller's country, then all chapters, then the rest, each by label", async () => {
     const elsewhere = await add({ countries: ['France'], actionDeadline: inDays(1) })
     const everyone = await add({ countries: [], allChapters: true, actionDeadline: inDays(2) })
+    const medium = { importance: 'MEDIUM' } as const
+    const urgent = await add({ ...medium, actionDeadline: inDays(5), guide: '1. Write in' })
     const undated = await add()
-    const later = await add({ eventStart: inDays(9), guide: '1. Write in' })
-    const sooner = await add({ actionDeadline: inDays(5) })
-    const made = [elsewhere, everyone, undated, later, sooner]
+    const far = await add({ eventStart: inDays(90) })
+    const both = await add({ actionDeadline: inDays(9) })
+    const neither = await add({ ...medium, actionDeadline: inDays(60) })
+    const made = [elsewhere, everyone, urgent, undated, far, both, neither]
     const order = async (client: Client) =>
       (await client.opportunities.list({})).filter((o) => made.includes(o.id)).map((o) => o.id)
 
-    expect(await order(lead)).toEqual([sooner, later, undated, everyone, elsewhere])
-    expect(await order(otherLead)).toEqual([elsewhere, everyone, sooner, later, undated])
-    expect(await order(admin)).toEqual([elsewhere, everyone, sooner, later, undated])
+    const irish = [both, far, undated, urgent, neither]
+    expect(await order(lead)).toEqual([...irish, everyone, elsewhere])
+    expect(await order(otherLead)).toEqual([elsewhere, everyone, ...irish])
+    expect(await order(admin)).toEqual([elsewhere, everyone, ...irish])
     const listed = await lead.opportunities.list({})
-    expect(listed.find((o) => o.id === sooner)).toMatchObject({
+    const find = (id: number) => listed.find((o) => o.id === id)
+    expect(find(both)).toMatchObject({
       relevance: 'own',
       countries: [{ code: 'Ireland', name: 'Ireland' }],
-      nextDate: inDays(5),
+      keyDate: inDays(9),
+      label: 1,
+      urgent: true,
+      isNew: true,
       hasGuide: false,
       responses: [],
     })
-    expect(listed.find((o) => o.id === later)?.hasGuide).toBe(true)
-    expect(listed.find((o) => o.id === everyone)?.relevance).toBe('allChapters')
-    expect(listed.find((o) => o.id === elsewhere)?.relevance).toBe('other')
+    expect(find(urgent)).toMatchObject({ label: 3, hasGuide: true })
+    expect(find(neither)).toMatchObject({ label: 4, urgent: false })
+    expect(find(everyone)?.relevance).toBe('allChapters')
+    expect(find(elsewhere)?.relevance).toBe('other')
+  })
+
+  it('keeps comment moments to global admins, and a suggestion to its own chapter', async () => {
+    const comment = await add({ type: 'MEDIA', level: 'GLOBAL', countries: [] })
+    const suggester = await createChapterDeputy(ireland)
+    const suggestion = await add()
+    await prisma.opportunity.update({
+      where: { id: suggestion },
+      data: { source: 'SUGGESTION', confirmedAt: null, createdById: suggester.id },
+    })
+    const sees = async (client: Client, id: number) => {
+      const listed = (await client.opportunities.list({})).some((o) => o.id === id)
+      if (listed) {
+        await client.opportunities.getById({ id })
+        return true
+      }
+      await expect(client.opportunities.getById({ id })).rejects.toMatchObject(notFound)
+      await expect(client.opportunities.answerHistory({ opportunityId: id })).rejects.toMatchObject(
+        notFound,
+      )
+      return false
+    }
+    expect(await Promise.all([admin, lead, otherLead].map((c) => sees(c, comment)))).toEqual([
+      true,
+      false,
+      false,
+    ])
+    expect(await Promise.all([admin, lead, otherLead].map((c) => sees(c, suggestion)))).toEqual([
+      true,
+      true,
+      false,
+    ])
+    await expect(
+      otherLead.opportunities.answer({
+        opportunityId: suggestion,
+        chapterId: france.id,
+        basedOn: null,
+        status: 'DOING',
+      }),
+    ).rejects.toMatchObject(notFound)
+    expect((await admin.opportunities.getById({ id: comment })).commentMoment).toBe(true)
   })
 
   it('moves past ones to their own list, the latest first', async () => {
     const older = await add({ actionDeadline: inDays(-9) })
-    const recent = await add({ actionDeadline: inDays(-9), eventStart: inDays(-2) })
+    const recent = await add({ actionDeadline: inDays(-2), eventStart: inDays(20) })
     const current = (await lead.opportunities.list({})).map((o) => o.id)
     expect(current).not.toContain(older)
     expect(current).not.toContain(recent)
@@ -232,6 +282,22 @@ describe('answering', () => {
     for (const client of [lead, otherLead]) {
       expect((await client.opportunities.list({})).map((o) => o.id)).toContain(opportunityId)
     }
+  })
+
+  it('keeps the link to what was sent, and takes a change of link as a change', async () => {
+    const opportunityId = await add()
+    const answer = { opportunityId, chapterId: ireland.id, status: 'DOING_REGIONAL' } as const
+    await lead.opportunities.answer({ ...answer, basedOn: null })
+    const { id: basedOn } = (await current(opportunityId, ireland.id))!
+    await expect(
+      lead.opportunities.answer({ ...answer, basedOn, link: 'javascript:alert(1)' }),
+    ).rejects.toMatchObject(badRequest)
+    await lead.opportunities.answer({ ...answer, basedOn, link: 'https://example.org/sent' })
+    expect(await current(opportunityId, ireland.id)).toMatchObject({
+      status: 'DOING_REGIONAL',
+      link: 'https://example.org/sent',
+    })
+    expect(await history(opportunityId)).toHaveLength(2)
   })
 
   it('takes an answer back, keeping its history, and starts afresh after that', async () => {
@@ -344,11 +410,16 @@ describe('adding and editing', () => {
       eventStart: inDays(20),
       eventEnd: inDays(21),
       externalRef: 'made-up-1',
+      accessPoints: ['UN', 'EU'] as ('UN' | 'EU')[],
+      sharedDraftPlanned: true,
+      sharedDraftUrl: 'https://example.org/draft',
+      noGuideNeeded: true,
     }
     const { id } = await clientAs(adder).admin.opportunities.create(full)
     expect(await lead.opportunities.getById({ id })).toMatchObject({
       ...full,
       guide: full.guide.trim(),
+      accessPoints: ['EU', 'UN'],
       countries: [
         { code: 'France', name: 'France' },
         { code: 'Ireland', name: 'Ireland' },

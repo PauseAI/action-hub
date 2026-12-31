@@ -17,12 +17,18 @@ import { P } from '@/components/Text'
 import TextLink from '@/components/TextLink'
 import { formatDateTime } from '@/lib/format-date'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
-import { ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
+import { ACCESS_POINT_LABELS, ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 const CARD = `${SECTION_CARD} mb-5 overflow-hidden wrap-break-word`
+
+const AnswerLink = ({ href }: { href: string }) => (
+  <TextLink href={href} target="_blank" rel="noopener noreferrer">
+    What they sent
+  </TextLink>
+)
 
 /** Every version of every chapter's answer, fetched once someone asks for it. */
 function AnswerHistory({ opportunityId }: { opportunityId: number }) {
@@ -49,6 +55,12 @@ function AnswerHistory({ opportunityId }: { opportunityId: number }) {
             <li key={a.id} className="mb-2">
               <strong className="font-semibold">{a.chapterName}</strong>: {ANSWER_LABELS[a.status]}
               {a.note && <> · {a.note}</>}
+              {a.link && (
+                <>
+                  {' · '}
+                  <AnswerLink href={a.link} />
+                </>
+              )}
               <span className="block text-text-light">
                 {a.respondedBy && `${a.respondedBy}, `}
                 {formatDateTime(a.answeredAt)}
@@ -106,11 +118,15 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
             </Button>
           )}
         </div>
-        {o.past && <Badge className="mb-2">Past</Badge>}
         <OpportunityFacts opportunity={o} />
         <P className="whitespace-pre-line">
           <Linkify text={o.summary} />
         </P>
+        {o.accessPoints.length > 0 && (
+          <P className="text-sm text-text-light">
+            Ways in: {o.accessPoints.map((p) => ACCESS_POINT_LABELS[p]).join(', ')}
+          </P>
+        )}
         {o.sourceUrl && (
           <P className="mb-0">
             <TextLink href={o.sourceUrl} target="_blank" rel="noopener noreferrer">
@@ -124,7 +140,7 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
         <H2 id="who-is-on-it">Who is on it</H2>
         <div className="mb-4 flex flex-col gap-4">
           {answerers.map((a) => (
-            <OpportunityAnswer key={a.name} opportunity={o} {...a} withNote />
+            <OpportunityAnswer key={a.name} opportunity={o} {...a} withDetails />
           ))}
         </div>
         {o.responses.length === 0 ? (
@@ -136,6 +152,11 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
                 <strong className="mr-2 font-semibold">{r.chapterName}</strong>
                 <Badge variant={ANSWER_VARIANTS[r.status]}>{ANSWER_LABELS[r.status]}</Badge>
                 {r.note && <P className="m-0 text-sm whitespace-pre-line">{r.note}</P>}
+                {r.link && (
+                  <P className="m-0 text-sm">
+                    <AnswerLink href={r.link} />
+                  </P>
+                )}
               </li>
             ))}
           </ul>
@@ -148,6 +169,20 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
           <H2 id="what-to-do">What to do next</H2>
           <P className="mb-0 whitespace-pre-line">
             <Linkify text={o.suggestedAction} />
+          </P>
+        </section>
+      )}
+      {(o.sharedDraftUrl || o.sharedDraftPlanned) && (
+        <section aria-labelledby="shared-draft" className={CARD}>
+          <H2 id="shared-draft">Shared draft</H2>
+          <P className="mb-0">
+            {o.sharedDraftUrl ? (
+              <TextLink href={o.sharedDraftUrl} target="_blank" rel="noopener noreferrer">
+                Open the draft to share or adapt
+              </TextLink>
+            ) : (
+              'PauseAI is writing a draft for chapters to share. It will be linked here.'
+            )}
           </P>
         </section>
       )}
