@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRequireAdmin } from '@/lib/hooks/auth'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { formatDate } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -109,6 +110,81 @@ function Coordinators() {
   )
 }
 
+/** Organisers run Opportunities for PauseAI Global; only a global admin names them. */
+function Organisers() {
+  const showToast = useToast()
+  const queryClient = useQueryClient()
+  const [volunteerId, setVolunteerId] = useState('')
+  const { data: organisers = [] } = useQuery(orpc.admin.organisers.list.queryOptions())
+  const handlers = {
+    onSuccess: (data: { message: string }) => {
+      showToast(data.message, 'success')
+      setVolunteerId('')
+      void queryClient.invalidateQueries({ queryKey: orpc.admin.organisers.list.key() })
+    },
+    onError: (err: unknown) => showToast(errorText(err), 'error'),
+  }
+  const appoint = useMutation({ ...orpc.admin.organisers.appoint.mutationOptions(), ...handlers })
+  const remove = useMutation({ ...orpc.admin.organisers.remove.mutationOptions(), ...handlers })
+
+  return (
+    <section aria-labelledby="organisers-heading" className="mt-8">
+      <H2 id="organisers-heading">Global community organisers</H2>
+      <P className="text-text-light">
+        An organiser runs Opportunities for PauseAI Global: adds and edits them, answers for PauseAI
+        Global, and sees them before chapters do. They get no other admin powers, and cannot see
+        member records.
+      </P>
+      <ul className="m-0 list-none p-0">
+        {organisers.map((o) => (
+          <li
+            key={o.volunteerId}
+            className={`${SECTION_CARD} mb-3 flex items-center justify-between gap-4 overflow-hidden wrap-break-word`}
+          >
+            <div className="min-w-0">
+              <strong>{o.name}</strong>
+              <P className="text-text-light text-sm m-0">{o.email}</P>
+              <P className="text-text-light text-sm m-0">
+                Appointed {formatDate(o.createdAt)}
+                {o.appointedByName && ` by ${o.appointedByName}`}
+              </P>
+            </div>
+            <Button
+              size="sm"
+              variant="warning"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate({ volunteerId: o.volunteerId })}
+              aria-label={`Remove ${o.name} as an organiser`}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className={`${SECTION_CARD} flex flex-wrap items-end gap-3`}
+        onSubmit={(e) => {
+          e.preventDefault()
+          appoint.mutate({ volunteerId: Number(volunteerId) })
+        }}
+      >
+        <div className="flex-1 min-w-60">
+          <FullVolunteerSelect
+            id="organiser-volunteer"
+            label="Make an organiser"
+            ariaLabel="Volunteer to make an organiser"
+            value={volunteerId}
+            onChange={setVolunteerId}
+          />
+        </div>
+        <Button type="submit" size="sm" disabled={!volunteerId || appoint.isPending}>
+          Appoint organiser
+        </Button>
+      </form>
+    </section>
+  )
+}
+
 /** The global admins, who are set by ADMIN_EMAILS and so are listed here, not managed. */
 export default function AdminTeamPage() {
   const { user, loading } = useRequireAdmin()
@@ -177,6 +253,7 @@ export default function AdminTeamPage() {
         </div>
       )}
       <Coordinators />
+      <Organisers />
     </main>
   )
 }

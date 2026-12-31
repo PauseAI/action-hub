@@ -232,6 +232,20 @@ export async function createCoordinator(
   return coordinator
 }
 
+/** A volunteer made a Global community organiser, in `chapter` when given and the pool otherwise. */
+export async function createOrganiser(
+  chapter?: { id: number; country: string },
+  overrides: Partial<Prisma.VolunteerUncheckedCreateInput> = {},
+) {
+  const organiser = chapter
+    ? await createMember(chapter, overrides)
+    : await createVolunteer(overrides)
+  await prisma.globalRole.create({
+    data: { volunteerId: organiser.id, role: 'COMMUNITY_ORGANISER' },
+  })
+  return organiser
+}
+
 /** A volunteer on the Global Onboarding team. */
 export async function createOnboardingMember(
   role: 'LEAD' | 'DEPUTY' | 'MEMBER' = 'MEMBER',

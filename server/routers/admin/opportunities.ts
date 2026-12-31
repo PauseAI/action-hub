@@ -6,10 +6,10 @@ import {
   OpportunitySchema,
   updateOpportunity,
 } from '@/lib/opportunities-server'
-import { adminProcedure } from '../../procedures'
+import { opportunityManagerProcedure } from '../../procedures'
 
 export const adminOpportunitiesRouter = {
-  create: adminProcedure.input(OpportunitySchema).handler(({ input, context }) =>
+  create: opportunityManagerProcedure.input(OpportunitySchema).handler(({ input, context }) =>
     createOpportunity(input, {
       source: OpportunitySource.PERSON,
       createdById: context.volunteer.id,
@@ -17,7 +17,7 @@ export const adminOpportunitiesRouter = {
   ),
 
   /** Changes the fields given and leaves the rest. */
-  update: adminProcedure
+  update: opportunityManagerProcedure
     .input(OpportunityPatchSchema.extend({ id: z.number().int() }))
     .handler(({ input: { id, ...patch } }) => updateOpportunity(id, patch)),
 }

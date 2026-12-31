@@ -23,6 +23,7 @@ import {
   createLocalGroup,
   createMember,
   createOnboardingMember,
+  createOrganiser,
   createTeam,
   createVolunteer,
 } from '@/test/factories'
@@ -122,6 +123,7 @@ beforeAll(async () => {
     { name: 'onboarding member', volunteer: await createOnboardingMember('MEMBER') },
     { name: 'onboarding lead', volunteer: await createOnboardingMember('LEAD') },
     { name: 'coordinator', volunteer: await createCoordinator(uk) },
+    { name: 'organiser', volunteer: await createOrganiser(uk) },
     { name: 'global admin', volunteer: globalAdmin },
     {
       name: 'admin viewing as volunteer',

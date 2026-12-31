@@ -72,7 +72,7 @@ async function manageControls(
 ) {
   const chapterId = vol.nationalChapterId
   if (vol.id === viewerId || !canAdminChapter(access, chapterId)) return null
-  const [chapter, coordinator] = await Promise.all([
+  const [chapter, coordinator, globalRoles] = await Promise.all([
     chapterId === null
       ? null
       : prisma.nationalChapter.findUniqueOrThrow({
@@ -83,6 +83,7 @@ async function manageControls(
           },
         }),
     prisma.coordinator.findUnique({ where: { volunteerId: vol.id }, select: { remit: true } }),
+    prisma.globalRole.count({ where: { volunteerId: vol.id } }),
   ])
   // Those who outrank the viewer are left alone: no sign-out, no picture taken down.
   const outranked = await outranks(access, vol, chapter?.lead?.id ?? null)
@@ -128,7 +129,7 @@ async function manageControls(
     signOutEverywhere: signIn,
     // Only someone who runs nothing, anywhere, as admin.volunteers.setSuspended requires.
     suspend:
-      !isSuperAdmin(vol) && !coordinator && (await staffRoleOf(vol.id)) === null
+      !isSuperAdmin(vol) && !coordinator && !globalRoles && (await staffRoleOf(vol.id)) === null
         ? { suspension: vol.suspendedAt ? await suspensionOf(vol) : null }
         : null,
     /**

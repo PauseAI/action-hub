@@ -20,6 +20,7 @@ import { useRequireOpportunities } from '@/lib/hooks/auth'
 import { ACCESS_POINT_LABELS, ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
+import { canManageOpportunities } from '@/lib/permissions'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 const CARD = `${SECTION_CARD} mb-5 overflow-hidden wrap-break-word`
@@ -112,7 +113,7 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
       <div className={CARD}>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <H1 className="m-0 min-w-0">{o.title}</H1>
-          {user.access.globalAdmin && (
+          {canManageOpportunities(user) && (
             <Button href={`/opportunities/${o.id}/edit`} variant="secondary" size="sm">
               Edit
             </Button>

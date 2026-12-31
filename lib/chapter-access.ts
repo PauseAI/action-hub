@@ -18,6 +18,8 @@ export type ChapterAccess = {
   chapterId: number | null
   role: ChapterRole | null
   coordinator: boolean
+  /** A Global community organiser: runs Opportunities, and holds no other admin power. */
+  organiser: boolean
 }
 
 export const NO_ACCESS: ChapterAccess = {
@@ -25,6 +27,7 @@ export const NO_ACCESS: ChapterAccess = {
   chapterId: null,
   role: null,
   coordinator: false,
+  organiser: false,
 }
 
 export const isStaff = (access: ChapterAccess) => access.role !== null

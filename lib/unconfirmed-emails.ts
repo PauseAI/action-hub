@@ -1,3 +1,4 @@
+import { GLOBAL_ROLE_NAMES } from './global-roles'
 import { prisma } from '@/lib/prisma'
 import type { TeamRole } from '@/lib/team-access'
 import { DIRECTORY_PAGE_SIZE } from '@/lib/pagination'
@@ -37,7 +38,7 @@ export type UnconfirmedAccount = {
   tasksHelping: number
   projects: ProjectPart[]
   teams: { id: number; name: string; role: TeamRole }[]
-  /** Chapter lead or deputy, coordinator, Global Onboarding. */
+  /** Chapter lead or deputy, coordinator, organiser, Global Onboarding. */
   roles: string[]
 }
 
@@ -108,6 +109,7 @@ export async function unconfirmedAccounts({
       ledChapter: { select: { name: true } },
       chapterDeputyRole: { select: { chapter: { select: { name: true } } } },
       coordinatorRole: { select: { id: true } },
+      globalRoles: { select: { role: true } },
       onboardingMember: { select: { role: true } },
     },
   })
@@ -131,6 +133,7 @@ export async function unconfirmedAccounts({
       if (p.ledChapter) roles.push(`${p.ledChapter.name} lead`)
       if (p.chapterDeputyRole) roles.push(`${p.chapterDeputyRole.chapter.name} deputy`)
       if (p.coordinatorRole) roles.push('Coordinator')
+      for (const { role } of p.globalRoles) roles.push(GLOBAL_ROLE_NAMES[role])
       if (p.onboardingMember) roles.push(ONBOARDING_ROLES[p.onboardingMember.role])
 
       return {

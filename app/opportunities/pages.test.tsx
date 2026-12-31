@@ -212,7 +212,7 @@ describe('the list', () => {
         .map((g) => g.getAttribute('aria-label')),
     ).toEqual(["Spain's answer"])
     await userEvent.click(screen.getByRole('button', { name: 'See it as' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'A global admin' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'PauseAI Global' }))
     const all = await card('Spanish hearing')
     expect(all.closest('section')).toHaveAccessibleName('Most urgent and important first')
     expect(
@@ -485,7 +485,7 @@ describe('adding and editing', () => {
     unmount()
     await renderApp(<NewOpportunityPage />, { as: lead })
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=global-admin-only'),
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
     )
   })
 })

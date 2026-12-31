@@ -27,6 +27,7 @@ describe('loadAccess', () => {
       chapterId: chapter.id,
       role: 'LEAD',
       coordinator: false,
+      organiser: false,
     })
     expect(await loadAccess(deputy)).toMatchObject({ role: 'DEPUTY' })
     expect(await loadAccess(member)).toEqual({
@@ -34,18 +35,21 @@ describe('loadAccess', () => {
       chapterId: chapter.id,
       role: null,
       coordinator: false,
+      organiser: false,
     })
     expect(await loadAccess(await createVolunteer())).toEqual({
       globalAdmin: false,
       chapterId: null,
       role: null,
       coordinator: false,
+      organiser: false,
     })
     expect(await loadAccess(null)).toEqual({
       globalAdmin: false,
       chapterId: null,
       role: null,
       coordinator: false,
+      organiser: false,
     })
   })
 
@@ -62,6 +66,7 @@ describe('loadAccess', () => {
       chapterId: away.id,
       role: null,
       coordinator: false,
+      organiser: false,
     })
     expect((await loadAccess(deputy)).role).toBeNull()
   })
@@ -73,8 +78,20 @@ describe('loadAccess', () => {
 })
 
 describe('chapterFilter', () => {
-  const member = { globalAdmin: false, chapterId: 3, role: null, coordinator: false }
-  const global = { globalAdmin: true, chapterId: null, role: null, coordinator: false }
+  const member = {
+    globalAdmin: false,
+    chapterId: 3,
+    role: null,
+    coordinator: false,
+    organiser: false,
+  }
+  const global = {
+    globalAdmin: true,
+    chapterId: null,
+    role: null,
+    coordinator: false,
+    organiser: false,
+  }
 
   it('holds everyone but a global admin to their own chapter', () => {
     expect(chapterFilter(member)).toBe(3)

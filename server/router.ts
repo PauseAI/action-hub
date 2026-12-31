@@ -61,6 +61,7 @@ import { callsRouter } from './routers/calls'
 import { opportunitiesRouter } from './routers/opportunities'
 import { adminOpportunitiesRouter } from './routers/admin/opportunities'
 import { onboardingRouter } from './routers/onboarding'
+import { adminOrganisersRouter } from './routers/admin/organisers'
 import { adminCoordinatorsRouter } from './routers/admin/coordinators'
 
 export const appRouter = {
@@ -101,6 +102,7 @@ export const appRouter = {
   opportunities: opportunitiesRouter,
   admin: {
     coordinators: adminCoordinatorsRouter,
+    organisers: adminOrganisersRouter,
     opportunities: adminOpportunitiesRouter,
     journalistOutreach: adminJournalistOutreachRouter,
     applications: adminApplicationsRouter,

@@ -1,4 +1,5 @@
 import { Prisma, type Volunteer } from '@/generated/prisma/client'
+import { GlobalRoleKind } from '@/generated/prisma/enums'
 import { adminEmails, isSuperAdmin } from './auth'
 import { NO_ACCESS, canAppointDeputies, type ChapterAccess } from './chapter-access'
 import { prisma } from './prisma'
@@ -21,6 +22,7 @@ export async function loadAccess(
       ledChapter: { select: { id: true } },
       chapterDeputyRole: { select: { nationalChapterId: true } },
       coordinatorRole: { select: { id: true } },
+      globalRoles: { select: { role: true } },
     },
   })
   const chapterId = row?.nationalChapterId ?? null
@@ -37,6 +39,7 @@ export async function loadAccess(
     chapterId,
     role,
     coordinator: Boolean(row?.coordinatorRole),
+    organiser: Boolean(row?.globalRoles.some((r) => r.role === GlobalRoleKind.COMMUNITY_ORGANISER)),
   }
 }
 

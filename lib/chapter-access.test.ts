@@ -10,15 +10,34 @@ import {
   type ChapterAccess,
 } from './chapter-access'
 
-const global: ChapterAccess = { globalAdmin: true, chapterId: null, role: null, coordinator: false }
-const lead: ChapterAccess = { globalAdmin: false, chapterId: 1, role: 'LEAD', coordinator: false }
+const global: ChapterAccess = {
+  globalAdmin: true,
+  chapterId: null,
+  role: null,
+  coordinator: false,
+  organiser: false,
+}
+const lead: ChapterAccess = {
+  globalAdmin: false,
+  chapterId: 1,
+  role: 'LEAD',
+  coordinator: false,
+  organiser: false,
+}
 const deputy: ChapterAccess = {
   globalAdmin: false,
   chapterId: 1,
   role: 'DEPUTY',
   coordinator: false,
+  organiser: false,
 }
-const member: ChapterAccess = { globalAdmin: false, chapterId: 1, role: null, coordinator: false }
+const member: ChapterAccess = {
+  globalAdmin: false,
+  chapterId: 1,
+  role: null,
+  coordinator: false,
+  organiser: false,
+}
 const pooled: ChapterAccess = NO_ACCESS
 
 describe('chapter access', () => {

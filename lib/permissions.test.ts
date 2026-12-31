@@ -40,6 +40,17 @@ describe('rolesOn', () => {
     expect(rolesOn(admin, on())).toEqual(['globalAdmin'])
   })
 
+  it('gives an organiser Opportunities and nothing else', () => {
+    const organiser = volunteer(9, { organiser: true })
+    expect(rolesOn(organiser, { type: 'global' })).toEqual(['organiser'])
+    expect(rolesOn(organiser, { type: 'chapter', chapterId: UK })).toEqual([])
+    expect(rolesOn(organiser, on())).toEqual([])
+    expect(permissionsOn(organiser, { type: 'global' })).toEqual([
+      'opportunity.manage',
+      'opportunity.answerForGlobal',
+    ])
+  })
+
   it('gives a coordinator their role over the platform only, and with it nothing but calls', () => {
     const coordinator = volunteer(9, { coordinator: true })
     expect(rolesOn(coordinator, { type: 'global' })).toEqual(['coordinator'])

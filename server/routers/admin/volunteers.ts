@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
+import { GLOBAL_ROLE_NAMES } from '@/lib/global-roles'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { dismissDuplicatePair, findDuplicatePairs } from '@/lib/duplicate-accounts'
@@ -518,7 +519,7 @@ export const adminVolunteersRouter = {
 
   /**
    * Suspends a member, or lifts it, for their chapter's lead or deputies or a global admin. Only
-   * someone who runs nothing: a lead, deputy or coordinator gives up the role first, so no work
+   * someone who runs nothing: a lead, deputy, coordinator or organiser gives up the role first, so no work
    * for the role waits on someone who cannot sign in. A suspended account cannot
    * sign in and is left out of the directory, pickers, calls and email; nothing is deleted. The
    * member is emailed (never the reason), and the chapter's staff and global admins are told.
@@ -543,6 +544,7 @@ export const adminVolunteersRouter = {
           emailConfirmed: true,
           nationalChapterId: true,
           coordinatorRole: { select: { id: true } },
+          globalRoles: { select: { role: true } },
         },
       })
       if (!target || !canAdminChapter(access, target.nationalChapterId)) {
@@ -554,7 +556,12 @@ export const adminVolunteersRouter = {
       if (isSuperAdmin(target)) {
         throw new ORPCError('FORBIDDEN', { message: 'A global admin cannot be suspended here' })
       }
-      const role = target.coordinatorRole ? 'is a coordinator' : await staffRoleOf(target.id)
+      const [globalRole] = target.globalRoles
+      const role = target.coordinatorRole
+        ? 'is a coordinator'
+        : globalRole
+          ? `is a ${GLOBAL_ROLE_NAMES[globalRole.role]}`
+          : await staffRoleOf(target.id)
       if (role) {
         throw new ORPCError('FORBIDDEN', {
           message: `${target.name} ${role}. Take the role away before suspending them.`,

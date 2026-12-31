@@ -1,8 +1,9 @@
 import { isStaff, type ChapterAccess } from './chapter-access'
+import { canManageOpportunities } from './permissions'
 
 /**
  * Whether chapters' leads and deputies have Opportunities: the menu link, the pages and the API.
- * While false, only global admins do. Launching is changing this to true.
+ * While false, only those who manage opportunities do. Launching is changing this to true.
  */
 export const OPPORTUNITIES_OPEN_TO_CHAPTERS: boolean = false
 
@@ -13,5 +14,5 @@ export function setOpportunitiesOpenToChapters(open: boolean): void {
   openToChapters = open
 }
 
-export const mayUseOpportunities = (access: ChapterAccess): boolean =>
-  access.globalAdmin || (openToChapters && isStaff(access))
+export const mayUseOpportunities = (viewer: { id: number; access: ChapterAccess }): boolean =>
+  canManageOpportunities(viewer) || (openToChapters && isStaff(viewer.access))

@@ -571,6 +571,8 @@ const DONE_TO_THEM: Record<ChapterAuditAction, (chapter: string) => string> = {
   ROLE_INVITE_ACCEPTED: (c) => `accepted a role running ${c}`,
   JOINED_FROM_POOL: (c) => `joined ${c} from the holding pool`,
   COORDINATOR_APPOINTED: () => 'made them a coordinator',
+  GLOBAL_ROLE_APPOINTED: () => 'made them a Global community organiser',
+  GLOBAL_ROLE_REMOVED: () => 'ended their role as a Global community organiser',
   COORDINATOR_REMOVED: () => 'removed them as a coordinator',
   PROFILE_PICTURE_REMOVED: () => 'took down their profile picture',
   APPLICATION_REVIEW_STARTED: () => 'started reviewing their application',

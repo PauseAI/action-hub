@@ -124,6 +124,42 @@ test.describe('Opportunities', () => {
     }
   })
 
+  test('A global admin makes an organiser, who adds an opportunity but reaches no admin page', async ({
+    adminPage,
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const person = await createApprovedVolunteer(baseUrl, { country: 'UK' })
+    await adminPage.goto(`${baseUrl}/admin/team`)
+    const section = adminPage.getByRole('region', { name: 'Global community organisers' })
+    await expect(section).toBeVisible({ timeout: 10_000 })
+    await selectFilterDropdown(adminPage, 'Volunteer to make an organiser', person.name, section)
+    await section.getByRole('button', { name: 'Appoint organiser' }).click()
+    await expect(
+      section.getByRole('button', { name: `Remove ${person.name} as an organiser` }),
+    ).toBeVisible({ timeout: 10_000 })
+    await snap(adminPage, 'organiser appointed')
+
+    const page = await signedInPage(browser, person.token)
+    try {
+      const title = `Organised ${fake.projectTitle()}`
+      await page.goto(`${baseUrl}/opportunities/new`)
+      await page.getByLabel('Title').fill(title)
+      await page.getByLabel('What it is and why it matters').fill('A made-up event.')
+      await page.getByText('For all chapters').click()
+      await page.getByRole('button', { name: 'Add opportunity' }).click()
+      await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
+      await snap(page, 'organiser adds one')
+      for (const path of ['/admin', '/admin/applications', '/admin/api-tokens']) {
+        await page.goto(`${baseUrl}${path}`)
+        await expect(page).toHaveURL(/\/projects/, { timeout: 10_000 })
+      }
+    } finally {
+      await page.context().close()
+    }
+  })
+
   test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {
     const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
     const title = `Election in ${fake.projectTitle()}`

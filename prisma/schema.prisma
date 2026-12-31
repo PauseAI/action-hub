@@ -99,6 +99,8 @@ enum ChapterAuditAction {
   JOINED_FROM_POOL
   COORDINATOR_APPOINTED
   COORDINATOR_REMOVED
+  GLOBAL_ROLE_APPOINTED
+  GLOBAL_ROLE_REMOVED
   PROFILE_PICTURE_REMOVED
   APPLICATION_REVIEW_STARTED
   APPLICATION_APPROVED
@@ -1367,6 +1369,8 @@ model Volunteer {
   chapterDeputyRole                       ChapterDeputy?           @relation("ChapterDeputyVolunteer")
   coordinatorRole                         Coordinator?             @relation("CoordinatorVolunteer")
   coordinatorsAppointed                   Coordinator[]            @relation("CoordinatorAppointedBy")
+  globalRoles                             GlobalRole[]             @relation("GlobalRoleHolder")
+  globalRolesAppointed                    GlobalRole[]             @relation("GlobalRoleAppointedBy")
   callsSent                               Call[]                   @relation("CallSender")
   callResponses                           CallResponse[]           @relation("CallResponder")
   callDismissals                          CallDismissal[]
@@ -1696,6 +1700,28 @@ model Coordinator {
   appointedBy Volunteer? @relation("CoordinatorAppointedBy", fields: [appointedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@map("coordinators")
+}
+
+enum GlobalRoleKind {
+  /// Runs Opportunities for PauseAI Global.
+  COMMUNITY_ORGANISER
+}
+
+/// A role a global admin has given someone across every chapter, short of being an admin. What
+/// each one may do is in lib/permissions.ts.
+model GlobalRole {
+  id            Int            @id @default(autoincrement())
+  volunteerId   Int            @map("volunteer_id")
+  role          GlobalRoleKind
+  appointedById Int?           @map("appointed_by_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  volunteer   Volunteer  @relation("GlobalRoleHolder", fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  appointedBy Volunteer? @relation("GlobalRoleAppointedBy", fields: [appointedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([volunteerId, role])
+  @@index([appointedById], map: "idx_global_roles_appointed_by")
+  @@map("global_roles")
 }
 
 /// A request a coordinator sends to volunteers across chapters, such as for photos of events.

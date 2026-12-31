@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
 import type { ChapterAccess } from '@/lib/chapter-access'
 import { mayUseOpportunities } from '@/lib/opportunities-launch'
+import { canManageOpportunities } from '@/lib/permissions'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 
 /** Approved, or an admin: past the approval gate that keeps applicants to Home. */
@@ -13,6 +14,7 @@ export function isApprovedMember(user: { approvalStatus: string; isAdmin: boolea
 }
 
 type Gated = {
+  id: number
   approvalStatus: string
   isAdmin: boolean
   emailConfirmed: boolean
@@ -29,7 +31,11 @@ export const isStaffUser = (user: Gated | null) =>
 
 /** Past useRequireOpportunities. */
 export const isOpportunitiesUser = (user: Gated | null) =>
-  Boolean(user && mayUseOpportunities(user.access))
+  Boolean(user && mayUseOpportunities(user))
+
+/** Past useRequireOpportunityManager. */
+export const isOpportunityManager = (user: Gated | null) =>
+  Boolean(user && canManageOpportunities(user))
 
 /** Past useRequireAdmin. */
 export const isGlobalAdminUser = (user: Gated | null) => Boolean(user?.isAdmin)
@@ -116,3 +122,6 @@ export const useRequireStaff = () => useRequireRole(isStaffUser)
 
 /** For the Opportunities pages (lib/opportunities-launch.ts). */
 export const useRequireOpportunities = () => useRequireRole(isOpportunitiesUser)
+
+/** For the pages that add and edit opportunities. */
+export const useRequireOpportunityManager = () => useRequireRole(isOpportunityManager)

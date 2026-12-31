@@ -816,6 +816,17 @@ export const authRouter = {
           details: { reason: 'account deleted' },
         })
       }
+      const { count: hadGlobalRole } = await prisma.globalRole.deleteMany({
+        where: { volunteerId: context.volunteer.id },
+      })
+      if (hadGlobalRole) {
+        await audit(prisma, ChapterAuditAction.GLOBAL_ROLE_REMOVED, {
+          actorId: context.volunteer.id,
+          chapterId: null,
+          targetVolunteerId: context.volunteer.id,
+          details: { reason: 'account deleted' },
+        })
+      }
       return { message: "Your account has been deleted. We're sorry to see you go." }
     }),
 
