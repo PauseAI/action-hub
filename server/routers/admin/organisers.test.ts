@@ -119,6 +119,26 @@ describe('what an organiser may not do', () => {
     expect(organisersView.length).toBe(membersView.length)
   })
 
+  it('has nothing extra while their email is unconfirmed or their approval is gone', async () => {
+    const person = await createOrganiser(ireland)
+    const uses = () => outcome(() => clientAs(person).opportunities.list({}))
+    const adds = () =>
+      outcome(() =>
+        clientAs(person).admin.opportunities.create({ ...newOpportunity, countries: ['France'] }),
+      )
+    expect([await uses(), await adds()]).toEqual(['ok', 'ok'])
+    await clientAs(person).auth.changeEmail({
+      newEmail: 'mistyped@example.com',
+      password: TEST_PASSWORD,
+    })
+    expect([await uses(), await adds()]).toEqual(['FORBIDDEN', 'FORBIDDEN'])
+    const set = (data: object) => prisma.volunteer.update({ where: { id: person.id }, data })
+    await set({ emailConfirmed: true })
+    expect([await uses(), await adds()]).toEqual(['ok', 'ok'])
+    await set({ approvalStatus: 'pending' })
+    expect([await uses(), await adds()]).toEqual(['FORBIDDEN', 'FORBIDDEN'])
+  })
+
   it('has nothing extra while viewing the site as a volunteer', async () => {
     const as = clientAs(withoutAdminRights(organiser), { viewingAsVolunteer: true })
     await expect(as.opportunities.list({})).rejects.toMatchObject(forbidden)

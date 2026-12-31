@@ -228,7 +228,7 @@ describe('the list', () => {
     setOpportunitiesOpenToChapters(false)
     await renderApp(<OpportunitiesPage />, { as: lead })
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=opportunities'),
     )
   })
 
@@ -485,7 +485,7 @@ describe('adding and editing', () => {
     unmount()
     await renderApp(<NewOpportunityPage />, { as: lead })
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=opportunities'),
     )
   })
 })
