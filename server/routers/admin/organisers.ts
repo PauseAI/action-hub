@@ -72,11 +72,12 @@ export const adminOrganisersRouter = {
         where: { volunteerId: input.volunteerId, role },
       })
       if (!count) throw new ORPCError('NOT_FOUND', { message: 'Organiser not found' })
-      // A token rests on this role alone unless they are a global admin, and one left behind would
+      // A token or connected Claude rests on this role alone unless they are a global admin, and one left behind would
       // work again if they were reappointed.
       const person = await tx.volunteer.findUniqueOrThrow({ where: { id: input.volunteerId } })
       if (!isSuperAdmin(person)) {
         await tx.apiToken.deleteMany({ where: { volunteerId: person.id } })
+        await tx.claudeConnection.deleteMany({ where: { volunteerId: person.id } })
       }
       await audit(tx, ChapterAuditAction.GLOBAL_ROLE_REMOVED, {
         actorId: context.volunteer.id,

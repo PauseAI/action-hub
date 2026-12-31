@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   test,
   expect,
@@ -271,6 +272,84 @@ test.describe('Opportunities', () => {
     })
     await adminPage.getByRole('link', { name: 'All opportunities' }).click()
     await expect(adminPage.getByRole('link', { name: title })).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('An organiser signs in from Claude, which can then read opportunities until disconnected', async ({
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const person = await createApprovedVolunteer(baseUrl, { country: 'UK' })
+    const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const made = await admin.admin.organisers.appoint({ body: { volunteerId: person.id } })
+    expect(made.status).toBe(200)
+
+    // What Claude does first: ask, and be told where to sign in.
+    const asked = await fetch(`${baseUrl}/api/mcp`, { method: 'POST', body: '{}' })
+    expect(asked.status).toBe(401)
+    expect(asked.headers.get('www-authenticate')).toContain('/.well-known/oauth-protected-resource')
+    for (const path of ['oauth-protected-resource/api/mcp', 'oauth-authorization-server']) {
+      expect((await fetch(`${baseUrl}/.well-known/${path}`)).status).toBe(200)
+    }
+
+    const verifier = 'v'.repeat(43)
+    const callback = 'https://claude.ai/api/mcp/auth_callback'
+    const client = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+    const signIn = new URLSearchParams({
+      client_id: client,
+      redirect_uri: callback,
+      response_type: 'code',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state: 'from-claude',
+    })
+    const page = await signedInPage(browser, person.token)
+    try {
+      await page.route(`${callback}*`, (route) => route.fulfill({ body: 'Back in Claude' }))
+      await page.goto(`${baseUrl}/oauth/authorize?${signIn}`)
+      await expect(page.getByRole('main').getByText(person.name)).toBeVisible({ timeout: 10_000 })
+      await snap(page, 'allow Claude')
+      await page.getByRole('button', { name: 'Allow', exact: true }).click()
+      await expect(page.getByText('Back in Claude')).toBeVisible({ timeout: 10_000 })
+      const code = new URL(page.url()).searchParams.get('code')!
+
+      const swapped = await fetch(`${baseUrl}/api/oauth/token`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: client,
+          redirect_uri: callback,
+          code,
+          code_verifier: verifier,
+        }),
+      })
+      const { access_token: access } = (await swapped.json()) as { access_token: string }
+      const list = () =>
+        fetch(`${baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${access}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'list_opportunities', arguments: {} },
+          }),
+        })
+      expect((await list()).status).toBe(200)
+
+      await page.goto(`${baseUrl}/opportunities/connect-claude`)
+      await expect(page.getByText(/^Last connected/)).toBeVisible({ timeout: 10_000 })
+      await snap(page, 'Claude connected')
+      await page.getByRole('button', { name: 'Disconnect' }).click()
+      await expect(page.getByText(/Not connected yet/)).toBeVisible({ timeout: 10_000 })
+      expect((await list()).status).toBe(401)
+    } finally {
+      await page.context().close()
+    }
   })
 
   test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {

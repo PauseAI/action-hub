@@ -47,6 +47,13 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   },
   contact_messages: { subject: 'redact', message: 'redact' },
   contact_requests: { message: 'redact' },
+  claude_connections: {
+    code_hash: 'rows-deleted',
+    code_challenge: 'rows-deleted',
+    access_token_hash: 'rows-deleted',
+    refresh_token_hash: 'rows-deleted',
+    previous_refresh_hash: 'rows-deleted',
+  },
   coordinators: { remit: 'keep' },
   onboarding_members: {
     luma_email: 'null',

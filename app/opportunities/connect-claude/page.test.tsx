@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { prisma } from '@/lib/prisma'
+import { queryClient, shouldRetry } from '@/lib/query-client'
+import { chapterFor, createChapterLead, createOrganiser, nextSeq } from '@/test/factories'
+import { navigation } from '@/test/next-navigation'
+import { renderApp } from '@/test/render'
+import { failNextFetch } from '@/test/rpc-fetch'
+import ConnectClaudePage from './page'
+
+const connection = (volunteerId: number, lastUsedAt: Date | null) =>
+  prisma.claudeConnection.create({
+    data: {
+      volunteerId,
+      scopes: ['opportunities:read'],
+      codeHash: `code-${nextSeq()}`,
+      codeExpiresAt: new Date(),
+      codeChallenge: 'challenge',
+      refreshTokenHash: `refresh-${nextSeq()}`,
+      lastUsedAt,
+    },
+  })
+
+describe('Connect Claude', () => {
+  it('gives the address and the steps', async () => {
+    vi.stubEnv('APP_URL', 'https://hub.example.org')
+    await renderApp(<ConnectClaudePage />, { as: await createOrganiser() })
+    expect(await screen.findByText('https://hub.example.org/api/mcp')).toBeInTheDocument()
+    expect(screen.getByText(/Not connected yet/)).toBeInTheDocument()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('https://hub.example.org/api/mcp')
+    await screen.findByText('Address copied')
+    vi.unstubAllEnvs()
+  })
+
+  it('says when each connection was last used, and ends it', async () => {
+    const organiser = await createOrganiser()
+    await connection(organiser.id, null)
+    await connection(organiser.id, new Date())
+    await renderApp(<ConnectClaudePage />, { as: organiser })
+    expect(await screen.findByText('Last connected just now')).toBeInTheDocument()
+    expect(screen.getByText('Connected, not used yet')).toBeInTheDocument()
+
+    const [first] = screen.getAllByRole('button', { name: 'Disconnect' })
+    failNextFetch('claude/disconnect')
+    await userEvent.click(first)
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Disconnect' })[0])
+    await screen.findByText('Claude is disconnected')
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1),
+    )
+  })
+
+  it('says when it cannot tell', async () => {
+    queryClient.setDefaultOptions({ queries: { retry: false } })
+    failNextFetch('claude/connections')
+    await renderApp(<ConnectClaudePage />, { as: await createOrganiser() })
+    expect(await screen.findByText(/Could not load your connections/)).toBeInTheDocument()
+    queryClient.setDefaultOptions({ queries: { retry: shouldRetry } })
+  })
+
+  it('is for those who run Opportunities', async () => {
+    await renderApp(<ConnectClaudePage />, {
+      as: await createChapterLead(await chapterFor('Ireland')),
+    })
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=opportunities'),
+    )
+  })
+})

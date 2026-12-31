@@ -1440,6 +1440,7 @@ model Volunteer {
   templatesCreated                        Template[]               @relation("TemplateCreatedBy")
   sessions                                Session[]
   apiTokens                               ApiToken[]
+  claudeConnections                       ClaudeConnection[]
   profilePicture                          ProfilePicture?
   onboardingMember                        OnboardingMember?
   onboardingCallsHosted                   OnboardingCall[]         @relation("OnboardingCallHost")
@@ -1498,6 +1499,35 @@ model ApiToken {
 
   @@index([volunteerId], map: "idx_api_tokens_volunteer")
   @@map("api_tokens")
+}
+
+/// Someone's Claude, connected by signing in (lib/claude-connections.ts). Begins as an approval whose
+/// code Claude swaps for an access token, which it then renews. Every code and token is stored
+/// hashed; disconnecting deletes the row.
+model ClaudeConnection {
+  id                  Int       @id @default(autoincrement())
+  volunteerId         Int       @map("volunteer_id")
+  /// API token scopes (lib/api-token-scopes.ts).
+  scopes              String[]
+  codeHash            String    @unique @map("code_hash")
+  codeExpiresAt       DateTime  @map("code_expires_at")
+  /// Proves whoever brings the code is who asked for it (PKCE).
+  codeChallenge       String    @map("code_challenge")
+  accessTokenHash     String?   @unique @map("access_token_hash")
+  accessExpiresAt     DateTime? @map("access_expires_at")
+  /// Null until Claude has swapped the code.
+  refreshTokenHash    String?   @unique @map("refresh_token_hash")
+  refreshExpiresAt    DateTime? @map("refresh_expires_at")
+  /// The refresh token before this one: seeing it again means a copy is about.
+  previousRefreshHash String?   @unique @map("previous_refresh_hash")
+  refreshedAt         DateTime? @map("refreshed_at")
+  lastUsedAt          DateTime? @map("last_used_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  volunteer Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([volunteerId], map: "idx_claude_connections_volunteer")
+  @@map("claude_connections")
 }
 
 model RejectedApplication {
@@ -2099,7 +2129,7 @@ model Opportunity {
   confirmedAt        DateTime?             @default(now()) @map("confirmed_at")
   /// When the import (lib/opportunities-import.ts) last wrote this row; null if it never did. An
   /// `updatedAt` that differs means someone has edited it here since.
-  importedAt      DateTime?             @map("imported_at")
+  importedAt         DateTime?             @map("imported_at")
   createdAt          DateTime              @default(now()) @map("created_at")
   updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at")
 

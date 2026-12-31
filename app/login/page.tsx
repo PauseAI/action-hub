@@ -22,17 +22,22 @@ export default function LoginPage() {
   )
 }
 
+/** Home, or back to where Claude sent them: no other page may be named, here or elsewhere. */
+const pageAfterLogin = (next: string | null) =>
+  next?.startsWith('/oauth/authorize?') ? next : '/dashboard'
+
 function LoginPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { user, loading, setToken } = useAuth()
+  const afterLogin = pageAfterLogin(searchParams.get('next'))
   const [email, setEmail] = useState(searchParams.get('email') ?? '')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!loading && user) router.replace('/dashboard')
-  }, [user, loading, router])
+    if (!loading && user) router.replace(afterLogin)
+  }, [user, loading, router, afterLogin])
 
   const { data: googleClientIdData } = useQuery({
     ...orpc.auth.googleClientId.queryOptions(),
@@ -44,7 +49,7 @@ function LoginPageContent() {
     ...orpc.auth.login.mutationOptions(),
     onSuccess: async (data) => {
       await setToken(data.token)
-      router.push('/dashboard')
+      router.push(afterLogin)
     },
     onError: (err) => setError(err instanceof Error ? err.message : 'Login failed'),
   })
@@ -69,7 +74,7 @@ function LoginPageContent() {
         router.push('/signup')
       } else if (data.token) {
         await setToken(data.token)
-        router.push('/dashboard')
+        router.push(afterLogin)
       }
     },
     onError: (err) => setError(err instanceof Error ? err.message : 'Google sign-in failed'),

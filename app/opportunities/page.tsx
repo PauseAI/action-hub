@@ -138,6 +138,9 @@ function Opportunities({ user }: { user: User }) {
         <H1>Opportunities</H1>
         {manages && (
           <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/connect-claude" variant="secondary">
+              Connect Claude
+            </Button>
             <Button href="/opportunities/import" variant="secondary">
               Import
             </Button>

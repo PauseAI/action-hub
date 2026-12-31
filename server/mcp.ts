@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { createRouterClient } from '@orpc/server'
 import { z } from 'zod'
+import { authenticateClaude, signInChallenge } from '@/lib/claude-connections'
 import { authenticateApiToken, type ApiCaller } from '@/lib/api-tokens'
 import { BUG_CATEGORY_OPTIONS, BUG_STATUS_OPTIONS } from '@/lib/bug-report-labels'
 import { scopesOf, type ApiTokenScope } from '@/lib/api-token-scopes'
@@ -81,7 +82,7 @@ export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
  * the token's owner, so permissions, validation and notifications are the UI's own.
  */
 export function createMcpServer(
-  { volunteer }: ApiCaller,
+  { volunteer }: Pick<ApiCaller, 'volunteer'>,
   scopes: ApiTokenScope[],
   request: Request,
 ): McpServer {
@@ -337,15 +338,17 @@ export function createMcpServer(
 }
 
 /**
- * Serves one MCP request, statelessly, for an API token whose owner still holds at least one of
- * the permissions it was given.
+ * Serves one MCP request, statelessly, for an API token or a connected Claude whose owner still
+ * holds at least one of the permissions it was given.
  */
 export async function handleMcpRequest(request: Request): Promise<Response> {
-  const caller = await authenticateApiToken(request.headers.get('authorization'))
+  const authorization = request.headers.get('authorization')
+  const caller =
+    (await authenticateClaude(authorization)) ?? (await authenticateApiToken(authorization))
   if (!caller) {
     return Response.json(
-      { error: 'A valid API token is required' },
-      { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } },
+      { error: 'Sign in, or send a valid API token' },
+      { status: 401, headers: { 'WWW-Authenticate': signInChallenge() } },
     )
   }
   // Checked on every request, so a token stops working as soon as its owner loses the role.

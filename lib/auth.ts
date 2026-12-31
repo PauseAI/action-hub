@@ -77,7 +77,7 @@ export async function deleteSession(token: string): Promise<void> {
   await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } })
 }
 
-type Db = Pick<Prisma.TransactionClient, 'session' | 'apiToken' | 'volunteer'>
+type Db = Pick<Prisma.TransactionClient, 'session' | 'apiToken' | 'claudeConnection' | 'volunteer'>
 
 /**
  * Ends every way an account is signed in: its sessions (all but `keepHash`, the hashed token
@@ -100,6 +100,7 @@ export async function revokeAccess(
   ])
   await db.session.deleteMany({ where: { volunteerId, ...others } })
   await db.apiToken.deleteMany({ where: { volunteerId } })
+  await db.claudeConnection.deleteMany({ where: { volunteerId } })
   await db.volunteer.update({
     where: { id: volunteerId },
     data: { authToken: null, authTokenExpiresAt: null },
