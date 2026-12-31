@@ -102,6 +102,9 @@ describe('unconfirmedAccounts', () => {
       ...unconfirmed,
       name: 'Coordinator Unconfirmed',
     })
+    await prisma.globalRole.create({
+      data: { volunteerId: coordinator.id, role: 'COMMUNITY_ORGANISER' },
+    })
     await createOnboardingMember('LEAD', { ...unconfirmed, name: 'Onboarding Lead Unconfirmed' })
     await createOnboardingMember('DEPUTY', {
       ...unconfirmed,
@@ -147,7 +150,7 @@ describe('unconfirmedAccounts', () => {
     expect(people[1]).toMatchObject({ chapter: null, projects: [], teams: [] })
     expect(roles[lead.id]).toEqual([`${chapter.name} lead`])
     expect(roles[deputy.id]).toEqual([`${chapter.name} deputy`])
-    expect(roles[coordinator.id]).toEqual(['Coordinator'])
+    expect(roles[coordinator.id]).toEqual(['Coordinator', 'Global community organiser'])
     expect(people[5].roles).toEqual(['Onboarding lead'])
     expect(people[6].roles).toEqual(['Onboarding deputy'])
   })
