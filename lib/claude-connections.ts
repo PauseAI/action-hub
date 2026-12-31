@@ -217,6 +217,10 @@ export function redeemCode(code: string, verifier: string): Promise<Tokens | nul
  * Swaps a refresh token for new tokens. For a minute after one is spent it gets the same answer
  * again, as Claude can renew twice at once or miss the answer. Any other old one ends the
  * connection, however old it is, since only a copy would still be about. Null when it is refused.
+ *
+ * What this misses: someone with a copy who renews within the minute every time gets the same tokens
+ * as Claude, so neither is cut off; nor is one who renews when Claude never does again. Catching the
+ * first would lock out a Claude that renews twice at once. Disconnecting ends either.
  */
 export function renew(refreshToken: string): Promise<Tokens | null> {
   const [family] = refreshToken.split('.')
