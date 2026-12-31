@@ -297,6 +297,10 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.chapterDeputy.create({
       data: { nationalChapterId: (await createChapter()).id, volunteerId: who.id },
     }),
+  'GlobalRole.volunteer': (who, other) =>
+    prisma.globalRole.create({
+      data: { volunteerId: who.id, role: 'COMMUNITY_ORGANISER', appointedById: other.id },
+    }),
   'Coordinator.volunteer': (who, other) =>
     prisma.coordinator.create({ data: { volunteerId: who.id, appointedById: other.id } }),
   'OnboardingCall.host': (who) =>

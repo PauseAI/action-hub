@@ -84,11 +84,17 @@ function ProjectsPageContent({ user }: { user: ApprovedUser }) {
   // Set when an admin page turned the viewer away (NO_ACCESS_NOTICE_URL).
   const [staffOnlyNotice, dismissStaffOnlyNotice] = useOneTimeNotice('no-access')
   const [globalOnlyNotice, dismissGlobalOnlyNotice] = useOneTimeNotice('global-admin-only')
+  const [opportunitiesNotice, dismissOpportunitiesNotice] = useOneTimeNotice('opportunities')
   const turnedAway = globalOnlyNotice
     ? { text: 'That page is for global admins.', dismiss: dismissGlobalOnlyNotice }
     : staffOnlyNotice
       ? { text: "That page is for a chapter's organisers.", dismiss: dismissStaffOnlyNotice }
-      : null
+      : opportunitiesNotice
+        ? {
+            text: 'That page is for whoever runs Opportunities for PauseAI Global.',
+            dismiss: dismissOpportunitiesNotice,
+          }
+        : null
   const isStaffOrGlobal = isGlobal || user.access.role !== null
   const [pageParam, setPageParam] = useUrlParam('page')
   const page = Math.max(1, parseInt(pageParam, 10) || 1)

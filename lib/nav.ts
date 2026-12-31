@@ -4,7 +4,12 @@
  * test can check every link against the gate of the page it opens (lib/nav-parity.test.ts).
  */
 import type { ChapterAccess } from '@/lib/chapter-access'
-import { isApprovedMember, isConfirmedMember, isGlobalAdminUser } from '@/lib/hooks/auth'
+import {
+  isApprovedMember,
+  isConfirmedMember,
+  isGlobalAdminUser,
+  isStaffUser,
+} from '@/lib/hooks/auth'
 import { mayUseOpportunities } from '@/lib/opportunities-launch'
 import { canSendCalls } from '@/lib/permissions'
 import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
@@ -129,6 +134,7 @@ function rolesLine(user: NavUser, member: boolean, coordinates: boolean): string
   const chapter = user.chapter?.name
   if (chapter && user.access.role === 'LEAD') return `${chapter} lead`
   if (chapter && user.access.role === 'DEPUTY') return `${chapter} deputy`
+  if (user.access.organiser) return 'Global community organiser'
   if (coordinates) return 'Coordinator'
   if (!member) return 'Applicant'
   return chapter ? `${chapter} member` : 'Member'
@@ -162,6 +168,12 @@ function workSection(user: NavUser, counts: NavCounts, member: boolean): NavSect
   return { id: 'work', title: null, startsCollapsed: false, staffOnly: false, links }
 }
 
+const OPPORTUNITIES: NavLink = {
+  href: '/opportunities',
+  label: 'Opportunities',
+  icon: 'opportunities',
+}
+
 function teamsSection(
   user: NavUser,
   memberships: NavMemberships,
@@ -169,6 +181,8 @@ function teamsSection(
   coordinates: boolean,
 ): NavSection | null {
   const links: NavLink[] = []
+  // Whoever has the staff section finds it there.
+  if (user.access.organiser && !isStaffUser(user)) links.push(OPPORTUNITIES)
   if (user.onboardingRole || user.access.globalAdmin) {
     links.push({
       href: '/onboarding',
@@ -242,9 +256,7 @@ function chapterSection(user: NavUser, counts: NavCounts): NavSection | null {
     staffOnly: true,
     links: [
       { href: '/admin', label: 'Overview', icon: 'overview' },
-      ...(mayUseOpportunities(access)
-        ? [{ href: '/opportunities', label: 'Opportunities', icon: 'opportunities' } as const]
-        : []),
+      ...(mayUseOpportunities(user) ? [OPPORTUNITIES] : []),
       {
         href: '/admin/applications',
         label: 'Applications',

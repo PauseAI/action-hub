@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
 import type { ChapterAccess } from '@/lib/chapter-access'
 import { mayUseOpportunities } from '@/lib/opportunities-launch'
+import { canManageOpportunities } from '@/lib/permissions'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 
 /** Approved, or an admin: past the approval gate that keeps applicants to Home. */
@@ -13,6 +14,7 @@ export function isApprovedMember(user: { approvalStatus: string; isAdmin: boolea
 }
 
 type Gated = {
+  id: number
   approvalStatus: string
   isAdmin: boolean
   emailConfirmed: boolean
@@ -29,7 +31,11 @@ export const isStaffUser = (user: Gated | null) =>
 
 /** Past useRequireOpportunities. */
 export const isOpportunitiesUser = (user: Gated | null) =>
-  Boolean(user && mayUseOpportunities(user.access))
+  Boolean(user && mayUseOpportunities(user))
+
+/** Past useRequireOpportunityManager. */
+export const isOpportunityManager = (user: Gated | null) =>
+  Boolean(user && canManageOpportunities(user))
 
 /** Past useRequireAdmin. */
 export const isGlobalAdminUser = (user: Gated | null) => Boolean(user?.isAdmin)
@@ -48,6 +54,9 @@ export const PENDING_URL = '/dashboard'
 
 /** Where someone lands from an admin page they may not open; see the projects page. */
 export const NO_ACCESS_NOTICE_URL = '/projects?notice=no-access'
+
+/** The same, from a page for whoever runs Opportunities. */
+export const OPPORTUNITIES_NOTICE_URL = '/projects?notice=opportunities'
 
 /** The same, from a page only global admins may open. */
 export const GLOBAL_ADMIN_NOTICE_URL = '/projects?notice=global-admin-only'
@@ -99,15 +108,24 @@ export function useRequireAdmin() {
   return auth
 }
 
+const noAccessNotice = () => NO_ACCESS_NOTICE_URL
+const managerNotice = () => OPPORTUNITIES_NOTICE_URL
+/** A lead or deputy is turned away only while chapters do not have Opportunities. */
+const opportunitiesNotice = (user: Gated) =>
+  isStaffUser(user) ? OPPORTUNITIES_NOTICE_URL : NO_ACCESS_NOTICE_URL
+
 /** For a page open only to those `admits` accepts; anyone else is sent away. */
-function useRequireRole(admits: (user: Gated | null) => boolean) {
+function useRequireRole(
+  admits: (user: Gated | null) => boolean,
+  noticeFor: (user: Gated) => string = noAccessNotice,
+) {
   const router = useRouter()
   const auth = useAuth()
   const admitted = admits(auth.user)
   useEffect(() => {
     if (!auth.loading && !auth.user) router.replace('/login')
-    if (!auth.loading && auth.user && !admitted) router.replace(NO_ACCESS_NOTICE_URL)
-  }, [auth.user, auth.loading, admitted, router])
+    if (!auth.loading && auth.user && !admitted) router.replace(noticeFor(auth.user))
+  }, [auth.user, auth.loading, admitted, noticeFor, router])
   return { ...auth, user: admitted ? auth.user : null }
 }
 
@@ -115,4 +133,9 @@ function useRequireRole(admits: (user: Gated | null) => boolean) {
 export const useRequireStaff = () => useRequireRole(isStaffUser)
 
 /** For the Opportunities pages (lib/opportunities-launch.ts). */
-export const useRequireOpportunities = () => useRequireRole(isOpportunitiesUser)
+export const useRequireOpportunities = () =>
+  useRequireRole(isOpportunitiesUser, opportunitiesNotice)
+
+/** For the pages that add and edit opportunities. */
+export const useRequireOpportunityManager = () =>
+  useRequireRole(isOpportunityManager, managerNotice)

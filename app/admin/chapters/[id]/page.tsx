@@ -37,6 +37,8 @@ const ACTION_LABELS: Record<ChapterAuditAction, string> = {
   ROLE_INVITE_ACCEPTED: 'accepted a staff invite:',
   JOINED_FROM_POOL: 'joined from the holding pool',
   COORDINATOR_APPOINTED: 'made a coordinator:',
+  GLOBAL_ROLE_APPOINTED: 'made a Global community organiser:',
+  GLOBAL_ROLE_REMOVED: 'stopped being a Global community organiser:',
   COORDINATOR_REMOVED: 'removed a coordinator:',
   APPLICATION_REVIEW_STARTED: 'started reviewing an application:',
   APPLICATION_APPROVED: 'approved an application:',

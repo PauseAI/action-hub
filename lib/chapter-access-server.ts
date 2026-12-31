@@ -1,4 +1,5 @@
 import { Prisma, type Volunteer } from '@/generated/prisma/client'
+import { ApprovalStatus, GlobalRoleKind } from '@/generated/prisma/enums'
 import { adminEmails, isSuperAdmin } from './auth'
 import { NO_ACCESS, canAppointDeputies, type ChapterAccess } from './chapter-access'
 import { prisma } from './prisma'
@@ -18,9 +19,12 @@ export async function loadAccess(
     where: { id: volunteer.id },
     select: {
       nationalChapterId: true,
+      approvalStatus: true,
+      emailConfirmed: true,
       ledChapter: { select: { id: true } },
       chapterDeputyRole: { select: { nationalChapterId: true } },
       coordinatorRole: { select: { id: true } },
+      globalRoles: { select: { role: true } },
     },
   })
   const chapterId = row?.nationalChapterId ?? null
@@ -37,6 +41,13 @@ export async function loadAccess(
     chapterId,
     role,
     coordinator: Boolean(row?.coordinatorRole),
+    // Held only while the account is one a global admin could still appoint: a changed address
+    // proves nobody until it is confirmed.
+    organiser: Boolean(
+      row?.approvalStatus === ApprovalStatus.approved &&
+      row.emailConfirmed &&
+      row.globalRoles.some((r) => r.role === GlobalRoleKind.COMMUNITY_ORGANISER),
+    ),
   }
 }
 

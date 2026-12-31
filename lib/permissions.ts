@@ -24,6 +24,15 @@ export const PERMISSIONS = {
     summary:
       'Put out a call to volunteers in any chapter and read who answers; never whom it reached',
   },
+  'opportunity.manage': {
+    scope: 'global',
+    summary:
+      'Add and edit opportunities, and see every one, comment moments and unconfirmed suggestions included',
+  },
+  'opportunity.answerForGlobal': {
+    scope: 'global',
+    summary: 'Answer an opportunity for PauseAI Global',
+  },
   'project.unlimitedDrafts': {
     scope: 'chapter',
     summary: 'Keep any number of project drafts',
@@ -134,7 +143,7 @@ export const ROLES = {
     scope: 'global',
     name: 'Global admin',
     heldBy: 'An address listed in ADMIN_EMAILS, over every chapter and the holding pool',
-    grants: [...PROJECT_ADMIN, 'call.send'],
+    grants: [...PROJECT_ADMIN, 'call.send', 'opportunity.manage', 'opportunity.answerForGlobal'],
   },
   /** Also sees and messages every volunteer: seesFullProfile (lib/contact.ts). */
   coordinator: {
@@ -142,6 +151,12 @@ export const ROLES = {
     name: 'Coordinator',
     heldBy: 'Someone a global admin has made a coordinator, across every chapter',
     grants: ['call.send'],
+  },
+  organiser: {
+    scope: 'global',
+    name: 'Global community organiser',
+    heldBy: 'Someone a global admin has made an organiser, to run Opportunities for PauseAI Global',
+    grants: ['opportunity.manage', 'opportunity.answerForGlobal'],
   },
   chapterLead: {
     scope: 'chapter',
@@ -301,6 +316,7 @@ export function rolesOn(viewer: Viewer, resource: Resource): Role[] {
     case 'global': {
       const roles: Role[] = viewer.access.globalAdmin ? ['globalAdmin'] : []
       if (viewer.access.coordinator) roles.push('coordinator')
+      if (viewer.access.organiser) roles.push('organiser')
       return roles
     }
     case 'chapter':
@@ -332,3 +348,11 @@ export function permissionsOn(viewer: Viewer, resource: Resource): Permission[] 
 
 /** Whether `viewer` may put out calls to volunteers, for the server, pages and links alike. */
 export const canSendCalls = (viewer: Viewer) => can(viewer, 'call.send', { type: 'global' })
+
+/** Whether `viewer` runs Opportunities: adds, edits and sees them all. */
+export const canManageOpportunities = (viewer: Viewer) =>
+  can(viewer, 'opportunity.manage', { type: 'global' })
+
+/** Whether `viewer` may answer an opportunity for PauseAI Global. */
+export const canAnswerForGlobal = (viewer: Viewer) =>
+  can(viewer, 'opportunity.answerForGlobal', { type: 'global' })

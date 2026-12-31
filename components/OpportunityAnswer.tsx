@@ -15,6 +15,7 @@ import type { ChapterAccess } from '@/lib/chapter-access'
 import { DOING_STATUSES } from '@/lib/opportunities'
 import { ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
 import { orpc } from '@/lib/orpc'
+import { canAnswerForGlobal } from '@/lib/permissions'
 import { useToast } from '@/lib/toast'
 
 type Opportunity = InferRouterOutputs<AppRouter>['opportunities']['list'][number]
@@ -22,8 +23,9 @@ type Answered = Pick<Opportunity, 'id' | 'title' | 'level' | 'responses'>
 /** What goes with an answer. */
 type Details = { note: string; link: string }
 
-/** Who a person answers for: the chapter they run, PauseAI Global as a global admin, or both. */
+/** Who a person answers for: the chapter they run, PauseAI Global, or both. */
 export function answersFor(user: {
+  id: number
   chapter: { id: number; name: string } | null
   access: ChapterAccess
 }): { chapterId: number | null; name: string }[] {
@@ -31,7 +33,7 @@ export function answersFor(user: {
   if (user.access.role && user.chapter) {
     answerers.push({ chapterId: user.chapter.id, name: user.chapter.name })
   }
-  if (user.access.globalAdmin) answerers.push({ chapterId: null, name: 'PauseAI Global' })
+  if (canAnswerForGlobal(user)) answerers.push({ chapterId: null, name: 'PauseAI Global' })
   return answerers
 }
 

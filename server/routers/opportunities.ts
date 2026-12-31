@@ -18,7 +18,8 @@ import { AnswerSchema, answerOpportunity, datesOf, NEWEST_FIRST } from '@/lib/op
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
-import { staffProcedure } from '../procedures'
+import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
+import { authedProcedure } from '../procedures'
 
 const GLOBAL_NAME = 'PauseAI Global'
 
@@ -113,12 +114,14 @@ function present(o: Row, country: string | null) {
   }
 }
 
+type Caller = { volunteer: { id: number }; access: ChapterAccess }
+
 /**
  * The opportunities the caller may know of. A comment moment is PauseAI Global's alone, and a
- * suggestion is its own chapter's until it is confirmed; a global admin sees them all.
+ * suggestion is its own chapter's until it is confirmed; whoever manages them sees them all.
  */
-function visibleTo(access: ChapterAccess): Prisma.OpportunityWhereInput {
-  if (access.globalAdmin) return {}
+function visibleTo({ volunteer, access }: Caller): Prisma.OpportunityWhereInput {
+  if (canManageOpportunities({ id: volunteer.id, access })) return {}
   return {
     NOT: {
       type: OpportunityType.MEDIA,
@@ -131,15 +134,16 @@ function visibleTo(access: ChapterAccess): Prisma.OpportunityWhereInput {
 }
 
 /** Refuses an opportunity the caller may not know of, as if it did not exist. */
-async function assertVisible(access: ChapterAccess, id: number) {
-  if (!(await prisma.opportunity.count({ where: { AND: [{ id }, visibleTo(access)] } }))) {
+async function assertVisible(caller: Caller, id: number) {
+  if (!(await prisma.opportunity.count({ where: { AND: [{ id }, visibleTo(caller)] } }))) {
     throw new ORPCError('NOT_FOUND', { message: 'Opportunity not found' })
   }
 }
 
-/** Whoever has Opportunities: global admins and, once launched, leads and deputies. */
-const opportunityProcedure = staffProcedure.use(({ context, next }) => {
-  if (!mayUseOpportunities(context.access)) throw new ORPCError('FORBIDDEN')
+/** Whoever has Opportunities: those who manage them and, once launched, leads and deputies. */
+const opportunityProcedure = authedProcedure.use(({ context, next }) => {
+  if (!mayUseOpportunities({ id: context.volunteer.id, access: context.access }))
+    throw new ORPCError('FORBIDDEN')
   return next({ context })
 })
 
@@ -147,8 +151,8 @@ const opportunityProcedure = staffProcedure.use(({ context, next }) => {
 export const opportunitiesRouter = {
   /**
    * Every opportunity still to come, whichever country it is for: the caller's own country's
-   * first, then those for all chapters, then the rest, each by label and key date. A global admin
-   * who runs no chapter gets one list. `past` lists the finished ones, latest first.
+   * first, then those for all chapters, then the rest, each by label and key date. Whoever
+   * runs no chapter gets one list. `past` lists the finished ones, latest first.
    */
   list: opportunityProcedure
     .input(z.object({ past: z.boolean().default(false) }))
@@ -156,7 +160,7 @@ export const opportunitiesRouter = {
       const [country, rows, withGuide] = await Promise.all([
         countryRun(context.access),
         prisma.opportunity.findMany({
-          where: visibleTo(context.access),
+          where: visibleTo(context),
           omit: { guide: true },
           include: INCLUDE,
           orderBy: { id: 'asc' },
@@ -180,7 +184,7 @@ export const opportunitiesRouter = {
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
       const opportunity = await prisma.opportunity.findFirst({
-        where: { AND: [{ id: input.id }, visibleTo(context.access)] },
+        where: { AND: [{ id: input.id }, visibleTo(context)] },
         include: INCLUDE,
       })
       if (!opportunity) throw new ORPCError('NOT_FOUND', { message: 'Opportunity not found' })
@@ -192,7 +196,7 @@ export const opportunitiesRouter = {
   answerHistory: opportunityProcedure
     .input(z.object({ opportunityId: z.number().int() }))
     .handler(async ({ input, context }) => {
-      await assertVisible(context.access, input.opportunityId)
+      await assertVisible(context, input.opportunityId)
       const versions = await prisma.opportunityResponse.findMany({
         where: input,
         include: ANSWERED_BY,
@@ -206,10 +210,14 @@ export const opportunitiesRouter = {
    * answer back.
    */
   answer: opportunityProcedure.input(AnswerSchema).handler(async ({ input, context }) => {
-    if (!canAdminChapter(context.access, input.chapterId)) {
+    const allowed =
+      input.chapterId === null
+        ? canAnswerForGlobal({ id: context.volunteer.id, access: context.access })
+        : canAdminChapter(context.access, input.chapterId)
+    if (!allowed) {
       throw new ORPCError('FORBIDDEN', { message: 'You can only answer for your own chapter' })
     }
-    await assertVisible(context.access, input.opportunityId)
+    await assertVisible(context, input.opportunityId)
     await answerOpportunity(input, context.volunteer.id)
     return { message: 'Your answer is saved' }
   }),

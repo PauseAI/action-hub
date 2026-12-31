@@ -65,11 +65,18 @@ describe('createContext', () => {
       chapterId: chapter.id,
       role: 'LEAD',
       coordinator: false,
+      organiser: false,
     })
     const leadView = await contextFor(leadToken, 'volunteer')
     expect(leadView).toMatchObject({
       viewingAsVolunteer: true,
-      access: { globalAdmin: false, chapterId: chapter.id, role: null, coordinator: false },
+      access: {
+        globalAdmin: false,
+        chapterId: chapter.id,
+        role: null,
+        coordinator: false,
+        organiser: false,
+      },
     })
     expect(await clientAs(leadView.volunteer, leadView).auth.me()).toMatchObject({
       chapter: { id: chapter.id, country: chapter.country },

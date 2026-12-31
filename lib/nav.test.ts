@@ -38,6 +38,7 @@ const ROLES = {
   lead: person({ access: { ...NO_ACCESS, chapterId: UK.id, role: 'LEAD' } }),
   onboarding: person({ onboardingRole: 'MEMBER' }),
   coordinator: person({ access: { ...NO_ACCESS, chapterId: UK.id, coordinator: true } }),
+  organiser: person({ access: { ...NO_ACCESS, chapterId: UK.id, organiser: true } }),
   globalAdmin: person({
     isAdmin: true,
     access: { ...NO_ACCESS, chapterId: UK.id, globalAdmin: true },
@@ -78,6 +79,16 @@ describe('Opportunities', () => {
     expect(shown()).toEqual(['globalAdmin'])
     setOpportunitiesOpenToChapters(true)
     expect(shown()).toEqual(['lead', 'deputy', 'globalAdmin'])
+  })
+
+  it('is among the teams of an organiser, once, whether or not they run a chapter', () => {
+    const links = (user: NavUser) =>
+      allLinks(navFor(user, none, {})).filter((l) => l.href === '/opportunities')
+    const nav = navFor(ROLES.organiser, none, {})
+    expect(labels(nav, 'teams')).toEqual(['Opportunities'])
+    expect(nav.account.roles).toBe('Global community organiser')
+    const both = person({ access: { ...ROLES.lead.access, organiser: true } })
+    expect(links(both)).toHaveLength(1)
   })
 })
 

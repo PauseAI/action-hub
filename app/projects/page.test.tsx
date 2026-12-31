@@ -276,6 +276,12 @@ describe('projects directory', () => {
     expect(screen.queryByText("That page is for a chapter's organisers.")).toBeNull()
   })
 
+  it('says who runs Opportunities when one of its pages turned the viewer away', async () => {
+    const lead = await createChapterDeputy(await createChapter())
+    await renderApp(<ProjectsPage />, { as: lead, url: '/projects?notice=opportunities' })
+    await screen.findByText('That page is for whoever runs Opportunities for PauseAI Global.')
+  })
+
   it("says a global admin page is for global admins, and offers staff their chapter's queues", async () => {
     const chapter = await createChapter()
     const deputy = await createChapterDeputy(chapter)

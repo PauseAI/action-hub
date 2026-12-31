@@ -7,8 +7,15 @@ const member = (chapterId: number | null) => ({
   chapterId,
   role: null,
   coordinator: false,
+  organiser: false,
 })
-const global = { globalAdmin: true, chapterId: null, role: null, coordinator: false }
+const global = {
+  globalAdmin: true,
+  chapterId: null,
+  role: null,
+  coordinator: false,
+  organiser: false,
+}
 
 describe('projectLocation', () => {
   it("puts a new project in its creator's chapter, online unless asked", async () => {

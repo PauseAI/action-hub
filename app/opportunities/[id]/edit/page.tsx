@@ -8,14 +8,14 @@ import LoadFailed from '@/components/LoadFailed'
 import NotFoundCard from '@/components/NotFoundCard'
 import OpportunityForm, { type OpportunityValues } from '@/components/OpportunityForm'
 import PageLoading from '@/components/PageLoading'
-import { useRequireAdmin } from '@/lib/hooks/auth'
+import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 
 export default function EditOpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number(use(params).id)
-  const { user, loading } = useRequireAdmin()
+  const { user, loading } = useRequireOpportunityManager()
   const router = useRouter()
   const showToast = useToast()
   const queryClient = useQueryClient()
@@ -26,7 +26,7 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
     refetch,
   } = useQuery({
     ...orpc.opportunities.getById.queryOptions({ input: { id } }),
-    enabled: !!user?.isAdmin && Number.isInteger(id),
+    enabled: !!user && Number.isInteger(id),
   })
   const update = useMutation({
     ...orpc.admin.opportunities.update.mutationOptions(),
@@ -38,7 +38,7 @@ export default function EditOpportunityPage({ params }: { params: Promise<{ id: 
     onError: (err: unknown) =>
       showToast(err instanceof Error ? err.message : 'Something went wrong', 'error'),
   })
-  if (loading || !user?.isAdmin || isLoading) return <PageLoading />
+  if (loading || !user || isLoading) return <PageLoading />
   if (!o && failedToLoad(error)) {
     return (
       <main className="container py-5 pb-15">

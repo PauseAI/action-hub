@@ -17,6 +17,7 @@ import { P } from '@/components/Text'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
 import { compareByLabel, DOING_STATUSES, isPickedUp, outcomeLine } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
+import { canManageOpportunities } from '@/lib/permissions'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 type Opportunity = InferRouterOutputs<AppRouter>['opportunities']['list'][number]
@@ -89,8 +90,8 @@ function Group({
 
 /**
  * What chapters can act on. Someone who runs a chapter sees their country's first, then those for
- * every chapter, then the rest; a global admin sees one list by date. A global admin who also runs a
- * chapter can switch between the two.
+ * every chapter, then the rest; whoever acts for PauseAI Global sees one list. Someone who does both
+ * can switch between the two.
  */
 export default function OpportunitiesPage() {
   const { user, loading } = useRequireOpportunities()
@@ -121,7 +122,9 @@ export default function OpportunitiesPage() {
     <main className="container py-5 pb-15">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
-        {user.access.globalAdmin && <Button href="/opportunities/new">Add an opportunity</Button>}
+        {canManageOpportunities(user) && (
+          <Button href="/opportunities/new">Add an opportunity</Button>
+        )}
       </div>
       <P className="text-text-light">
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
@@ -129,7 +132,7 @@ export default function OpportunitiesPage() {
       </P>
       <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <FilterDropdown id="opportunities-show" label="Show" ariaLabel="Show" {...show} />
-        {runs && user.access.globalAdmin && (
+        {runs && canManageOpportunities(user) && (
           <FilterDropdown
             id="opportunities-seen-as"
             label="See it as"
@@ -138,7 +141,7 @@ export default function OpportunitiesPage() {
             onChange={setSeenAs}
             options={[
               { value: 'chapter', label: `${runs.name}'s lead or deputy` },
-              { value: 'global', label: 'A global admin' },
+              { value: 'global', label: 'PauseAI Global' },
             ]}
           />
         )}
@@ -193,7 +196,7 @@ export default function OpportunitiesPage() {
         <Group
           id="comment-moments"
           title="Comment moments"
-          hint="Something in the news for PauseAI Global to comment on. Only global admins see these."
+          hint="Something in the news for PauseAI Global to comment on. Chapters do not see these."
           opportunities={commentMoments}
           answerers={global}
         />

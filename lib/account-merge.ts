@@ -19,7 +19,7 @@ type Tx = Prisma.TransactionClient
  *   one the kept account already has, by any unique index, is dropped instead.
  * - `delete` drops the merged account's rows (credentials, and requests the merge settles).
  * - `keep` leaves them on the merged account.
- * - `refuse` stops the merge while the merged account has any: a chapter, coordinator or onboarding
+ * - `refuse` stops the merge while the merged account has any: a chapter, coordinator, organiser or onboarding
  *   role must be handed to the kept account first, since staff belong to the chapter they serve.
  * - `pairs` is the distinct-account pair table, whose lower id comes first.
  *
@@ -63,6 +63,8 @@ export const MERGE_REFERENCES = {
   'contact_requests.to_volunteer_id': 'move',
   'coordinators.appointed_by_id': 'move',
   'coordinators.volunteer_id': 'refuse',
+  'global_roles.appointed_by_id': 'move',
+  'global_roles.volunteer_id': 'refuse',
   'distinct_account_pairs.dismissed_by_id': 'move',
   'distinct_account_pairs.volunteer_a_id': 'pairs',
   'distinct_account_pairs.volunteer_b_id': 'pairs',
@@ -358,7 +360,7 @@ export async function mergeAccounts(
 
       if ((await holdingRoles([mergedId], tx)).size) {
         throw refused(
-          'The account being merged in holds a chapter role, is a coordinator or is on the Global Onboarding team. Give the role to the account being kept first.',
+          'The account being merged in holds a chapter role, is a coordinator or Global community organiser, or is on the Global Onboarding team. Give the role to the account being kept first.',
         )
       }
 
