@@ -6,9 +6,9 @@ import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
 import FilterDropdown from '@/components/FilterDropdown'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
-import { API_TOKEN_SCOPES, type ApiTokenScope } from '@/lib/api-token-scopes'
+import { API_TOKEN_SCOPES, scopesOf, type ApiTokenScope } from '@/lib/api-token-scopes'
 import { formatDate } from '@/lib/format-date'
-import { useRequireAdmin } from '@/lib/hooks/auth'
+import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -17,8 +17,6 @@ import { P } from '@/components/Text'
 import FormLabel from '@/components/FormLabel'
 import Input from '@/components/ui/Input'
 
-const ALL_SCOPES = Object.keys(API_TOKEN_SCOPES) as ApiTokenScope[]
-
 const EXPIRY_OPTIONS = [
   { value: '30', label: '30 days' },
   { value: '90', label: '90 days' },
@@ -26,9 +24,9 @@ const EXPIRY_OPTIONS = [
   { value: 'never', label: 'Never' },
 ]
 
-/** A global admin's API tokens, which let a program such as an AI agent act as them. */
+/** A global admin's or organiser's API tokens, which let a program such as an AI agent act as them. */
 export default function AdminApiTokensPage() {
-  const { user, loading } = useRequireAdmin()
+  const { user, loading } = useRequireOpportunityManager()
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
@@ -39,7 +37,7 @@ export default function AdminApiTokensPage() {
 
   const { data: tokens = [], isLoading } = useQuery({
     ...orpc.admin.apiTokens.list.queryOptions(),
-    enabled: !!user?.isAdmin,
+    enabled: !!user,
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.admin.apiTokens.list.key() })
 
@@ -65,7 +63,7 @@ export default function AdminApiTokensPage() {
       showToast(err instanceof Error ? err.message : 'Failed to revoke token', 'error'),
   })
 
-  if (loading || !user?.isAdmin) return null
+  if (loading || !user) return null
 
   const mcpCommand =
     created &&
@@ -134,7 +132,7 @@ export default function AdminApiTokensPage() {
           </div>
           <fieldset className="flex flex-col gap-2">
             <legend>Permissions</legend>
-            {ALL_SCOPES.map((scope) => (
+            {scopesOf(user).map((scope) => (
               <Checkbox
                 key={scope}
                 checked={scopes.includes(scope)}

@@ -151,7 +151,7 @@ test.describe('Opportunities', () => {
       await page.getByRole('button', { name: 'Add opportunity' }).click()
       await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 10_000 })
       await snap(page, 'organiser adds one')
-      for (const path of ['/admin', '/admin/applications', '/admin/api-tokens']) {
+      for (const path of ['/admin', '/admin/applications', '/admin/bugs']) {
         await page.goto(`${baseUrl}${path}`)
         await expect(page).toHaveURL(/\/projects/, { timeout: 10_000 })
       }

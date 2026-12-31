@@ -4,6 +4,8 @@ import {
   createOpportunity,
   OpportunityPatchSchema,
   OpportunitySchema,
+  recordAnswer,
+  RecordAnswerSchema,
   saveOpportunity,
   SaveOpportunitySchema,
   updateOpportunity,
@@ -24,10 +26,18 @@ export const adminOpportunitiesRouter = {
     .handler(({ input: { id, ...patch } }) => updateOpportunity(id, patch)),
 
   /** Adds or updates one as a scan does, matched on its `externalRef` or id. */
-  save: adminProcedure.input(SaveOpportunitySchema).handler(({ input, context }) =>
+  save: opportunityManagerProcedure.input(SaveOpportunitySchema).handler(({ input, context }) =>
     saveOpportunity(input, {
       source: OpportunitySource.SCAN,
       createdById: context.volunteer.id,
     }),
   ),
+
+  /** Records an answer a chapter gave elsewhere, where it has none here. */
+  recordAnswer: opportunityManagerProcedure
+    .input(RecordAnswerSchema)
+    .handler(async ({ input, context }) => {
+      await recordAnswer(input, context.volunteer.id)
+      return { message: 'Answer recorded' }
+    }),
 }

@@ -351,3 +351,48 @@ export function answerOpportunity(
     await tx.opportunityResponse.create({ data: { ...answer, status, note, link, respondedById } })
   })
 }
+
+export const GLOBAL_NAME = 'PauseAI Global'
+
+/**
+ * The chapter a name stands for, given as its country's name or code: its id, null for PauseAI
+ * Global, or undefined when there is no such chapter.
+ */
+export async function chapterNamed(tx: Tx, name: string): Promise<number | null | undefined> {
+  if (name.trim().toLowerCase() === GLOBAL_NAME.toLowerCase()) return null
+  const [country] = await countryCodes(tx, [name]).catch(() => [])
+  if (!country) return undefined
+  return (await tx.nationalChapter.findUnique({ where: { country } }))?.id
+}
+
+export const RecordAnswerSchema = z.object({
+  opportunityId: z.number().int(),
+  chapter: z.string(),
+  status: z.enum(OpportunityStatus).exclude(['WITHDRAWN']),
+  note: optionalText(2000),
+  link,
+})
+
+/**
+ * Records an answer a chapter gave elsewhere. Only where it has never answered here: what a person
+ * answered, or took back, is theirs to change.
+ */
+export function recordAnswer(
+  { opportunityId, chapter, ...answer }: z.output<typeof RecordAnswerSchema>,
+  respondedById: number,
+) {
+  return prisma.$transaction(async (tx) => {
+    await lock(tx, opportunityId)
+    const nationalChapterId = await chapterNamed(tx, chapter)
+    if (nationalChapterId === undefined) {
+      throw new ORPCError('BAD_REQUEST', { message: `There is no chapter for ${chapter}` })
+    }
+    const where = { opportunityId, nationalChapterId }
+    if (await tx.opportunityResponse.count({ where })) {
+      throw new ORPCError('CONFLICT', {
+        message: `${chapter} has already answered. Only a person can change that.`,
+      })
+    }
+    await tx.opportunityResponse.create({ data: { ...where, ...answer, respondedById } })
+  })
+}

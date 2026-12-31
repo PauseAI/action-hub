@@ -161,3 +161,28 @@ export function outcomeLine(responses: { chapterName: string; status: string }[]
   if (doing.length > 0) return `Not marked as done by ${doing.join(', ')}`
   return 'Nobody took this on'
 }
+
+type Listed = Ruled & {
+  past: boolean
+  keyDate: string | null
+  hasGuide: boolean
+  noGuideNeeded: boolean
+  confirmedAt: Date | null
+  responses: unknown[]
+}
+
+/** What someone, or a scan, should look at among every opportunity, finished ones included. */
+export function needsWork<T extends Listed>(all: T[], today: string) {
+  const confirmed = all.filter((o) => o.confirmedAt !== null)
+  const open = confirmed.filter((o) => !o.past)
+  const past = confirmed.filter((o) => o.past)
+  /** Too late for its deadline while its event is still ahead: there may be another way in. */
+  const eventAhead = (o: T) => (o.eventEnd ?? o.eventStart ?? '') >= today
+  return {
+    guidesDue: open.filter((o) => isGuideDue(o, today)),
+    noDate: open.filter((o) => o.keyDate === null),
+    missedDeadlines: past.filter(eventAhead),
+    suggestions: all.filter((o) => o.confirmedAt === null),
+    finishedUnanswered: past.filter((o) => !eventAhead(o) && o.responses.length === 0),
+  }
+}

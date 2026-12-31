@@ -85,7 +85,7 @@ describe('Opportunities', () => {
     const links = (user: NavUser) =>
       allLinks(navFor(user, none, {})).filter((l) => l.href === '/opportunities')
     const nav = navFor(ROLES.organiser, none, {})
-    expect(labels(nav, 'teams')).toEqual(['Opportunities'])
+    expect(labels(nav, 'teams')).toEqual(['Opportunities', 'API tokens'])
     expect(nav.account.roles).toBe('Global community organiser')
     const both = person({ access: { ...ROLES.lead.access, organiser: true } })
     expect(links(both)).toHaveLength(1)

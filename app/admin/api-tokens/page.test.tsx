@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
 import { authenticateApiToken, createApiToken } from '@/lib/api-tokens'
-import { createAdmin } from '@/test/factories'
+import { createAdmin, createOrganiser } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import AdminApiTokensPage from './page'
 
@@ -109,6 +109,15 @@ describe('API tokens page', () => {
     await userEvent.click(await revokeButton('Keep me'))
     await userEvent.click(confirm())
     await screen.findByText('Token not found')
+  })
+
+  it('offers an organiser the Opportunities permissions alone', async () => {
+    await renderApp(<AdminApiTokensPage />, { as: await createOrganiser() })
+    await screen.findByText('You have no tokens.')
+    expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([
+      'List and read opportunities',
+      'Add and update opportunities',
+    ])
   })
 
   it('reports a name the server refuses', async () => {

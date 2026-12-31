@@ -5,7 +5,13 @@ import { prisma } from '@/lib/prisma'
 import { createApiToken } from '@/lib/api-tokens'
 import type { ApiTokenScope } from '@/lib/api-token-scopes'
 import { createSession } from '@/lib/auth'
-import { createAdmin, createOpportunity, createVolunteer } from '@/test/factories'
+import {
+  chapterFor,
+  createAdmin,
+  createOpportunity,
+  createOrganiser,
+  createVolunteer,
+} from '@/test/factories'
 import { POST } from '@/app/api/mcp/route'
 import { MAX_REQUEST_BODY_BYTES, MAX_TOOL_INPUT_ELEMENTS } from './mcp'
 
@@ -104,7 +110,9 @@ describe('MCP endpoint', () => {
     const volunteer = await createVolunteer()
     const refused = await post(`Bearer ${await tokenFor(volunteer)}`)
     expect(refused.status).toBe(403)
-    expect(await refused.json()).toEqual({ error: 'Only global admins can use the MCP server' })
+    expect(await refused.json()).toEqual({
+      error: "This token's owner no longer has the permissions it was given",
+    })
 
     // A flag the ADMIN_EMAILS list no longer backs grants nothing.
     const former = await createVolunteer({ isAdmin: true })
@@ -270,11 +278,98 @@ describe('opportunities', () => {
     const admin = await createAdmin()
     const tools = async (scope: ApiTokenScope) =>
       (await (await connect(await tokenFor(admin, [scope]))).listTools()).tools.map((t) => t.name)
-    expect(await tools('opportunities:read')).toEqual(['list_opportunities', 'get_opportunity'])
-    expect(await tools('opportunities:write')).toEqual(['save_opportunity'])
+    expect(await tools('opportunities:read')).toEqual([
+      'list_opportunities',
+      'get_opportunity',
+      'list_opportunity_work',
+    ])
+    expect(await tools('opportunities:write')).toEqual(['record_answer', 'save_opportunity'])
+  })
+
+  it('are all an organiser’s token reaches, until they stop being one', async () => {
+    const organiser = await createOrganiser()
+    // Scopes beyond their role, as a token made while they were a global admin would hold.
+    const token = await tokenFor(organiser)
+    const tools = (await (await connect(token)).listTools()).tools.map((t) => t.name)
+    expect(tools).toContain('save_opportunity')
+    expect(tools.filter((name) => name.includes('bug'))).toEqual([])
+    await prisma.globalRole.deleteMany({ where: { volunteerId: organiser.id } })
+    expect((await post(`Bearer ${token}`)).status).toBe(403)
+  })
+
+  it('that need work are listed by what is wrong', async () => {
+    await prisma.opportunity.deleteMany()
+    const day = (n: number) => new Date(new Date(Date.now() + n * 864e5).toISOString().slice(0, 10))
+    const make = (title: string, overrides: object) => createOpportunity({ title, ...overrides })
+    await make('No guide', { actionDeadline: day(5) })
+    await make('Needs none', { actionDeadline: day(5), noGuideNeeded: true })
+    await make('No date', {})
+    await make('Missed', { actionDeadline: day(-3), eventStart: day(20) })
+    await make('Suggested', { confirmedAt: null })
+    await make('Silent', { eventStart: day(-3) })
+    const answered = await make('Answered', { eventStart: day(-3) })
+    await prisma.opportunityResponse.create({
+      data: { opportunityId: answered.id, status: 'DONE' },
+    })
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const work = read(await agent.callTool({ name: 'list_opportunity_work', arguments: {} }))
+    const titles = Object.fromEntries(
+      Object.entries(work as Record<string, { title: string }[]>).map(([kind, found]) => [
+        kind,
+        found.map((o) => o.title),
+      ]),
+    )
+    expect(titles).toEqual({
+      guidesDue: ['No guide'],
+      noDate: ['No date'],
+      missedDeadlines: ['Missed'],
+      suggestions: ['Suggested'],
+      finishedUnanswered: ['Silent'],
+    })
+  })
+
+  it('take an answer for a chapter that has given none, and never change one', async () => {
+    const ireland = await chapterFor('Ireland')
+    const { id: opportunityId } = await createOpportunity()
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const record = (chapter: string, extra: object = {}) =>
+      agent.callTool({
+        name: 'record_answer',
+        arguments: { opportunityId, chapter, status: 'DOING', ...extra },
+      })
+    expect(
+      message(await record('Ireland', { note: 'By email', link: 'https://example.org/sent' })),
+    ).toBe('Answer recorded')
+    expect(message(await record('PauseAI Global'))).toBe('Answer recorded')
+    expect(message(await record('Ireland', { status: 'DONE' }))).toContain('already answered')
+    await prisma.opportunityResponse.create({
+      data: { opportunityId, nationalChapterId: ireland.id, status: 'WITHDRAWN' },
+    })
+    expect(message(await record('Ireland'))).toContain('already answered')
+    for (const nowhere of ['Japan', 'Atlantis']) {
+      expect(message(await record(nowhere))).toContain(`There is no chapter for ${nowhere}`)
+    }
+    expect((await record('Ireland', { status: 'WITHDRAWN' })).isError).toBe(true)
+    expect(
+      await prisma.opportunityResponse.findMany({
+        where: { opportunityId },
+        orderBy: { id: 'asc' },
+        select: { nationalChapterId: true, status: true, note: true, link: true },
+      }),
+    ).toEqual([
+      {
+        nationalChapterId: ireland.id,
+        status: 'DOING',
+        note: 'By email',
+        link: 'https://example.org/sent',
+      },
+      { nationalChapterId: null, status: 'DOING', note: null, link: null },
+      { nationalChapterId: ireland.id, status: 'WITHDRAWN', note: null, link: null },
+    ])
   })
 
   it('are added once, updated, listed by country and read in full', async () => {
+    await prisma.opportunity.deleteMany()
     const admin = await createAdmin()
     const agent = await connect(await tokenFor(admin))
     const call = (name: string, args: object = {}) =>

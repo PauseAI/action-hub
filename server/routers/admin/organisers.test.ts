@@ -96,11 +96,19 @@ describe('what an organiser may do', () => {
 })
 
 describe('what an organiser may not do', () => {
-  it('is refused every admin procedure a member is, but for Opportunities', async () => {
+  it('is refused every admin procedure a member is, but for Opportunities and tokens for them', async () => {
     const [asOrganiser, asMember] = [await adminOutcomes(organiser), await adminOutcomes(member)]
     expect(Object.keys(asMember).length).toBeGreaterThan(80)
     const differs = Object.keys(asMember).filter((path) => asOrganiser[path] !== asMember[path])
-    expect(differs.sort()).toEqual(['opportunities.create', 'opportunities.update'])
+    expect(differs.sort()).toEqual([
+      'apiTokens.create',
+      'apiTokens.list',
+      'apiTokens.revoke',
+      'opportunities.create',
+      'opportunities.recordAnswer',
+      'opportunities.save',
+      'opportunities.update',
+    ])
     for (const path of differs) expect(asMember[path]).toBe('FORBIDDEN')
   })
 

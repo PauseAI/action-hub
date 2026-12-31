@@ -4,8 +4,10 @@ import { createRouterClient } from '@orpc/server'
 import { z } from 'zod'
 import { authenticateApiToken, type ApiCaller } from '@/lib/api-tokens'
 import { BUG_CATEGORY_OPTIONS, BUG_STATUS_OPTIONS } from '@/lib/bug-report-labels'
+import { scopesOf, type ApiTokenScope } from '@/lib/api-token-scopes'
 import { loadAccess } from '@/lib/chapter-access-server'
-import { countryCodes, SaveOpportunitySchema } from '@/lib/opportunities-server'
+import { needsWork, todayUtc } from '@/lib/opportunities'
+import { countryCodes, RecordAnswerSchema, SaveOpportunitySchema } from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import { appRouter } from './router'
 
@@ -55,6 +57,15 @@ const SAVE_OPPORTUNITY = SaveOpportunitySchema.extend({
   actionDeadline: SaveOpportunitySchema.shape.actionDeadline.describe(day),
   eventStart: SaveOpportunitySchema.shape.eventStart.describe(day),
   eventEnd: SaveOpportunitySchema.shape.eventEnd.describe(day),
+  accessPoints: SaveOpportunitySchema.shape.accessPoints.describe(
+    'The institutions it is a way in to. Replaces those already there.',
+  ),
+  sharedDraftPlanned: SaveOpportunitySchema.shape.sharedDraftPlanned.describe(
+    'Whether PauseAI is writing one response for chapters to share.',
+  ),
+  noGuideNeeded: SaveOpportunitySchema.shape.noGuideNeeded.describe(
+    'True when it needs no guide, so none is asked for.',
+  ),
   allowSameSource: SaveOpportunitySchema.shape.allowSameSource.describe(
     'Set to true only when this differs from the one already listed from the same link.',
   ),
@@ -66,11 +77,14 @@ export const MAX_TOOL_INPUT_ELEMENTS = 300
 export const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 
 /**
- * The tools a caller's token grants. Each runs the same router procedure the web app calls, as
+ * The tools `scopes` grant. Each runs the same router procedure the web app calls, as
  * the token's owner, so permissions, validation and notifications are the UI's own.
  */
-export function createMcpServer(caller: ApiCaller, request: Request): McpServer {
-  const { volunteer } = caller
+export function createMcpServer(
+  { volunteer }: ApiCaller,
+  scopes: ApiTokenScope[],
+  request: Request,
+): McpServer {
   const api = createRouterClient(appRouter, {
     context: async () => ({
       volunteer,
@@ -85,7 +99,7 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   )
 
-  if (caller.scopes.includes('bug_reports:read')) {
+  if (scopes.includes('bug_reports:read')) {
     server.registerTool(
       'list_bug_reports',
       {
@@ -135,7 +149,7 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
     )
   }
 
-  if (caller.scopes.includes('bug_reports:write')) {
+  if (scopes.includes('bug_reports:write')) {
     server.registerTool(
       'comment_on_bug_report',
       {
@@ -171,13 +185,14 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
     )
   }
 
-  if (caller.scopes.includes('opportunities:read')) {
+  if (scopes.includes('opportunities:read')) {
     server.registerTool(
       'list_opportunities',
       {
         description:
           'List opportunities chapters can act on, soonest first. Check here before adding one. ' +
-          'Use get_opportunity for the guide and notes.',
+          'Use get_opportunity for the guide and notes. Label 1 is urgent and important, 2 ' +
+          'important, 3 urgent, 4 neither; past means the action deadline has gone.',
         inputSchema: {
           country: z
             .string()
@@ -211,6 +226,10 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
               actionDeadline: o.actionDeadline,
               eventStart: o.eventStart,
               eventEnd: o.eventEnd,
+              keyDate: o.keyDate,
+              label: o.label,
+              accessPoints: o.accessPoints,
+              confirmed: o.confirmedAt !== null,
               sourceUrl: o.sourceUrl,
               hasGuide: o.hasGuide,
               answers: o.responses.map((r) => ({ chapter: r.chapterName, status: r.status })),
@@ -242,7 +261,58 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
     )
   }
 
-  if (caller.scopes.includes('opportunities:write')) {
+  if (scopes.includes('opportunities:read')) {
+    server.registerTool(
+      'list_opportunity_work',
+      {
+        description:
+          'What needs work: guidesDue (urgent, with no guide), noDate (a date to look for), ' +
+          'missedDeadlines (the event is still ahead, so look for a later way in), suggestions ' +
+          '(from chapters, for a person to confirm) and finishedUnanswered (nobody said what ' +
+          'came of it).',
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      async () => {
+        const [open, past] = [
+          await api.opportunities.list({}),
+          await api.opportunities.list({ past: true }),
+        ]
+        const work = needsWork([...open, ...past], todayUtc())
+        return opportunitiesText(
+          Object.fromEntries(
+            Object.entries(work).map(([kind, found]) => [
+              kind,
+              found.map((o) => ({
+                id: o.id,
+                title: o.title,
+                countries: countryNames(o.countries),
+                keyDate: o.keyDate,
+                label: o.label,
+              })),
+            ]),
+          ),
+        )
+      },
+    )
+  }
+
+  if (scopes.includes('opportunities:write')) {
+    server.registerTool(
+      'record_answer',
+      {
+        description:
+          'Record what a chapter said it is doing, with a note and a link to what it sent. Only ' +
+          'for a chapter that has not answered: a person’s answer is never changed.',
+        inputSchema: RecordAnswerSchema.extend({
+          chapter: RecordAnswerSchema.shape.chapter.describe(
+            'The chapter’s country, such as "Ireland", or "PauseAI Global".',
+          ),
+        }).strict(),
+      },
+      async (input) => text((await api.admin.opportunities.recordAnswer(input)).message),
+    )
+
     server.registerTool(
       'save_opportunity',
       {
@@ -269,8 +339,8 @@ export function createMcpServer(caller: ApiCaller, request: Request): McpServer 
 }
 
 /**
- * Serves one MCP request, statelessly. Only a global admin's API token is accepted: everything
- * reachable here so far is global admins' business.
+ * Serves one MCP request, statelessly, for an API token whose owner still holds at least one of
+ * the permissions it was given.
  */
 export async function handleMcpRequest(request: Request): Promise<Response> {
   const caller = await authenticateApiToken(request.headers.get('authorization'))
@@ -280,11 +350,18 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } },
     )
   }
-  if (!caller.volunteer.isAdmin) {
-    return Response.json({ error: 'Only global admins can use the MCP server' }, { status: 403 })
+  // Checked on every request, so a token stops working as soon as its owner loses the role.
+  const access = await loadAccess(caller.volunteer)
+  const held = scopesOf({ id: caller.volunteer.id, access })
+  const scopes = caller.scopes.filter((scope) => held.includes(scope))
+  if (scopes.length === 0) {
+    return Response.json(
+      { error: "This token's owner no longer has the permissions it was given" },
+      { status: 403 },
+    )
   }
 
-  const server = createMcpServer(caller, request)
+  const server = createMcpServer(caller, scopes, request)
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
     maxRequestBodySize: MAX_REQUEST_BODY_BYTES,

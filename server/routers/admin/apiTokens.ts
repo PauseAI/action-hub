@@ -2,14 +2,14 @@ import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
 import { prisma } from '@/lib/prisma'
 import { createApiToken } from '@/lib/api-tokens'
-import { ApiTokenScopeSchema } from '@/lib/api-token-scopes'
-import { adminProcedure } from '../../procedures'
+import { ApiTokenScopeSchema, scopesOf } from '@/lib/api-token-scopes'
+import { opportunityManagerProcedure } from '../../procedures'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** A global admin's own API tokens: each acts as the admin who made it. */
+/** The caller's own API tokens, each acting as them: a global admin's or an organiser's. */
 export const adminApiTokensRouter = {
-  list: adminProcedure.handler(async ({ context }) => {
+  list: opportunityManagerProcedure.handler(async ({ context }) => {
     const tokens = await prisma.apiToken.findMany({
       where: { volunteerId: context.volunteer.id },
       orderBy: { createdAt: 'desc' },
@@ -24,7 +24,7 @@ export const adminApiTokensRouter = {
     }))
   }),
 
-  create: adminProcedure
+  create: opportunityManagerProcedure
     .input(
       z.object({
         name: z
@@ -38,6 +38,12 @@ export const adminApiTokensRouter = {
       }),
     )
     .handler(async ({ input, context }) => {
+      const allowed = scopesOf({ id: context.volunteer.id, access: context.access })
+      if (!input.scopes.every((scope) => allowed.includes(scope))) {
+        throw new ORPCError('FORBIDDEN', {
+          message: 'You can only give a token permissions you hold yourself',
+        })
+      }
       const { token } = await createApiToken(context.volunteer.id, {
         name: input.name,
         scopes: [...new Set(input.scopes)],
@@ -47,7 +53,7 @@ export const adminApiTokensRouter = {
       return { token }
     }),
 
-  revoke: adminProcedure
+  revoke: opportunityManagerProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
       const { count } = await prisma.apiToken.deleteMany({
