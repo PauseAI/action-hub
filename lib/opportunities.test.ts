@@ -146,6 +146,10 @@ describe('soonLabel', () => {
     expect(label({ actionDeadline: '2027-03-10' })).toBe('28 days left')
     expect(label({ eventStart: '2027-02-09', eventEnd: '2027-02-12' })).toBe('On now')
     expect(label({ actionDeadline: '2027-06-01' })).toBeNull()
+    // The deadline is what runs out, though the event has begun.
+    const underWay = { eventStart: '2027-02-01', eventEnd: '2027-06-01' }
+    expect(label({ ...underWay, actionDeadline: '2027-02-11' })).toBe('Tomorrow')
+    expect(label({ ...underWay, actionDeadline: '2027-05-01' })).toBe('On now')
   })
 })
 

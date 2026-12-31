@@ -130,11 +130,13 @@ export const isGuideDue = (
   today: string,
 ): boolean => !o.hasGuide && !o.noGuideNeeded && isUrgent(o, today)
 
-/** "On now", "Today", "Tomorrow" or "12 days left" for an urgent one; null for any other. */
+/** "Today", "Tomorrow", "12 days left" or "On now" for an urgent one; null for any other. */
 export function soonLabel(o: Ruled, today: string): string | null {
   if (!isUrgent(o, today)) return null
-  if (isUnderWay(o, today)) return 'On now'
   const days = daysUntil(keyDate(o, today)!, today)
+  // An event under way counts as now unless a deadline is about to close it.
+  const deadlineNear = o.actionDeadline !== null && days >= 0 && days <= URGENT_DAYS
+  if (isUnderWay(o, today) && !deadlineNear) return 'On now'
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days left`
 }
 

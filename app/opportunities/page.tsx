@@ -149,7 +149,7 @@ export default function OpportunitiesPage() {
         </P>
       ) : isError && !data ? (
         <LoadFailed what="opportunities" onRetry={refetch} />
-      ) : shown.length === 0 ? (
+      ) : (chapter ? chapterOnes : shown).length === 0 ? (
         <div className="mt-6">
           <EmptyState title="Nothing here right now" />
         </div>

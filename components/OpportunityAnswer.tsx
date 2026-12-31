@@ -51,8 +51,9 @@ export default function OpportunityAnswer({
 }) {
   const showToast = useToast()
   const queryClient = useQueryClient()
-  // Held here, so that it outlives a new version of the answer. Null while nothing is typed.
-  const [draft, setDraft] = useState<Details | null>(null)
+  // Only what has been typed, held here so that it outlives a new version of the answer and never
+  // brings back an old value of the other field.
+  const [draft, setDraft] = useState<Partial<Details>>({})
   const current = opportunity.responses.find((r) => r.chapterId === chapterId)
   const mutation = useMutation({
     ...orpc.opportunities.answer.mutationOptions(),
@@ -63,11 +64,8 @@ export default function OpportunityAnswer({
     onSettled: () => queryClient.invalidateQueries({ queryKey: orpc.opportunities.key() }),
   })
   const saved = { note: current?.note ?? '', link: current?.link ?? '' }
-  const answer = (
-    status: OpportunityStatus,
-    details: Details = { note: '', link: '' },
-    onSaved?: () => void,
-  ) =>
+  const details = { ...saved, ...draft }
+  const answer = (status: OpportunityStatus, details: Details = { note: '', link: '' }) =>
     mutation.mutate(
       {
         opportunityId: opportunity.id,
@@ -76,7 +74,7 @@ export default function OpportunityAnswer({
         status,
         ...details,
       },
-      { onSuccess: onSaved },
+      { onSuccess: () => setDraft({}) },
     )
   const regional =
     withDetails || opportunity.level === 'REGIONAL' || opportunity.level === 'COUNTRY_AND_REGIONAL'
@@ -84,14 +82,14 @@ export default function OpportunityAnswer({
     label: string,
     status: OpportunityStatus,
     variant: 'primary' | 'secondary' | 'ghost',
-    details?: Details,
+    sent?: Details,
   ) => (
     <Button
       size="sm"
       variant={variant}
       disabled={mutation.isPending}
       aria-label={`${label}: ${opportunity.title}`}
-      onClick={() => answer(status, details)}
+      onClick={() => answer(status, sent)}
     >
       {label}
     </Button>
@@ -107,25 +105,27 @@ export default function OpportunityAnswer({
         {current && (
           <Badge variant={ANSWER_VARIANTS[current.status]}>{ANSWER_LABELS[current.status]}</Badge>
         )}
-        {doing && button('Mark as done', 'DONE', 'secondary', saved)}
+        {doing && button('Mark as done', 'DONE', 'secondary', details)}
         {!doing && !done && button("We're doing this", 'DOING', 'primary')}
+        {current?.status === 'DOING_REGIONAL' &&
+          button("We're doing this ourselves", 'DOING', 'secondary', details)}
         {regional &&
           !done &&
           // A global admin's PauseAI Global answer is for no region.
           chapterId !== null &&
           current?.status !== 'DOING_REGIONAL' &&
-          button('Doing it with our region', 'DOING_REGIONAL', 'secondary', saved)}
+          button('Doing it with our region', 'DOING_REGIONAL', 'secondary', details)}
         {!current && button('Not for us', 'NOT_FOR_US', 'secondary')}
         {current && button('Take back answer', 'WITHDRAWN', 'ghost')}
       </div>
       {withDetails && current && (
         <DetailsForm
           id={`answer-${chapterId ?? 'global'}`}
-          details={draft ?? saved}
+          details={details}
           saved={saved}
           busy={mutation.isPending}
-          onChange={setDraft}
-          onSave={(details) => answer(current.status, details, () => setDraft(null))}
+          onChange={(change) => setDraft((d) => ({ ...d, ...change }))}
+          onSave={() => answer(current.status, details)}
         />
       )}
     </div>
@@ -144,8 +144,8 @@ function DetailsForm({
   details: Details
   saved: Details
   busy: boolean
-  onChange: (details: Details) => void
-  onSave: (details: Details) => void
+  onChange: (change: Partial<Details>) => void
+  onSave: () => void
 }) {
   const unchanged = details.note.trim() === saved.note && details.link.trim() === saved.link
   return (
@@ -153,7 +153,7 @@ function DetailsForm({
       className="mt-3 flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault()
-        onSave(details)
+        onSave()
       }}
     >
       <div>
@@ -163,7 +163,7 @@ function DetailsForm({
           className="min-h-20"
           maxLength={2000}
           value={details.note}
-          onChange={(e) => onChange({ ...details, note: e.target.value })}
+          onChange={(e) => onChange({ note: e.target.value })}
         />
         <P className="text-sm text-text-light mt-1 mb-0">
           Such as who is working on it. Leads and deputies everywhere can read it.
@@ -177,7 +177,7 @@ function DetailsForm({
           placeholder="https://"
           maxLength={2000}
           value={details.link}
-          onChange={(e) => onChange({ ...details, link: e.target.value })}
+          onChange={(e) => onChange({ link: e.target.value })}
         />
       </div>
       <div>

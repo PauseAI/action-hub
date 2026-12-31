@@ -179,6 +179,17 @@ describe('the list', () => {
     expect(within(suggested).getByText('Waiting to be confirmed')).toBeInTheDocument()
   })
 
+  it('says there is nothing for a chapter when all there is are comment moments', async () => {
+    await prisma.opportunity.deleteMany()
+    await createOpportunity({ type: 'MEDIA', level: 'GLOBAL', allChapters: false })
+    const both = await createChapterLead(await chapterFor('Italy'), {
+      isAdmin: true,
+      email: globalAdminEmail(402),
+    })
+    await renderApp(<OpportunitiesPage />, { as: both })
+    expect(await screen.findByText('Nothing here right now')).toBeInTheDocument()
+  })
+
   it('says so when there is nothing', async () => {
     await prisma.opportunity.deleteMany()
     await renderApp(<OpportunitiesPage />, { as: lead })
@@ -340,6 +351,61 @@ describe('a note', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save note and link' }))
     const answers = screen.getByRole('list', { name: 'Answers' })
     expect(await within(answers).findByText('A long note')).toBeInTheDocument()
+  })
+})
+
+describe('changing an answer on the page', () => {
+  const answering = async (title: string) => {
+    const o = await forCountry('Ireland', { title })
+    const answer = { opportunityId: o.id, chapterId: ireland.id } as const
+    const current = async () =>
+      (await clientAs(deputy).opportunities.getById({ id: o.id })).responses[0]
+    await clientAs(lead).opportunities.answer({
+      ...answer,
+      basedOn: null,
+      status: 'DOING',
+      note: 'Old note',
+    })
+    await renderApp(page(o.id), { as: lead })
+    await screen.findByLabelText('Note for other chapters')
+    return { answer, current }
+  }
+
+  it("saves a link without undoing a colleague's change to the note", async () => {
+    const { answer, current } = await answering('Two fields')
+    const link = screen.getByLabelText('Link to what you sent')
+    await userEvent.type(link, 'https://example.org/sent')
+    const { id: basedOn } = await current()
+    await clientAs(deputy).opportunities.answer({
+      ...answer,
+      basedOn,
+      status: 'DOING',
+      note: 'New note',
+    })
+    await act(() => queryClient.refetchQueries({ queryKey: orpc.opportunities.key() }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Note for other chapters')).toHaveValue('New note'),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save note and link' }))
+    await screen.findByText('Your answer is saved')
+    expect(await current()).toMatchObject({ note: 'New note', link: 'https://example.org/sent' })
+  })
+
+  it('saves what was typed along with a new status, and can go back from the region', async () => {
+    const { current } = await answering('Both at once')
+    await userEvent.click(screen.getByRole('button', { name: /^Doing it with our region/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^We're doing this/ }))
+    await screen.findByRole('button', { name: /^Doing it with our region/ })
+    expect(await current()).toMatchObject({ status: 'DOING', note: 'Old note' })
+    await userEvent.type(screen.getByLabelText('Link to what you sent'), 'https://example.org/sent')
+    await userEvent.click(screen.getByRole('button', { name: /^Mark as done/ }))
+    await waitFor(async () =>
+      expect(await current()).toMatchObject({
+        status: 'DONE',
+        note: 'Old note',
+        link: 'https://example.org/sent',
+      }),
+    )
   })
 })
 
