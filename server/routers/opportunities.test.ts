@@ -114,7 +114,7 @@ describe('who may use opportunities', () => {
   it('lets only global admins add and edit them', async () => {
     const id = await add()
     await expect(lead.admin.opportunities.create(consultation)).rejects.toMatchObject(forbidden)
-    const file = JSON.stringify({ version: 1, opportunities: [] })
+    const file = JSON.stringify({ version: 2, opportunities: [] })
     await expect(lead.admin.opportunities.previewImport({ file })).rejects.toMatchObject(forbidden)
     await expect(lead.admin.opportunities.runImport({ file })).rejects.toMatchObject(forbidden)
     await expect(lead.admin.opportunities.update({ id, title: 'Mine' })).rejects.toMatchObject(

@@ -97,4 +97,8 @@ export const FIELD_LABELS: Record<string, string> = {
   eventStart: 'Event starts',
   eventEnd: 'Event ends',
   outcomeNote: 'What came of it',
+  accessPoints: 'Ways in',
+  noGuideNeeded: 'Needs no guide',
+  sharedDraftPlanned: 'PauseAI is writing a draft',
+  sharedDraftUrl: 'Link to the shared draft',
 }

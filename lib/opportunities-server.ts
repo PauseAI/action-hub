@@ -156,7 +156,10 @@ export async function insertOpportunity(
   tx: Tx,
   fields: OpportunityFields,
   by: Author,
-  extra: { importedAt?: Date; updatedAt?: Date } = {},
+  extra: Pick<
+    Prisma.OpportunityUncheckedCreateInput,
+    'importedAt' | 'updatedAt' | 'createdAt' | 'confirmedAt'
+  > = {},
 ) {
   const codes = await countryCodes(tx, fields.countries)
   return tx.opportunity.create({

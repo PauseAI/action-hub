@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import type { Prisma } from '@/generated/prisma/client'
 import {
+  AccessPoint,
   OpportunityImportance,
   OpportunityLevel,
   OpportunitySource,
@@ -9,9 +10,9 @@ import {
   OpportunityType,
 } from '@/generated/prisma/enums'
 import { logger } from './logger'
-import { TYPE_LABELS } from './opportunity-labels'
+import { ACCESS_POINT_LABELS, TYPE_LABELS } from './opportunity-labels'
 import {
-  countryCodes,
+  chapterNamed,
   insertOpportunity,
   NEWEST_FIRST,
   OpportunitySchema,
@@ -19,6 +20,7 @@ import {
   problemWith,
 } from './opportunities-server'
 import { prisma } from './prisma'
+import { isHttpUrl } from './url'
 
 type Tx = Prisma.TransactionClient
 
@@ -26,12 +28,18 @@ type Tx = Prisma.TransactionClient
 const option = <T extends z.ZodType>(values: T) =>
   z.preprocess((v) => (typeof v === 'string' ? v.toUpperCase() : v), values)
 
-const TYPE_BY_LABEL = new Map(
-  Object.entries(TYPE_LABELS).map(([type, label]) => [label.toLowerCase(), type]),
-)
-const GLOBAL = 'PauseAI Global'
+/** Reads an option given by its label, such as "Conference or summit", as the database's. */
+function labelled<T extends Record<string, string>>(values: T, labels: Record<string, string>) {
+  const byLabel = new Map(
+    Object.entries(labels).map(([value, label]) => [label.toLowerCase(), value]),
+  )
+  return z.preprocess(
+    (v) => (typeof v === 'string' ? byLabel.get(v.trim().toLowerCase()) : v),
+    z.enum(values, `Must be one of: ${Object.values(labels).join(', ')}`),
+  )
+}
 
-/** One opportunity in the file: format version 1. A field left out is blank. */
+/** One opportunity in the file: format version 2. A field left out is blank. */
 const EntrySchema = z.strictObject({
   externalRef: z.string().trim().min(1),
   title: z.string(),
@@ -39,10 +47,7 @@ const EntrySchema = z.strictObject({
   suggestedAction: z.string().nullable().default(null),
   guide: z.string().nullable().default(null),
   sourceUrl: z.string().nullable().default(null),
-  type: z.preprocess(
-    (v) => (typeof v === 'string' ? TYPE_BY_LABEL.get(v.trim().toLowerCase()) : v),
-    z.enum(OpportunityType, `Must be one of: ${Object.values(TYPE_LABELS).join(', ')}`),
-  ),
+  type: labelled(OpportunityType, TYPE_LABELS),
   importance: option(z.enum(OpportunityImportance)),
   level: option(z.enum(OpportunityLevel)),
   allChapters: z.boolean(),
@@ -51,6 +56,12 @@ const EntrySchema = z.strictObject({
   eventStart: z.string().nullable().default(null),
   eventEnd: z.string().nullable().default(null),
   outcomeNote: z.string().nullable().default(null),
+  accessPoints: z.array(labelled(AccessPoint, ACCESS_POINT_LABELS)).default([]),
+  noGuideNeeded: z.boolean().default(false),
+  sharedDraftPlanned: z.boolean().default(false),
+  sharedDraftUrl: z.string().nullable().default(null),
+  /** When the old list first had it, so that it does not show as new here. */
+  addedOn: z.iso.date('Give the date as yyyy-mm-dd').nullable().default(null),
   source: option(z.enum(OpportunitySource)),
   answers: z
     .array(
@@ -59,6 +70,12 @@ const EntrySchema = z.strictObject({
         chapter: z.string(),
         status: option(z.enum(OpportunityStatus).exclude(['WITHDRAWN'])),
         note: z.string().trim().max(2000).nullish(),
+        link: z
+          .string()
+          .trim()
+          .max(2000)
+          .refine(isHttpUrl, 'Give the full link, starting with https://')
+          .nullish(),
       }),
     )
     .default([]),
@@ -67,7 +84,7 @@ const EntrySchema = z.strictObject({
 })
 type Entry = z.output<typeof EntrySchema>
 
-const FileSchema = z.object({ version: z.literal(1), opportunities: z.array(z.unknown()) })
+const FileSchema = z.object({ version: z.literal(2), opportunities: z.array(z.unknown()) })
 
 export type ImportedEntry = {
   externalRef: string | null
@@ -92,7 +109,7 @@ function parseFile(text: string): unknown[] {
   const file = FileSchema.safeParse(json)
   if (!file.success) {
     throw new ORPCError('BAD_REQUEST', {
-      message: 'That file is not an opportunities export: it needs version 1 and opportunities',
+      message: 'That file is not an opportunities export: it needs version 2 and opportunities',
     })
   }
   return file.data.opportunities
@@ -106,16 +123,11 @@ async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers
   const added: string[] = []
   const notes: string[] = []
   const seen = new Set<number | null>()
-  for (const { chapter: name, status, note } of answers) {
-    let nationalChapterId: number | null = null
-    if (name.trim().toLowerCase() !== GLOBAL.toLowerCase()) {
-      const [country] = await countryCodes(tx, [name]).catch(() => [])
-      const chapter = country && (await tx.nationalChapter.findUnique({ where: { country } }))
-      if (!chapter) {
-        notes.push(`No chapter for the answer from ${name}`)
-        continue
-      }
-      nationalChapterId = chapter.id
+  for (const { chapter: name, status, note, link } of answers) {
+    const nationalChapterId = await chapterNamed(tx, name)
+    if (nationalChapterId === undefined) {
+      notes.push(`No chapter for the answer from ${name}`)
+      continue
     }
     const answer = { opportunityId, nationalChapterId }
     if (seen.has(nationalChapterId)) {
@@ -125,12 +137,16 @@ async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers
     seen.add(nationalChapterId)
     const latest = await tx.opportunityResponse.findFirst({ where: answer, orderBy: NEWEST_FIRST })
     if (latest) {
-      if (latest.status !== status || latest.note !== (note || null)) {
+      if (
+        latest.status !== status ||
+        latest.note !== (note || null) ||
+        latest.link !== (link ?? null)
+      ) {
         notes.push(`The answer here from ${name} differs, and stays`)
       }
       continue
     }
-    await tx.opportunityResponse.create({ data: { ...answer, status, note: note || null } })
+    await tx.opportunityResponse.create({ data: { ...answer, status, note: note || null, link } })
     added.push(name)
   }
   return { answersAdded: added, notes }
@@ -139,7 +155,7 @@ async function addAnswers(tx: Tx, opportunityId: number, answers: Entry['answers
 /** Adds or updates one entry within `tx`. */
 async function importEntry(
   tx: Tx,
-  { answers, unassignedStatus, source, ...entry }: Entry,
+  { answers, unassignedStatus, source, addedOn, ...entry }: Entry,
   importerId: number,
 ): Promise<ImportedEntry> {
   // Checked whole first, so that a problem names its field.
@@ -171,7 +187,9 @@ async function importEntry(
     }
   } else {
     const by = { source, createdById: importerId }
-    id = (await insertOpportunity(tx, parsed.data, by, stamp)).id
+    const added = addedOn ? new Date(addedOn) : now
+    const dates = { ...stamp, createdAt: added, confirmedAt: added }
+    id = (await insertOpportunity(tx, parsed.data, by, dates)).id
     result = 'added'
   }
   return {

@@ -40,7 +40,7 @@ describe('importing opportunities', () => {
   it('shows what a file would do, then does it', async () => {
     await renderApp(<ImportOpportunitiesPage />, { as: admin })
     await upload({
-      version: 1,
+      version: 2,
       opportunities: [
         entry('1', { answers: [{ chapter: 'Ireland', status: 'doing' }] }),
         entry('2', { unassignedStatus: 'In progress' }),
@@ -64,12 +64,12 @@ describe('importing opportunities', () => {
   it('says what differs in an update, and when there is nothing to import', async () => {
     await renderApp(<ImportOpportunitiesPage />, { as: admin })
     const again = [entry('1'), entry('2')]
-    await upload({ version: 1, opportunities: again })
+    await upload({ version: 2, opportunities: again })
     expect(await section('No change (2)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Nothing to import' })).toBeDisabled()
 
     await upload({
-      version: 1,
+      version: 2,
       opportunities: [entry('1', { title: 'Renamed', actionDeadline: '2030-01-01' })],
     })
     const updated = await section('Will be updated (1)')
@@ -90,11 +90,11 @@ describe('importing opportunities', () => {
     fireEvent.change(screen.getByLabelText('Export file (JSON)'), { target: { files: [] } })
   })
 
-  it('is for global admins only', async () => {
+  it('is not for chapters', async () => {
     const lead = await createChapterLead(await chapterFor('France'))
     await renderApp(<ImportOpportunitiesPage />, { as: lead })
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=global-admin-only'),
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
     )
   })
 })

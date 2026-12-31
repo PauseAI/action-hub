@@ -10,7 +10,7 @@ import FormLabel from '@/components/FormLabel'
 import { H1, H2, H3 } from '@/components/Heading'
 import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
-import { useRequireAdmin } from '@/lib/hooks/auth'
+import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { LONGER_FIELDS } from '@/lib/input-limits'
 import { FIELD_LABELS } from '@/lib/opportunity-labels'
 import { orpc } from '@/lib/orpc'
@@ -66,7 +66,7 @@ function Entries({ id, title, entries }: { id: string; title: string; entries: E
 
 /** Uploads an opportunities file, shows what importing it would do, and imports it once told to. */
 export default function ImportOpportunitiesPage() {
-  const { user, loading } = useRequireAdmin()
+  const { user, loading } = useRequireOpportunityManager()
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [file, setFile] = useState('')
@@ -85,7 +85,7 @@ export default function ImportOpportunitiesPage() {
     },
     onError,
   })
-  if (loading || !user?.isAdmin) return <PageLoading />
+  if (loading || !user) return <PageLoading />
 
   async function choose(chosen: File | undefined) {
     preview.reset()

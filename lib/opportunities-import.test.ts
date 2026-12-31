@@ -26,7 +26,7 @@ const entry = (
   ...overrides,
 })
 
-const file = (...opportunities: unknown[]) => JSON.stringify({ version: 1, opportunities })
+const file = (...opportunities: unknown[]) => JSON.stringify({ version: 2, opportunities })
 const dryRun = (...entries: unknown[]) => importOpportunities(file(...entries), adminId, true)
 const run = (...entries: unknown[]) => importOpportunities(file(...entries), adminId, false)
 const stored = (externalRef: string) =>
@@ -48,8 +48,18 @@ describe('importing opportunities', () => {
       eventStart: '2027-03-01',
       eventEnd: null,
       outcomeNote: null,
+      accessPoints: ['UN system', 'eu institutions'],
+      noGuideNeeded: true,
+      sharedDraftPlanned: true,
+      sharedDraftUrl: 'https://example.org/draft',
+      addedOn: '2026-11-20',
       answers: [
-        { chapter: 'Ireland', status: 'doing', note: 'Drafting with a partner' },
+        {
+          chapter: 'Ireland',
+          status: 'doing_regional',
+          note: 'Drafting with a partner',
+          link: 'https://example.org/sent',
+        },
         { chapter: 'PauseAI Global', status: 'not_for_us' },
       ],
       unassignedStatus: null,
@@ -72,9 +82,20 @@ describe('importing opportunities', () => {
       source: 'SCAN',
       createdById: adminId,
       actionDeadline: new Date('2027-02-12'),
+      accessPoints: ['EU', 'UN'],
+      noGuideNeeded: true,
+      sharedDraftPlanned: true,
+      sharedDraftUrl: 'https://example.org/draft',
+      createdAt: new Date('2026-11-20'),
+      confirmedAt: new Date('2026-11-20'),
       countries: [{ countryCode: 'Ireland' }, { countryCode: 'UK' }],
       responses: [
-        { nationalChapterId: ireland.id, status: 'DOING', note: 'Drafting with a partner' },
+        {
+          nationalChapterId: ireland.id,
+          status: 'DOING_REGIONAL',
+          note: 'Drafting with a partner',
+          link: 'https://example.org/sent',
+        },
         { nationalChapterId: null, status: 'NOT_FOR_US', respondedById: null },
       ],
     })
@@ -212,6 +233,8 @@ describe('importing opportunities', () => {
       entry({ actionDeadline: '12 February' }),
       entry({ countries: [] }),
       entry({ deadline: '2027-01-01' }),
+      entry({ accessPoints: ['The Moon'] }),
+      entry({ answers: [{ chapter: 'Ireland', status: 'doing', link: 'by email' }] }),
       twice,
       { ...twice, title: 'Second' },
       'not an entry',
@@ -222,6 +245,8 @@ describe('importing opportunities', () => {
       ['problem', [expect.stringMatching(/^actionDeadline: /)]],
       ['problem', [expect.stringMatching(/^countries: Choose a country/)]],
       ['problem', [expect.stringContaining('"deadline"')]],
+      ['problem', [expect.stringMatching(/^accessPoints\.0: Must be one of/)]],
+      ['problem', [expect.stringMatching(/^answers\.0\.link: /)]],
       ['added', []],
       ['problem', ['externalRef: Used by an earlier entry in this file']],
       ['problem', [expect.any(String)]],
@@ -240,7 +265,7 @@ describe('importing opportunities', () => {
   })
 
   it('refuses a file that is not an export', async () => {
-    for (const text of ['not json', '[]', JSON.stringify({ version: 2, opportunities: [] })]) {
+    for (const text of ['not json', '[]', JSON.stringify({ version: 1, opportunities: [] })]) {
       await expect(importOpportunities(text, adminId, true)).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       })

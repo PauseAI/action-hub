@@ -188,7 +188,7 @@ test.describe('Opportunities', () => {
     await adminPage.getByLabel('Export file (JSON)').setInputFiles({
       name: 'export.json',
       mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ version: 1, opportunities })),
+      buffer: Buffer.from(JSON.stringify({ version: 2, opportunities })),
     })
     await expect(adminPage.getByRole('region', { name: 'Will be added (1)' })).toContainText(
       title,
