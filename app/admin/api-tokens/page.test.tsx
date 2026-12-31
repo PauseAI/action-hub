@@ -30,7 +30,11 @@ describe('API tokens page', () => {
     )
     // Ticked by mistake, then unticked.
     for (let i = 0; i < 2; i++) {
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Add and update opportunities' }))
+      await userEvent.click(
+        screen.getByRole('checkbox', {
+          name: 'Add and update opportunities, and record chapters’ answers',
+        }),
+      )
     }
     await pick('Expires after', 'Never')
     await userEvent.click(create)
@@ -116,7 +120,7 @@ describe('API tokens page', () => {
     await screen.findByText('You have no tokens.')
     expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([
       'List and read opportunities',
-      'Add and update opportunities',
+      'Add and update opportunities, and record chapters’ answers',
     ])
   })
 

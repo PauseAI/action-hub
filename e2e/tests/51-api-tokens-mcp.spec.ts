@@ -85,7 +85,10 @@ test.describe('API tokens and the MCP server', () => {
     const title = `Hearing on ${fake.projectTitle()}`
     await adminPage.goto(`${baseUrl}/admin/api-tokens`)
     await adminPage.getByLabel('Name').fill(`Scan ${title}`)
-    for (const scope of ['List and read opportunities', 'Add and update opportunities']) {
+    for (const scope of [
+      'List and read opportunities',
+      'Add and update opportunities, and record chapters’ answers',
+    ]) {
       await adminPage.getByLabel(scope).check({ force: true })
     }
     await adminPage.getByRole('button', { name: 'Create token' }).click()

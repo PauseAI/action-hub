@@ -10,7 +10,7 @@ import {
   SaveOpportunitySchema,
   updateOpportunity,
 } from '@/lib/opportunities-server'
-import { opportunityManagerProcedure } from '../../procedures'
+import { answerRecorderProcedure, opportunityManagerProcedure } from '../../procedures'
 
 export const adminOpportunitiesRouter = {
   create: opportunityManagerProcedure.input(OpportunitySchema).handler(({ input, context }) =>
@@ -34,7 +34,7 @@ export const adminOpportunitiesRouter = {
   ),
 
   /** Records an answer a chapter gave elsewhere, where it has none here. */
-  recordAnswer: opportunityManagerProcedure
+  recordAnswer: answerRecorderProcedure
     .input(RecordAnswerSchema)
     .handler(async ({ input, context }) => {
       await recordAnswer(input, context.volunteer.id)

@@ -210,9 +210,10 @@ export function createMcpServer(
             .filter(
               (o) =>
                 !code ||
-                o.allChapters ||
-                o.countries.length === 0 ||
-                o.countries.some((c) => c.code === code),
+                (!o.commentMoment &&
+                  (o.allChapters ||
+                    o.countries.length === 0 ||
+                    o.countries.some((c) => c.code === code))),
             )
             .map((o) => ({
               id: o.id,
@@ -267,7 +268,7 @@ export function createMcpServer(
       {
         description:
           'What needs work: guidesDue (urgent, with no guide), noDate (a date to look for), ' +
-          'missedDeadlines (the event is still ahead, so look for a later way in), suggestions ' +
+          'missedDeadlines (nobody is on it and the event is still ahead, so look for a later way in), suggestions ' +
           '(from chapters, for a person to confirm) and finishedUnanswered (nobody said what ' +
           'came of it).',
         inputSchema: {},
@@ -326,11 +327,15 @@ export function createMcpServer(
         annotations: { idempotentHint: true },
       },
       async (input) => {
-        const { id, outcome } = await api.admin.opportunities.save({
+        const { id, outcome, externalRef } = await api.admin.opportunities.save({
           ...input,
           basedOn: input.basedOn && new Date(input.basedOn),
         })
-        return text(`Opportunity ${id} ${outcome}`)
+        const kept = input.externalRef && externalRef !== input.externalRef.trim()
+        return text(
+          `Opportunity ${id} ${outcome}` +
+            (kept ? `. It keeps its reference, ${externalRef}: use that or the id next time.` : ''),
+        )
       },
     )
   }

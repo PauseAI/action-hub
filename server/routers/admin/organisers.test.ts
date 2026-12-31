@@ -180,6 +180,26 @@ describe('appointing organisers', () => {
     ])
   })
 
+  it('takes their API tokens with it, so none works again if they are reappointed', async () => {
+    const person = await createOrganiser(ireland)
+    const make = (as: Volunteer) =>
+      clientAs(as).admin.apiTokens.create({
+        name: 'Scan',
+        scopes: ['opportunities:read'],
+        expiresInDays: null,
+      })
+    await make(person)
+    await clientAs(admin).admin.organisers.remove({ volunteerId: person.id })
+    expect(await prisma.apiToken.count({ where: { volunteerId: person.id } })).toBe(0)
+
+    // A global admin's own tokens rest on more than this role.
+    const both = await createAdmin()
+    await clientAs(admin).admin.organisers.appoint({ volunteerId: both.id })
+    await make(both)
+    await clientAs(admin).admin.organisers.remove({ volunteerId: both.id })
+    expect(await prisma.apiToken.count({ where: { volunteerId: both.id } })).toBe(1)
+  })
+
   it('takes only an approved, confirmed volunteer', async () => {
     for (const overrides of [
       { approvalStatus: 'pending' as const },

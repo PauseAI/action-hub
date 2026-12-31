@@ -12,6 +12,7 @@ import {
 } from '@/generated/prisma/enums'
 import { fromDateInputValue, toDateInputValue } from './format-date'
 import { LONGER_FIELDS } from './input-limits'
+import { isCommentMoment } from './opportunities'
 import { prisma } from './prisma'
 import { isHttpUrl } from './url'
 
@@ -256,7 +257,12 @@ async function assertNewSource(tx: Tx, sourceUrl: string | null) {
 export async function saveOpportunity(
   { id, basedOn, allowSameSource, ...patch }: z.output<typeof SaveOpportunitySchema>,
   by: { source: OpportunitySource; createdById: number },
-): Promise<{ id: number; outcome: 'added' | 'updated' | 'unchanged' }> {
+): Promise<{
+  id: number
+  /** The reference it is listed by, which may not be the one sent. */
+  externalRef: string | null
+  outcome: 'added' | 'updated' | 'unchanged'
+}> {
   const externalRef = patch.externalRef?.trim()
   const find = () =>
     id !== undefined
@@ -265,10 +271,11 @@ export async function saveOpportunity(
         ? prisma.opportunity.findUnique({ where: { externalRef } })
         : null
   const update = async (listed: { id: number; externalRef: string | null }) => {
+    const kept = listed.externalRef ?? externalRef
     const { changed } = await updateOpportunity(
       listed.id,
       // The reference another scan finds it by stays.
-      { ...patch, externalRef: listed.externalRef ?? externalRef },
+      { ...patch, externalRef: kept },
       ({ updatedAt }) => {
         if (basedOn?.getTime() === updatedAt.getTime()) return
         throw new ORPCError('CONFLICT', {
@@ -278,7 +285,11 @@ export async function saveOpportunity(
         })
       },
     )
-    return { id: listed.id, outcome: changed ? ('updated' as const) : ('unchanged' as const) }
+    return {
+      id: listed.id,
+      externalRef: kept ?? null,
+      outcome: changed ? ('updated' as const) : ('unchanged' as const),
+    }
   }
   if (id === undefined && !externalRef) {
     throw new ORPCError('BAD_REQUEST', { message: 'Give the externalRef or the id' })
@@ -294,7 +305,7 @@ export async function saveOpportunity(
   }
   try {
     const added = await createOpportunity(parsed.data, by, { newSourceOnly: !allowSameSource })
-    return { ...added, outcome: 'added' }
+    return { ...added, externalRef: parsed.data.externalRef, outcome: 'added' }
   } catch (e) {
     // Another save of the same reference may have added it meanwhile.
     const added = await find()
@@ -386,6 +397,16 @@ export function recordAnswer(
     const nationalChapterId = await chapterNamed(tx, chapter)
     if (nationalChapterId === undefined) {
       throw new ORPCError('BAD_REQUEST', { message: `There is no chapter for ${chapter}` })
+    }
+    const opportunity = await tx.opportunity.findUniqueOrThrow({
+      where: { id: opportunityId },
+      include: { countries: true },
+    })
+    const hidden = isCommentMoment(opportunity) || opportunity.confirmedAt === null
+    if (nationalChapterId !== null && hidden) {
+      throw new ORPCError('BAD_REQUEST', {
+        message: 'Chapters cannot see that one, so none can have answered it',
+      })
     }
     const where = { opportunityId, nationalChapterId }
     if (await tx.opportunityResponse.count({ where })) {

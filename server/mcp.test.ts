@@ -305,11 +305,13 @@ describe('opportunities', () => {
     await make('Needs none', { actionDeadline: day(5), noGuideNeeded: true })
     await make('No date', {})
     await make('Missed', { actionDeadline: day(-3), eventStart: day(20) })
+    const met = await make('Met', { actionDeadline: day(-3), eventStart: day(20) })
     await make('Suggested', { confirmedAt: null })
+    await make('Written up', { eventStart: day(-3), outcomeNote: 'They replied' })
     await make('Silent', { eventStart: day(-3) })
     const answered = await make('Answered', { eventStart: day(-3) })
-    await prisma.opportunityResponse.create({
-      data: { opportunityId: answered.id, status: 'DONE' },
+    await prisma.opportunityResponse.createMany({
+      data: [answered, met].map((o) => ({ opportunityId: o.id, status: 'DONE' as const })),
     })
     const agent = await connect(await tokenFor(await createAdmin()))
     const work = read(await agent.callTool({ name: 'list_opportunity_work', arguments: {} }))
@@ -350,6 +352,16 @@ describe('opportunities', () => {
       expect(message(await record(nowhere))).toContain(`There is no chapter for ${nowhere}`)
     }
     expect((await record('Ireland', { status: 'WITHDRAWN' })).isError).toBe(true)
+    // What Ireland's lead could not open, nobody answers in their name.
+    for (const hidden of [
+      { type: 'MEDIA', level: 'GLOBAL', allChapters: false } as const,
+      { confirmedAt: null },
+    ]) {
+      const { id } = await createOpportunity(hidden)
+      const refused = await record('Ireland', { opportunityId: id })
+      expect(message(refused)).toContain('Chapters cannot see that one')
+      expect(message(await record('PauseAI Global', { opportunityId: id }))).toBe('Answer recorded')
+    }
     expect(
       await prisma.opportunityResponse.findMany({
         where: { opportunityId },
@@ -382,6 +394,10 @@ describe('opportunities', () => {
     const { updatedAt: basedOn } = read(await call('get_opportunity', { id }))
     expect(message(await call('save_opportunity', { id, basedOn, title: 'Renamed' }))).toBe(
       `Opportunity ${id} updated`,
+    )
+    const other = await call('save_opportunity', { id, externalRef: 'scan-b' })
+    expect(message(other)).toBe(
+      `Opportunity ${id} unchanged. It keeps its reference, scan-1: use that or the id next time.`,
     )
     await call('save_opportunity', {
       ...found,
@@ -421,7 +437,9 @@ describe('opportunities', () => {
     const global = await createOpportunity({ allChapters: false, level: 'GLOBAL' })
     const list = (country: string) =>
       agent.callTool({ name: 'list_opportunities', arguments: { country } })
+    const moment = await createOpportunity({ allChapters: false, level: 'GLOBAL', type: 'MEDIA' })
     const ids = read(await list('Ireland')).map((o: { id: number }) => o.id)
+    expect(ids).not.toContain(moment.id)
     expect(ids).toEqual(expect.arrayContaining([everyone.id, global.id]))
     const unknown = await list('Great Britain')
     expect(unknown.isError).toBe(true)

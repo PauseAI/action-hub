@@ -489,9 +489,12 @@ describe('saving from a scan', () => {
     expect(outcome).toBe('added')
     expect(await prisma.opportunity.findUnique({ where: { id } })).toMatchObject({ source: 'SCAN' })
     const byRef = { externalRef: found.externalRef, basedOn: await version(id) }
-    expect(await save({ ...byRef, title: 'New title' })).toEqual({ id, outcome: 'updated' })
+    expect(await save({ ...byRef, title: 'New title' })).toMatchObject({ id, outcome: 'updated' })
     const byId = { id, basedOn: await version(id) }
-    expect(await save({ ...byId, actionDeadline: inDays(4) })).toEqual({ id, outcome: 'updated' })
+    expect(await save({ ...byId, actionDeadline: inDays(4) })).toMatchObject({
+      id,
+      outcome: 'updated',
+    })
     expect(await admin.opportunities.getById({ id })).toMatchObject({
       title: 'New title',
       suggestedAction: 'Write in',
@@ -532,7 +535,7 @@ describe('saving from a scan', () => {
     const found = scanned({ countries: ['France', 'Ireland'], actionDeadline: inDays(3) })
     const { id } = await save(found)
     const before = await prisma.opportunity.findUniqueOrThrow({ where: { id } })
-    expect(await save({ ...found, countries: ['Ireland', 'France'] })).toEqual({
+    expect(await save({ ...found, countries: ['Ireland', 'France'] })).toMatchObject({
       id,
       outcome: 'unchanged',
     })
