@@ -94,7 +94,7 @@ describe('importing opportunities', () => {
     const lead = await createChapterLead(await chapterFor('France'))
     await renderApp(<ImportOpportunitiesPage />, { as: lead })
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
+      expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=opportunities'),
     )
   })
 })
