@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { logger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { assertNotMergedAway } from '@/lib/account-merge'
+import { tellEnded } from '@/lib/claude-notices'
 import { SUSPENDED_MESSAGE } from '@/lib/suspension'
 import { chapterCarers } from '@/lib/chapter-access-server'
 import {
@@ -398,7 +399,10 @@ export const authRouter = {
 
   logoutOtherSessions: authedProcedure.handler(async ({ context }) => {
     if (!context.token) throw new ORPCError('UNAUTHORIZED')
-    await revokeAccess(context.volunteer.id, { keepHash: hashToken(context.token) })
+    const { claude } = await revokeAccess(context.volunteer.id, {
+      keepHash: hashToken(context.token),
+    })
+    await tellEnded(claude, 'You signed out of your other devices, which includes Claude.')
     return { message: 'Signed out of all other sessions' }
   }),
 
@@ -480,7 +484,8 @@ export const authRouter = {
           updatedAt: new Date(),
         },
       })
-      await revokeAccess(context.volunteer.id)
+      const { claude } = await revokeAccess(context.volunteer.id)
+      await tellEnded(claude, 'Your password was changed, which signs out everything.')
       const token = await createSession(context.volunteer.id)
       return { message: 'Password changed successfully', token }
     }),
@@ -624,7 +629,8 @@ export const authRouter = {
         updatedAt: new Date(),
       },
     })
-    await revokeAccess(tokenRecord.volunteerId)
+    const { claude } = await revokeAccess(tokenRecord.volunteerId)
+    await tellEnded(claude, 'Your password was reset, which signs out everything.')
     await prisma.passwordResetToken.update({
       where: { id: tokenRecord.id },
       data: { usedAt: new Date() },

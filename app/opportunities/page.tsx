@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
 import Button from '@/components/Button'
+import ClaudeEndingNotice from '@/components/ClaudeEndingNotice'
 import EmptyState from '@/components/EmptyState'
 import FilterDropdown from '@/components/FilterDropdown'
 import { H1, H2, H3 } from '@/components/Heading'
@@ -134,10 +135,14 @@ function Opportunities({ user }: { user: User }) {
 
   return (
     <main className="container py-5 pb-15">
+      {canManageOpportunities(user) && <ClaudeEndingNotice />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
         {manages && (
           <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/connect-claude" variant="secondary">
+              Connect Claude
+            </Button>
             <Button href="/opportunities/import" variant="secondary">
               Import
             </Button>

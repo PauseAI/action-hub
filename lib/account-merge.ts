@@ -61,6 +61,7 @@ export const MERGE_REFERENCES = {
   'contact_messages.to_volunteer_id': 'move',
   'contact_requests.from_volunteer_id': 'move',
   'contact_requests.to_volunteer_id': 'move',
+  'claude_connections.volunteer_id': 'delete',
   'coordinators.appointed_by_id': 'move',
   'coordinators.volunteer_id': 'refuse',
   'global_roles.appointed_by_id': 'move',

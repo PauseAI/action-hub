@@ -293,6 +293,17 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.chapterAuditEvent.create({
       data: { action: 'LEAD_APPOINTED', actorId: other.id, targetVolunteerId: who.id },
     }),
+  'ClaudeConnection.volunteer': (who) =>
+    prisma.claudeConnection.create({
+      data: {
+        volunteerId: who.id,
+        scopes: ['opportunities:read'],
+        codeHash: `c${nextSeq()}`,
+        codeExpiresAt: new Date(),
+        codeChallenge: 'challenge',
+        approvedUntil: new Date(),
+      },
+    }),
   'ChapterDeputy.volunteer': async (who) =>
     prisma.chapterDeputy.create({
       data: { nationalChapterId: (await createChapter()).id, volunteerId: who.id },

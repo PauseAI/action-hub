@@ -56,6 +56,7 @@ export const EXPORTED_LINKS: readonly string[] = [
   'CallResponse.volunteer',
   'ChapterAuditEvent.targetVolunteer',
   'ChapterDeputy.volunteer',
+  'ClaudeConnection.volunteer',
   'Coordinator.volunteer',
   'GlobalRole.volunteer',
   'OnboardingCall.host',
@@ -164,6 +165,15 @@ export const SECRET_FIELDS: Readonly<Record<string, readonly string[]>> = {
   AdminInvite: ['inviteToken'],
   AnonymisedEmail: ['emailHash'],
   ApiToken: ['tokenHash'],
+  ClaudeConnection: [
+    'codeHash',
+    'codeChallenge',
+    'accessTokenHash',
+    'familyHash',
+    'refreshTokenHash',
+    'spentRefreshHash',
+    'renewalSalt',
+  ],
   EmailSuppression: ['emailHash'],
   EmailVerificationToken: ['token'],
   ExperimentalOutreachLoginToken: ['tokenHash'],
@@ -178,7 +188,9 @@ export const SECRET_FIELDS: Readonly<Record<string, readonly string[]>> = {
 }
 
 /** Columns whose names look secret but hold nothing that is: exported as they are. */
-export const PLAIN_FIELDS: Readonly<Record<string, readonly string[]>> = {}
+export const PLAIN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  ClaudeConnection: ['codeExpiresAt'],
+}
 
 const SECRET_LOOKING = /token|hash|password|secret|key|code|otp/i
 const PERSON_ID = /^(v|.+V)olunteerId$/

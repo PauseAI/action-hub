@@ -92,7 +92,7 @@ describe('MCP endpoint', () => {
     const admin = await createAdmin()
     const missing = await post()
     expect(missing.status).toBe(401)
-    expect(missing.headers.get('www-authenticate')).toBe('Bearer')
+    expect(missing.headers.get('www-authenticate')).toMatch(/^Bearer resource_metadata=/)
 
     expect((await post(`Bearer ${await createSession(admin.id)}`)).status).toBe(401)
     expect((await post('Bearer cat_unknown')).status).toBe(401)

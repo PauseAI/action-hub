@@ -2,6 +2,7 @@ import { randomBytes, pbkdf2Sync, timingSafeEqual, createHash } from 'crypto'
 import type { Prisma, Volunteer } from '@/generated/prisma/client'
 import { ORPCError } from '@orpc/server'
 import { prisma } from './prisma'
+import { tellEnded, usableConnections, type EndedConnection } from './claude-notices'
 import { SUSPENDED_MESSAGE } from './suspension'
 import { acceptChapterInvite } from './chapter-roles'
 import { env } from './env'
@@ -77,7 +78,7 @@ export async function deleteSession(token: string): Promise<void> {
   await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } })
 }
 
-type Db = Pick<Prisma.TransactionClient, 'session' | 'apiToken' | 'volunteer'>
+type Db = Pick<Prisma.TransactionClient, 'session' | 'apiToken' | 'claudeConnection' | 'volunteer'>
 
 /**
  * Ends every way an account is signed in: its sessions (all but `keepHash`, the hashed token
@@ -88,23 +89,28 @@ type Db = Pick<Prisma.TransactionClient, 'session' | 'apiToken' | 'volunteer'>
 export async function revokeAccess(
   volunteerId: number,
   { keepHash, db = prisma }: { keepHash?: string; db?: Db } = {},
-): Promise<{ sessions: number; apiTokens: number }> {
+): Promise<{ sessions: number; apiTokens: number; claude: EndedConnection[] }> {
   const now = new Date()
   const others = keepHash ? { tokenHash: { not: keepHash } } : {}
-  const [sessions, legacy, apiTokens] = await Promise.all([
+  const [sessions, legacy, apiTokens, claude] = await Promise.all([
     db.session.count({ where: { volunteerId, expiresAt: { gt: now }, ...others } }),
     db.volunteer.count({ where: { id: volunteerId, authTokenExpiresAt: { gt: now } } }),
     db.apiToken.count({
       where: { volunteerId, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     }),
+    db.claudeConnection.findMany({
+      where: { volunteerId, ...usableConnections(now) },
+      select: { id: true, volunteerId: true, createdAt: true },
+    }),
   ])
   await db.session.deleteMany({ where: { volunteerId, ...others } })
   await db.apiToken.deleteMany({ where: { volunteerId } })
+  await db.claudeConnection.deleteMany({ where: { volunteerId } })
   await db.volunteer.update({
     where: { id: volunteerId },
     data: { authToken: null, authTokenExpiresAt: null },
   })
-  return { sessions: sessions + legacy, apiTokens }
+  return { sessions: sessions + legacy, apiTokens, claude }
 }
 
 export async function getCurrentVolunteer(authorization: string | null | undefined) {
@@ -287,7 +293,8 @@ export async function isEntitledByAddress(volunteer: PromotionCandidate): Promis
 // before that proof grants anything, the password and sessions set up beforehand go.
 export async function revokeCredentials(volunteerId: number): Promise<void> {
   await prisma.volunteer.update({ where: { id: volunteerId }, data: { passwordHash: null } })
-  await revokeAccess(volunteerId)
+  const { claude } = await revokeAccess(volunteerId)
+  await tellEnded(claude, 'Your account was signed out when its address was confirmed.')
 }
 
 /**
