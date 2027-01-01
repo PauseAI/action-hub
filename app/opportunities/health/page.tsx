@@ -40,7 +40,7 @@ export default function OpportunityHealthPage() {
 
   const confirmed = list.data?.filter((o) => o.confirmedAt) ?? []
   // Someone who runs a chapter sees its list unless the address asks for the whole one.
-  const whole = user.access.role ? { as: 'global' } : {}
+  const whole: Record<string, string> = user.access.role ? { as: 'global' } : {}
   const counts = [
     ...CHECKS.map(({ title, filters }) => ({
       title,
