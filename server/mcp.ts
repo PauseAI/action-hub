@@ -6,7 +6,7 @@ import { authenticateApiToken, type ApiCaller } from '@/lib/api-tokens'
 import { BUG_CATEGORY_OPTIONS, BUG_STATUS_OPTIONS } from '@/lib/bug-report-labels'
 import { scopesOf, type ApiTokenScope } from '@/lib/api-token-scopes'
 import { loadAccess } from '@/lib/chapter-access-server'
-import { needsWork, todayUtc } from '@/lib/opportunities'
+import { concernsCountry, needsWork, todayUtc } from '@/lib/opportunities'
 import { countryCodes, RecordAnswerSchema, SaveOpportunitySchema } from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import { appRouter } from './router'
@@ -207,14 +207,7 @@ export function createMcpServer(
         const listed = await api.opportunities.list({ past })
         return opportunitiesText(
           listed
-            .filter(
-              (o) =>
-                !code ||
-                (!o.commentMoment &&
-                  (o.allChapters ||
-                    o.countries.length === 0 ||
-                    o.countries.some((c) => c.code === code))),
-            )
+            .filter((o) => !code || concernsCountry(o, code))
             .map((o) => ({
               id: o.id,
               externalRef: o.externalRef,

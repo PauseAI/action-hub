@@ -33,6 +33,26 @@ export const isCommentMoment = (
 ): boolean =>
   o.type === 'MEDIA' && o.level === 'GLOBAL' && !o.allChapters && o.countries.length === 0
 
+/**
+ * Whether a chapter in a country could act on it: one that names it, is for every chapter, or
+ * names no country and so is open to all.
+ */
+export const concernsCountry = (
+  o: Pick<Ruled, 'type' | 'level' | 'allChapters'> & { countries: readonly { code: string }[] },
+  code: string,
+): boolean =>
+  !isCommentMoment(o) &&
+  (o.allChapters || o.countries.length === 0 || o.countries.some((c) => c.code === code))
+
+/** Who it is for, as names to read. */
+export const placesOf = (o: {
+  allChapters: boolean
+  countries: readonly { name: string }[]
+}): string[] => {
+  const places = [...(o.allChapters ? ['All chapters'] : []), ...o.countries.map((c) => c.name)]
+  return places.length > 0 ? places : ['PauseAI Global']
+}
+
 /** Whether only the event still counts: a comment can be made once the pitch date has gone. */
 const pitchGone = (o: Ruled, today: string) =>
   isCommentMoment(o) &&

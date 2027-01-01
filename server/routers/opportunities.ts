@@ -34,7 +34,7 @@ const ANSWERED_BY = {
 
 const INCLUDE = {
   countries: {
-    select: { country: { select: { code: true, name: true } } },
+    select: { country: { select: { code: true, name: true, region: true } } },
     orderBy: { country: { name: 'asc' } },
   },
   // Each chapter's latest only.
@@ -104,6 +104,7 @@ function present(o: Row, country: string | null) {
     outcomeNote: o.outcomeNote,
     source: o.source,
     externalRef: o.externalRef,
+    createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     relevance,
     /** Every chapter's current answer, PauseAI Global's first. */

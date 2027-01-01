@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams, usePathname } from 'next/navigation'
 
-function useSetParam() {
+/** A setter for any one search param of the address; blank takes it away. */
+export function useSetParam() {
   // Deliberately depends on nothing: the setter must keep a stable identity for the
   // life of the component. Directory pages list it (via setPageParam) in the deps of
   // their "reset to page 1 when a filter changes" effect — a setter that churned on
@@ -74,6 +75,16 @@ export function useUrlSearchInput(
     },
     [key, pathname],
   )
+
+  // Follows a change made elsewhere, such as a link to the plain page. While someone types,
+  // `urlValue` can trail the address, which already holds what they typed.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const live = new URLSearchParams(window.location.search).get(key) ?? ''
+      if (live === urlValue) setInputState(urlValue)
+    })
+    return () => clearTimeout(t)
+  }, [key, urlValue])
 
   // Debounces the query, and follows the URL when back/forward changes it.
   useEffect(() => {

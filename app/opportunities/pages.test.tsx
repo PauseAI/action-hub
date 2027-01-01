@@ -60,6 +60,12 @@ const editPage = (id: number | string) => (
   <EditOpportunityPage params={Promise.resolve({ id: `${id}` })} />
 )
 
+/** Chooses an option of one of the list's dropdowns. */
+const pick = async (dropdown: string, option: string) => {
+  await userEvent.click(screen.getByRole('button', { name: dropdown }))
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
 describe('the list', () => {
   it("puts a lead's own country first, and folds other countries away", async () => {
     await forCountry('Ireland', { title: 'Irish consultation', actionDeadline: inDays(3) })
@@ -130,16 +136,15 @@ describe('the list', () => {
       'Most urgent and important first',
     )
     expect(screen.getByRole('link', { name: 'Add an opportunity' })).toBeInTheDocument()
-    const show = async (option: string) => {
-      await userEvent.click(screen.getByRole('button', { name: 'Show' }))
-      await userEvent.click(await screen.findByRole('option', { name: option }))
-    }
-    await show('Urgent, nobody on it')
+    await pick('Urgency', 'Urgent')
+    await pick("Who's on it", 'Nobody yet')
     expect(await card('Free and due')).toBeInTheDocument()
     for (const title of ['Free, far off', 'Taken']) {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument()
     }
-    await show('Past')
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.queryByRole('list', { name: 'Filters on' })).not.toBeInTheDocument()
+    await pick('Show', 'Past')
     const over = await card('Over')
     expect(over.closest('section')).toHaveAccessibleName('Latest first')
     expect(within(over).getByText('Nobody took this on')).toBeInTheDocument()
@@ -214,6 +219,7 @@ describe('the list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'See it as' }))
     await userEvent.click(await screen.findByRole('option', { name: 'PauseAI Global' }))
     const all = await card('Spanish hearing')
+    await userEvent.click(within(all).getByRole('button', { name: /^More about/ }))
     expect(all.closest('section')).toHaveAccessibleName('Most urgent and important first')
     expect(
       within(all)
@@ -237,6 +243,155 @@ describe('the list', () => {
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
     )
+  })
+})
+
+describe('finding one in the list', () => {
+  const shown = () => screen.queryAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+
+  beforeEach(async () => {
+    await prisma.opportunity.deleteMany()
+    const taken = await forCountry('France', {
+      title: 'French summit',
+      type: 'CONFERENCE',
+      actionDeadline: inDays(40),
+      createdAt: new Date('2020-01-01'),
+    })
+    await prisma.opportunityResponse.createMany({
+      data: [
+        { opportunityId: taken.id, status: 'DOING' },
+        { opportunityId: taken.id, nationalChapterId: ireland.id, status: 'DONE' },
+      ],
+    })
+    await createOpportunity({
+      title: 'UN survey',
+      allChapters: false,
+      level: 'GLOBAL',
+      summary: 'The survey asks about safety',
+      importance: 'HIGH',
+      countries: {
+        create: ['Ireland', 'France', 'Spain', 'Italy'].map((countryCode) => ({ countryCode })),
+      },
+    } as Parameters<typeof createOpportunity>[0])
+    await forCountry('Ireland', { title: 'Irish vote', type: 'ELECTION' })
+  })
+
+  it('narrows a compact list, says how many match, and clears in one press', async () => {
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    const summit = await card('French summit')
+    expect(screen.getByText('3 opportunities')).toBeInTheDocument()
+    expect(within(summit).getByText('Doing: PauseAI Global. Done: Ireland')).toBeInTheDocument()
+    expect(within(summit).getByText(/^Act by/)).toBeInTheDocument()
+    const survey = await card('UN survey')
+    expect(within(survey).getByText('France, Ireland and 2 more')).toBeInTheDocument()
+    expect(within(survey).getByText('Nobody yet')).toBeInTheDocument()
+    expect(within(survey).getByText('No date')).toBeInTheDocument()
+
+    // The rest is behind a click.
+    expect(within(survey).queryByText(/asks about safety/)).not.toBeInTheDocument()
+    expect(within(survey).queryByRole('group')).not.toBeInTheDocument()
+    await userEvent.click(within(survey).getByRole('button', { name: 'More about UN survey' }))
+    expect(within(survey).getByText(/asks about safety/)).toBeInTheDocument()
+    await userEvent.click(within(survey).getByRole('button', { name: /^We're doing this/ }))
+    expect(await within(survey).findByText('Doing: PauseAI Global')).toBeInTheDocument()
+    await userEvent.click(within(survey).getByRole('button', { name: 'Less about UN survey' }))
+    expect(within(survey).queryByText(/asks about safety/)).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'survey safety')
+    await waitFor(() => expect(shown()).toEqual(['UN survey']))
+    expect(screen.getByText('1 of 3 match')).toBeInTheDocument()
+    await pick('Type', 'Election')
+    expect(await screen.findByText('Nothing matches')).toBeInTheDocument()
+    expect(window.location.search).toBe('?q=survey+safety&type=ELECTION')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0])
+    await waitFor(() => expect(shown()).toHaveLength(3))
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('')
+    expect(window.location.search).toBe('')
+  })
+
+  it('sorts by next date and by newest', async () => {
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    expect(shown()[0]).toBe('UN survey')
+    await pick('Sort by', 'Next date')
+    expect(shown()[0]).toBe('French summit')
+    expect(screen.getByRole('region', { name: 'Soonest first' })).toBeInTheDocument()
+    await pick('Sort by', 'Newest added')
+    expect(shown().at(-1)).toBe('French summit')
+    expect(screen.getByRole('region', { name: 'Newest first' })).toBeInTheDocument()
+  })
+
+  it('opens as its address says, and is where an opportunity leads back to', async () => {
+    window.history.replaceState(null, '', '/opportunities?where=EUROPE&type=CONFERENCE')
+    const list = await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    expect(shown()).toEqual(['French summit'])
+    expect(screen.getByRole('button', { name: 'Filters (2)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Filters (2)' }))
+    expect(screen.getByRole('button', { name: 'Filters (2)' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Country or region' })).toHaveTextContent('Europe')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove filter: Type, Conference or summit' }),
+    )
+    expect(window.location.search).toBe('?where=EUROPE')
+    expect(shown()).toHaveLength(3)
+    list.unmount()
+    const o = await prisma.opportunity.findFirstOrThrow({ where: { title: 'French summit' } })
+    await renderApp(page(o.id), { as: admin })
+    expect(await screen.findByRole('link', { name: '← All opportunities' })).toHaveAttribute(
+      'href',
+      '/opportunities?where=EUROPE',
+    )
+  })
+
+  it("keeps a lead's groups, and opens other countries' when looking for something", async () => {
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    const own = await card('Irish vote')
+    expect(own.closest('section')).toHaveAccessibleName('For Ireland')
+    expect(screen.queryByRole('button', { name: 'Guide' })).not.toBeInTheDocument()
+    expect(screen.queryByText('French summit')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'summit')
+    expect((await card('French summit')).closest('section')).toHaveAccessibleName(
+      'For other countries and PauseAI Global',
+    )
+    expect(screen.queryByRole('button', { name: /for other countries/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Irish vote')).not.toBeInTheDocument()
+  })
+
+  it('shows everything again when the menu leads back to the plain list', async () => {
+    window.history.replaceState(null, '', '/opportunities?q=summit&type=CONFERENCE')
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    expect(shown()).toEqual(['French summit'])
+    // As a link to the page one is already on does: the address changes, the page stays.
+    act(() => navigation.push('/opportunities'))
+    await waitFor(() => expect(shown()).toHaveLength(3))
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('')
+  })
+
+  it("keeps a lead's own view when a link asks for PauseAI Global's", async () => {
+    window.history.replaceState(null, '', '/opportunities?as=global')
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    const own = await card('Irish vote')
+    expect(own.closest('section')).toHaveAccessibleName('For Ireland')
+    expect(within(own).getByRole('button', { name: /^We're doing this/ })).toBeInTheDocument()
+  })
+
+  it('finds by guide for whoever runs Opportunities', async () => {
+    await prisma.opportunity.updateMany({
+      where: { title: 'Irish vote' },
+      data: { guide: 'Steps' },
+    })
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('Irish vote')
+    await pick('Guide', 'Has a guide')
+    expect(shown()).toEqual(['Irish vote'])
   })
 })
 
