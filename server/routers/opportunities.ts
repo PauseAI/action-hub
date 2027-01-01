@@ -1,6 +1,8 @@
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
+import type { ApiTokenScope } from '@/lib/api-token-scopes'
 import { canAdminChapter, isStaff, type ChapterAccess } from '@/lib/chapter-access'
+import { usableConnections } from '@/lib/claude-notices'
 import {
   compareByDate,
   compareByLabel,
@@ -211,6 +213,48 @@ export const opportunitiesRouter = {
       })
       return versions.map(presentAnswer)
     }),
+
+  /**
+   * What the list cannot say about how Opportunities is going: the chapters whose country no
+   * current one names, and when each Claude or token that can add one last connected.
+   */
+  health: opportunityManagerProcedure.handler(async () => {
+    const now = new Date()
+    const canSave = { scopes: { has: 'opportunities:write' satisfies ApiTokenScope } }
+    const [all, chapters, connections, tokens] = await Promise.all([
+      load({ confirmedAt: { not: null } }, null),
+      prisma.nationalChapter.findMany({
+        select: { name: true, country: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.claudeConnection.findMany({
+        where: { ...canSave, ...usableConnections(now) },
+        select: { id: true, lastUsedAt: true, volunteer: { select: { name: true } } },
+        orderBy: { id: 'asc' },
+      }),
+      prisma.apiToken.findMany({
+        where: { ...canSave, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        select: { id: true, name: true, lastUsedAt: true },
+        orderBy: { id: 'asc' },
+      }),
+    ])
+    const named = new Set(all.filter((o) => !o.past).flatMap((o) => o.countries.map((c) => c.code)))
+    return {
+      idleChapters: chapters.filter((c) => !named.has(c.country)).map((c) => c.name),
+      scans: [
+        ...connections.map((c) => ({
+          key: `claude-${c.id}`,
+          name: `${c.volunteer.name}'s Claude`,
+          lastConnected: c.lastUsedAt,
+        })),
+        ...tokens.map((t) => ({
+          key: `token-${t.id}`,
+          name: `${t.name} (API token)`,
+          lastConnected: t.lastUsedAt,
+        })),
+      ],
+    }
+  }),
 
   /** Every suggestion waiting to be confirmed, oldest first, those whose date has gone included. */
   suggestions: opportunityManagerProcedure.handler(() => load({ confirmedAt: null }, null)),
