@@ -123,7 +123,12 @@ export default function OpportunitiesPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
         {canManageOpportunities(user) && (
-          <Button href="/opportunities/new">Add an opportunity</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/import" variant="secondary">
+              Import
+            </Button>
+            <Button href="/opportunities/new">Add an opportunity</Button>
+          </div>
         )}
       </div>
       <P className="text-text-light">

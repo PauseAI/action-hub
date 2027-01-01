@@ -461,11 +461,13 @@ test.describe('Work item scheduling and dependencies', () => {
     adminPage,
   }) => {
     const api = createApiClient(baseUrl, readAdminToken(baseUrl))
-    const projectId = await makeProject(api, { startDate: day('2027-07-05') })
+    // The tip leaves out the year when it is this one.
+    const year = new Date().getFullYear() + 1
+    const projectId = await makeProject(api, { startDate: day(`${year}-07-05`) })
     await addTask(api, projectId, {
       title: 'Tip me',
-      startDate: day('2027-07-06'),
-      deadline: day('2027-07-09'),
+      startDate: day(`${year}-07-06`),
+      deadline: day(`${year}-07-09`),
     })
 
     await adminPage.goto(`${baseUrl}/projects/${projectId}#timeline`)
@@ -477,8 +479,8 @@ test.describe('Work item scheduling and dependencies', () => {
     await expect(tip).toContainText('Tip me')
     await expect(tip).toContainText('To do')
     await expect(tip).toContainText('Unclaimed')
-    await expect(tip).toContainText('6 – 9 Jul 2027')
-    await expect(tip).toContainText('Deadline 9 Jul 2027')
+    await expect(tip).toContainText(`6 – 9 Jul ${year}`)
+    await expect(tip).toContainText(`Deadline 9 Jul ${year}`)
 
     // The tip sits beside the bar, inside the chart.
     const [tipBox, barBox] = [await tip.boundingBox(), await bar.boundingBox()]

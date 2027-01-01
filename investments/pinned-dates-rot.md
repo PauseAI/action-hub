@@ -13,3 +13,4 @@ Tests of anything compared to today take a fixed today (`vi.setSystemTime`) or u
 ## Hits
 
 - 2026-10-15: `task-dates-ui.test.tsx` failed the day its 17 Sept 2026 deadline passed
+- 2027-01-01: a gantt end-to-end test expected "6 – 9 Jul 2027", and the year is left out once it is the current one; it failed on every PR from New Year's Day

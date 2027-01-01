@@ -105,7 +105,9 @@ describe('what an organiser may not do', () => {
       'apiTokens.list',
       'apiTokens.revoke',
       'opportunities.create',
+      'opportunities.previewImport',
       'opportunities.recordAnswer',
+      'opportunities.runImport',
       'opportunities.save',
       'opportunities.update',
     ])

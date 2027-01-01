@@ -27,7 +27,7 @@ export const PERMISSIONS = {
   'opportunity.manage': {
     scope: 'global',
     summary:
-      'Add and edit opportunities, and see every one, comment moments and unconfirmed suggestions included',
+      'Add, edit and import opportunities, and see every one, comment moments and unconfirmed suggestions included',
   },
   'opportunity.answerForGlobal': {
     scope: 'global',
