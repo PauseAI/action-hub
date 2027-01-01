@@ -63,6 +63,9 @@ describe('country profiles', () => {
         code: 'NOT_FOUND',
       })
       expect(await profiles.list()).toEqual([])
+      await expect(profiles.save({ ...irish, basedOn: first.updatedAt })).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+      })
     }
   })
 

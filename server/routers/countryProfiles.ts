@@ -75,6 +75,11 @@ export const countryProfilesRouter = {
       })
       if (!count) throw clash
     } else {
+      if (!(await prisma.countryProfile.count({ where: { countryCode } }))) {
+        throw new ORPCError('NOT_FOUND', {
+          message: 'This country has been removed. Copy what you wrote, then reload the page.',
+        })
+      }
       const mine = { AND: [{ countryCode }, within(context)] }
       if (!(await prisma.countryProfile.count({ where: mine }))) throw new ORPCError('FORBIDDEN')
       const { count } = await prisma.countryProfile.updateMany({

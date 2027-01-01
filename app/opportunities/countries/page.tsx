@@ -29,6 +29,15 @@ type Profile = InferRouterOutputs<AppRouter>['countryProfiles']['list'][number]
 /** A profile, or a country about to be given one, which has no `updatedAt`. */
 type Editable = Omit<Profile, 'updatedAt' | 'region'> & { updatedAt: Date | null }
 
+const BLANK = {
+  searchLanguages: null,
+  targets: null,
+  priorities: null,
+  skip: null,
+  accessPoints: [],
+  updatedAt: null,
+}
+
 const TEXTS = [
   {
     key: 'searchLanguages',
@@ -94,7 +103,7 @@ function ProfileForm({ profile, onDone }: { profile: Editable; onDone: () => voi
         <Button type="submit" disabled={save.isPending}>
           Save
         </Button>
-        <Button variant="secondary" disabled={save.isPending} onClick={onDone}>
+        <Button type="button" variant="secondary" disabled={save.isPending} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -102,10 +111,24 @@ function ProfileForm({ profile, onDone }: { profile: Editable; onDone: () => voi
   )
 }
 
-function ProfileCard({ profile, manages }: { profile: Profile; manages: boolean }) {
+function ProfileCard({
+  profile,
+  manages,
+  editing,
+  busy,
+  onEdit,
+  onDone,
+}: {
+  profile: Editable
+  manages: boolean
+  editing: boolean
+  /** Another profile's form is open. */
+  busy: boolean
+  onEdit: () => void
+  onDone: () => void
+}) {
   const showToast = useToast()
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const remove = useMutation({
     ...orpc.countryProfiles.remove.mutationOptions(),
@@ -138,7 +161,8 @@ function ProfileCard({ profile, manages }: { profile: Profile; manages: boolean 
               size="sm"
               variant="secondary"
               aria-label={`Edit ${profile.name}`}
-              onClick={() => setEditing(true)}
+              disabled={busy}
+              onClick={onEdit}
             >
               Edit
             </Button>
@@ -156,7 +180,7 @@ function ProfileCard({ profile, manages }: { profile: Profile; manages: boolean 
         )}
       </div>
       {editing ? (
-        <ProfileForm profile={profile} onDone={() => setEditing(false)} />
+        <ProfileForm profile={profile} onDone={onDone} />
       ) : (
         <dl className="m-0 grid gap-x-4 gap-y-2 sm:grid-cols-[12rem_minmax(0,1fr)]">
           {shown.map(({ label, value }) => (
@@ -187,14 +211,20 @@ function ProfileCard({ profile, manages }: { profile: Profile; manages: boolean 
 export default function CountryProfilesPage() {
   const { user, loading } = useRequireOpportunities()
   const { countries } = useCountries()
-  const [adding, setAdding] = useState<Editable | null>(null)
-  const { data, isLoading, isError, refetch } = useQuery({
+  // One form at a time, held here so that it outlives its country being removed by someone else.
+  const [editing, setEditing] = useState<Editable | null>(null)
+  const { data, isError, refetch } = useQuery({
     ...orpc.countryProfiles.list.queryOptions(),
     enabled: !!user,
   })
-  if (loading || !user || isLoading) return <PageLoading />
+  if (loading || !user || (!data && !isError)) return <PageLoading />
   const manages = canManageOpportunities(user)
-  const offered = countries.filter((c) => !data?.some((p) => p.code === c.code))
+  const isListed = (code: string) => data?.some((p) => p.code === code)
+  const shown: Editable[] = [
+    ...(editing && !isListed(editing.code) ? [editing] : []),
+    ...(data ?? []),
+  ]
+  const offered = countries.filter((c) => !isListed(c.code))
 
   return (
     <main className="container py-5 pb-15">
@@ -206,11 +236,11 @@ export default function CountryProfilesPage() {
         What to look for in each country. Claude&apos;s scheduled scans read this before they
         search.
       </P>
-      {isError && !data ? (
+      {!data ? (
         <LoadFailed what="country profiles" onRetry={refetch} />
       ) : (
         <>
-          {manages && !adding && (
+          {manages && !editing && (
             <div className="mb-5 max-w-sm">
               <FilterDropdown
                 id="add-country"
@@ -221,30 +251,23 @@ export default function CountryProfilesPage() {
                 searchable
                 options={offered.map((c) => ({ value: c.code, label: c.name }))}
                 onChange={(code) =>
-                  setAdding({
-                    code,
-                    name: offered.find((c) => c.code === code)!.name,
-                    searchLanguages: null,
-                    targets: null,
-                    priorities: null,
-                    skip: null,
-                    accessPoints: [],
-                    updatedAt: null,
-                  })
+                  setEditing({ ...BLANK, code, name: offered.find((c) => c.code === code)!.name })
                 }
               />
             </div>
           )}
-          {adding && (
-            <section aria-labelledby="adding-country" className={`${SECTION_CARD} mb-4`}>
-              <H2 id="adding-country">{adding.name}</H2>
-              <ProfileForm profile={adding} onDone={() => setAdding(null)} />
-            </section>
-          )}
-          {data!.map((p) => (
-            <ProfileCard key={p.code} profile={p} manages={manages} />
+          {shown.map((p) => (
+            <ProfileCard
+              key={p.code}
+              profile={p}
+              manages={manages}
+              editing={editing?.code === p.code}
+              busy={editing !== null}
+              onEdit={() => setEditing(p)}
+              onDone={() => setEditing(null)}
+            />
           ))}
-          {data!.length === 0 && !adding && (
+          {shown.length === 0 && (
             <EmptyState
               title="No countries yet"
               body={

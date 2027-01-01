@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -5,17 +7,21 @@ import {
   OPPORTUNITIES_OPEN_TO_CHAPTERS,
   setOpportunitiesOpenToChapters,
 } from '@/lib/opportunities-launch'
+import { orpc } from '@/lib/orpc'
 import { prisma } from '@/lib/prisma'
+import { queryClient } from '@/lib/query-client'
 import { chapterFor, createChapterLead, createMember, createOrganiser } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch } from '@/test/rpc-fetch'
+import { failNextFetch, requestsTo } from '@/test/rpc-fetch'
+import OpportunitiesPage from '../page'
 import CountryProfilesPage from './page'
 
 beforeEach(async () => {
   setOpportunitiesOpenToChapters(true)
   await prisma.countryProfile.deleteMany()
 })
+afterEach(() => onlineManager.setOnline(true))
 afterEach(() => setOpportunitiesOpenToChapters(OPPORTUNITIES_OPEN_TO_CHAPTERS))
 
 const region = (name: string) => screen.findByRole('region', { name })
@@ -83,8 +89,52 @@ describe('country profiles', () => {
     await screen.findByText('Ireland saved')
     expect(await within(mine).findByText('The draft bill')).toBeInTheDocument()
     await userEvent.click(within(mine).getByRole('button', { name: 'Edit Ireland' }))
+    await userEvent.type(within(mine).getByLabelText('Priorities'), ' and more')
     await userEvent.click(within(mine).getByRole('button', { name: 'Cancel' }))
     expect(within(mine).queryByLabelText('Priorities')).not.toBeInTheDocument()
+    expect(requestsTo('countryProfiles/save')).toHaveLength(2)
+  })
+
+  it('keeps what someone is typing when the country is removed meanwhile', async () => {
+    await prisma.countryProfile.createMany({
+      data: [{ countryCode: (await chapterFor('Ireland')).country }, { countryCode: 'France' }],
+    })
+    await renderApp(<CountryProfilesPage />, { as: await createOrganiser() })
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ireland' }))
+    await userEvent.type(screen.getByLabelText('Priorities'), 'Several paragraphs')
+    // One form at a time, so that opening another cannot lose this one.
+    expect(screen.getByRole('button', { name: 'Edit France' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Add a country' })).not.toBeInTheDocument()
+    await prisma.countryProfile.deleteMany()
+    await queryClient.invalidateQueries({ queryKey: orpc.countryProfiles.key() })
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'France' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByLabelText('Priorities')).toHaveValue('Several paragraphs')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/has been removed/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Priorities')).toHaveValue('Several paragraphs')
+  })
+
+  it('waits when there is no connection', async () => {
+    // Opened from a page already loaded, as a link in the app does.
+    function Site() {
+      const [open, setOpen] = useState(false)
+      if (open) return <CountryProfilesPage />
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Go</button>
+          <OpportunitiesPage />
+        </>
+      )
+    }
+    await renderApp(<Site />, { as: await createOrganiser() })
+    await screen.findByRole('heading', { name: 'Opportunities' })
+    onlineManager.setOnline(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Go' }))
+    expect(await screen.findByRole('status')).toBeInTheDocument()
+    onlineManager.setOnline(true)
+    expect(await screen.findByText('No countries yet')).toBeInTheDocument()
   })
 
   it('tells a lead whose country is not tracked, says when it cannot load, and turns others away', async () => {
