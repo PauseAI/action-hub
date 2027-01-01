@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { chapterFor, createAdmin, createChapterLead } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
+import { answerNextFetch, failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 import ImportOpportunitiesPage from './page'
 
 let admin: Volunteer
@@ -116,10 +116,10 @@ describe('importing opportunities', () => {
       await upload({ version: 2, opportunities: [entry('slow')] })
       expect(await screen.findByText('Checking the file…')).toBeInTheDocument()
       await waitFor(() => expect(timers).toHaveLength(1))
-      expect(timers[0].ms).toBe(60_000)
+      expect(timers[0].ms).toBe(120_000)
       timers[0].runOut()
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        /no answer after a minute.*Nothing was imported.*Reload this page/,
+        /no answer.*Nothing was imported.*Reload this page.*split it/,
       )
       expect(screen.queryByText('Checking the file…')).not.toBeInTheDocument()
 
@@ -136,18 +136,41 @@ describe('importing opportunities', () => {
       holdNextFetch('admin/opportunities/runImport')
       await userEvent.click(screen.getByRole('button', { name: 'Import 1' }))
       await waitFor(() => expect(timers).toHaveLength(2))
-      expect(timers[1].ms).toBe(180_000)
+      expect(timers[1].ms).toBe(120_000)
       await waitFor(async () =>
         expect(await prisma.opportunity.count({ where: { externalRef: 'unheard' } })).toBe(1),
       )
       timers[1].runOut()
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        /may have been imported.*choose the same file again/,
+        /may have been imported.*may still be going.*Wait a few minutes.*choose the same file again/,
       )
       expect(screen.queryByRole('button', { name: /^Import/ })).not.toBeInTheDocument()
 
       await upload({ version: 2, opportunities: [entry('unheard')] })
       expect(await section('No change (1)')).toBeInTheDocument()
+    })
+
+    it('says the same when the connection drops or a proxy gives up during an import', async () => {
+      await renderApp(<ImportOpportunitiesPage />, { as: admin })
+      const giveUp = [
+        () => failNextFetch('admin/opportunities/runImport'),
+        () =>
+          answerNextFetch(
+            'admin/opportunities/runImport',
+            new Response('<html>A timeout occurred</html>', {
+              status: 524,
+              headers: { 'content-type': 'text/html' },
+            }),
+          ),
+      ]
+      for (const [i, fail] of giveUp.entries()) {
+        await upload({ version: 2, opportunities: [entry(`cut off ${i}`)] })
+        await section('Will be added (1)')
+        fail()
+        await userEvent.click(screen.getByRole('button', { name: 'Import 1' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent(/may have been imported/)
+        expect(screen.queryByRole('button', { name: /^Import/ })).not.toBeInTheDocument()
+      }
     })
 
     it('fails at once with no connection, and says so', async () => {
@@ -156,7 +179,7 @@ describe('importing opportunities', () => {
       onlineManager.setOnline(false)
       failNextFetch('admin/opportunities/previewImport')
       await upload({ version: 2, opportunities: [entry('offline')] })
-      expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was imported/)
       expect(screen.queryByText('Checking the file…')).not.toBeInTheDocument()
     })
   })

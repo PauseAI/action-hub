@@ -26,6 +26,7 @@ async function load() {
 
 let failures = 0
 let failingPath: string | undefined
+let canned: { path: string; response: Response } | undefined
 const requested: string[] = []
 let heldPath: string | undefined
 let held: { released: Promise<void>; release: () => void } | undefined
@@ -51,12 +52,18 @@ export function failNextFetch(path?: string): void {
   failingPath = path
 }
 
+/** The next request to a procedure gets `response`, as from a proxy, and never reaches the router. */
+export function answerNextFetch(path: string, response: Response): void {
+  canned = { path, response }
+}
+
 /** The requests made to a procedure since the test began. */
 export const requestsTo = (path: string) => requested.filter((p) => p === `/api/rpc/${path}`)
 
 export function resetRpcFetch(): void {
   failures = 0
   failingPath = undefined
+  canned = undefined
   held?.release()
   held = heldPath = undefined
   requested.length = 0
@@ -96,6 +103,11 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   }
   if (!pathname.startsWith('/api/rpc')) {
     throw new Error(`Unexpected fetch in a component test: ${request.method} ${request.url}`)
+  }
+  if (canned && pathname === `/api/rpc/${canned.path}`) {
+    const { response } = canned
+    canned = undefined
+    return response
   }
   // Claimed on arrival, so a later request to the same procedure that is answered sooner is
   // never the one held.

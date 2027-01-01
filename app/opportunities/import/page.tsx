@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { ORPCError } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
@@ -17,10 +18,12 @@ import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
-/** How long to wait for an answer, well over what the largest file takes. */
-const CHECK_LIMIT_MS = 60_000
-const IMPORT_LIMIT_MS = 180_000
-const timedOut = (err: unknown) => err instanceof DOMException && err.name === 'TimeoutError'
+/** How long to wait for an answer, well over what the largest file tried takes. */
+const LIMIT_MS = 120_000
+
+/** Whether a request failed with no word from Action Hub on what became of it. */
+const unanswered = (err: unknown) =>
+  err !== null && !(err instanceof ORPCError && err.status >= 400 && err.status < 500)
 
 type Entry = InferRouterOutputs<AppRouter>['admin']['opportunities']['previewImport'][number]
 
@@ -78,13 +81,12 @@ export default function ImportOpportunitiesPage() {
   const [fileName, setFileName] = useState('')
   const onError = (err: unknown) => {
     // The page itself says so, and for longer than a toast would.
-    if (!timedOut(err))
-      showToast(err instanceof Error ? err.message : 'Something went wrong', 'error')
+    if (!unanswered(err)) showToast((err as Error).message, 'error')
   }
   const preview = useMutation({
     mutationFn: (input: { file: string }) =>
       orpc.admin.opportunities.previewImport.call(input, {
-        signal: AbortSignal.timeout(CHECK_LIMIT_MS),
+        signal: AbortSignal.timeout(LIMIT_MS),
       }),
     // Offline, a mutation otherwise waits without limit for a connection.
     networkMode: 'always',
@@ -93,7 +95,7 @@ export default function ImportOpportunitiesPage() {
   const run = useMutation({
     mutationFn: (input: { file: string }) =>
       orpc.admin.opportunities.runImport.call(input, {
-        signal: AbortSignal.timeout(IMPORT_LIMIT_MS),
+        signal: AbortSignal.timeout(LIMIT_MS),
       }),
     networkMode: 'always',
     onSuccess: () => {
@@ -119,7 +121,7 @@ export default function ImportOpportunitiesPage() {
   }
 
   // After an import with no answer, what the check found may no longer be so.
-  const report = timedOut(run.error) ? undefined : (run.data ?? preview.data)
+  const report = unanswered(run.error) ? undefined : (run.data ?? preview.data)
   const writes = report?.filter(
     (e) => e.result === 'added' || e.result === 'updated' || e.answersAdded.length > 0,
   ).length
@@ -157,17 +159,18 @@ export default function ImportOpportunitiesPage() {
             Checking the file…
           </P>
         )}
-        {timedOut(preview.error) && (
+        {unanswered(preview.error) && (
           <P role="alert" className="mt-4 mb-0 text-error">
-            There was no answer after a minute, so checking was stopped. Nothing was imported.
-            Reload this page, then choose the file again.
+            There was no answer, so checking was stopped. Nothing was imported. Reload this page,
+            then choose the file again. If it happens again with a large file, split it into smaller
+            ones.
           </P>
         )}
-        {timedOut(run.error) && (
+        {unanswered(run.error) && (
           <P role="alert" className="mt-4 mb-0 text-error">
-            There was no answer after three minutes. Some or all of the file may have been imported.
-            Reload this page, then choose the same file again to see what is left. It is safe to
-            import twice.
+            There was no answer. Some or all of the file may have been imported, and the import may
+            still be going. Wait a few minutes, reload this page, then choose the same file again to
+            see what is left. It is safe to import twice.
           </P>
         )}
         {report && (
