@@ -322,6 +322,11 @@ describe('suggesting one', () => {
       userEvent.click(
         within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
       )
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete suggestion' }))
     failNextFetch('admin/opportunities/deleteSuggestion')
     await remove()
     await screen.findByRole('alert')
