@@ -8,7 +8,6 @@ import { Badge } from '@/components/Badge'
 import Button from '@/components/Button'
 import { H3 } from '@/components/Heading'
 import OpportunityAnswer, { type answersFor } from '@/components/OpportunityAnswer'
-import OpportunityFacts from '@/components/OpportunityFacts'
 import { P } from '@/components/Text'
 import {
   dateLines,
@@ -18,7 +17,7 @@ import {
   soonLabel,
   todayUtc,
 } from '@/lib/opportunities'
-import { LABEL_BADGES } from '@/lib/opportunity-labels'
+import { LABEL_BADGES, TYPE_LABELS } from '@/lib/opportunity-labels'
 
 type Opportunity = InferRouterOutputs<AppRouter>['opportunities']['list'][number]
 
@@ -90,7 +89,9 @@ export default function OpportunityRow({
       </div>
       {open && (
         <div className="mt-3">
-          <OpportunityFacts opportunity={o} />
+          <P className="text-sm text-text-light">
+            {[TYPE_LABELS[o.type], ...dateLines(o), placesOf(o).join(', ')].join(' · ')}
+          </P>
           <P className="whitespace-pre-line">{o.summary}</P>
           {o.suggestedAction && <P>What to do next: {o.suggestedAction}</P>}
           <div className="flex flex-col gap-2">

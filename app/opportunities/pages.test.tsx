@@ -143,6 +143,7 @@ describe('the list', () => {
       expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument()
     }
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.queryByRole('list', { name: 'Filters on' })).not.toBeInTheDocument()
     await pick('Show', 'Past')
     const over = await card('Over')
     expect(over.closest('section')).toHaveAccessibleName('Latest first')
@@ -335,12 +336,17 @@ describe('finding one in the list', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: 'Country or region' })).toHaveTextContent('Europe')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove filter: Type, Conference or summit' }),
+    )
+    expect(window.location.search).toBe('?where=EUROPE')
+    expect(shown()).toHaveLength(3)
     list.unmount()
     const o = await prisma.opportunity.findFirstOrThrow({ where: { title: 'French summit' } })
     await renderApp(page(o.id), { as: admin })
     expect(await screen.findByRole('link', { name: '← All opportunities' })).toHaveAttribute(
       'href',
-      '/opportunities?where=EUROPE&type=CONFERENCE',
+      '/opportunities?where=EUROPE',
     )
   })
 

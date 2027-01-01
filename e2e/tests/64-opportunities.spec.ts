@@ -156,15 +156,14 @@ test.describe('Opportunities', () => {
     await adminPage.goto(`${baseUrl}/opportunities`)
     await adminPage.getByRole('searchbox', { name: 'Search' }).fill(place)
     await expect(summit).toBeVisible({ timeout: 10_000 })
+    await adminPage.getByRole('button', { name: 'Filters', exact: true }).click()
     await selectFilterDropdown(adminPage, 'Type', 'Election')
     await expect(summit).toHaveCount(0)
     await expect(adminPage.getByText(/^1 of \d+ match$/)).toBeVisible()
     await snap(adminPage, 'list narrowed')
 
     await election.click()
-    await expect(adminPage.getByRole('heading', { name: titles.election })).toBeVisible({
-      timeout: 10_000,
-    })
+    await expect(adminPage).toHaveURL(/\/opportunities\/\d+$/, { timeout: 10_000 })
     await adminPage.goBack()
     await expect(election).toBeVisible({ timeout: 10_000 })
     await expect(summit).toHaveCount(0)

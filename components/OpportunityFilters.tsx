@@ -14,7 +14,10 @@ const SHOW = [
   { value: 'past', label: 'Past' },
 ]
 
-/** Search, filters and order for a view of opportunities. On a phone all but search fold away. */
+/**
+ * Search, filters and order for a view of opportunities. All but search fold away, so that the list
+ * comes first; the filters that are on stay in sight, each to be taken off with a click.
+ */
 export default function OpportunityFilters({
   view,
   children,
@@ -50,7 +53,6 @@ export default function OpportunityFilters({
         />
         <Button
           variant="secondary"
-          className="sm:hidden"
           aria-expanded={open}
           aria-controls="opportunities-filters"
           onClick={() => setOpen(!open)}
@@ -60,7 +62,7 @@ export default function OpportunityFilters({
       </div>
       <div
         id="opportunities-filters"
-        className={`mt-3 gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4 ${open ? 'grid' : 'hidden'}`}
+        className={`mt-3 gap-3 sm:grid-cols-2 xl:grid-cols-4 ${open ? 'grid' : 'hidden'}`}
       >
         {view.offered.map((key) => (
           <FilterDropdown
@@ -94,6 +96,27 @@ export default function OpportunityFilters({
         />
         {children}
       </div>
+      {view.on > 0 && (
+        <ul aria-label="Filters on" className="m-0 mt-3 flex list-none flex-wrap gap-2 p-0">
+          {view.offered.map((key) => {
+            const value = view.filters[key]
+            if (!value) return null
+            const label = optionsFor(key).find((o) => o.value === value)?.label ?? value
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  aria-label={`Remove filter: ${FILTERS[key].label}, ${label}`}
+                  onClick={() => view.set(key, '')}
+                  className="cursor-pointer rounded-full border-0 bg-chip px-3 py-1 text-sm text-chip-text"
+                >
+                  {label} ×
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
