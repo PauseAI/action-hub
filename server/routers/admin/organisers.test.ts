@@ -96,11 +96,19 @@ describe('what an organiser may do', () => {
 })
 
 describe('what an organiser may not do', () => {
-  it('is refused every admin procedure a member is, but for Opportunities', async () => {
+  it('is refused every admin procedure a member is, but for Opportunities and tokens for them', async () => {
     const [asOrganiser, asMember] = [await adminOutcomes(organiser), await adminOutcomes(member)]
     expect(Object.keys(asMember).length).toBeGreaterThan(80)
     const differs = Object.keys(asMember).filter((path) => asOrganiser[path] !== asMember[path])
-    expect(differs.sort()).toEqual(['opportunities.create', 'opportunities.update'])
+    expect(differs.sort()).toEqual([
+      'apiTokens.create',
+      'apiTokens.list',
+      'apiTokens.revoke',
+      'opportunities.create',
+      'opportunities.recordAnswer',
+      'opportunities.save',
+      'opportunities.update',
+    ])
     for (const path of differs) expect(asMember[path]).toBe('FORBIDDEN')
   })
 
@@ -170,6 +178,26 @@ describe('appointing organisers', () => {
       ['GLOBAL_ROLE_APPOINTED', admin.id],
       ['GLOBAL_ROLE_REMOVED', admin.id],
     ])
+  })
+
+  it('takes their API tokens with it, so none works again if they are reappointed', async () => {
+    const person = await createOrganiser(ireland)
+    const make = (as: Volunteer) =>
+      clientAs(as).admin.apiTokens.create({
+        name: 'Scan',
+        scopes: ['opportunities:read'],
+        expiresInDays: null,
+      })
+    await make(person)
+    await clientAs(admin).admin.organisers.remove({ volunteerId: person.id })
+    expect(await prisma.apiToken.count({ where: { volunteerId: person.id } })).toBe(0)
+
+    // A global admin's own tokens rest on more than this role.
+    const both = await createAdmin()
+    await clientAs(admin).admin.organisers.appoint({ volunteerId: both.id })
+    await make(both)
+    await clientAs(admin).admin.organisers.remove({ volunteerId: both.id })
+    expect(await prisma.apiToken.count({ where: { volunteerId: both.id } })).toBe(1)
   })
 
   it('takes only an approved, confirmed volunteer', async () => {

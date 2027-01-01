@@ -33,6 +33,11 @@ export const PERMISSIONS = {
     scope: 'global',
     summary: 'Answer an opportunity for PauseAI Global',
   },
+  'opportunity.recordAnswer': {
+    scope: 'global',
+    summary:
+      "Record a chapter's answer to an opportunity where it has given none, never changing one",
+  },
   'project.unlimitedDrafts': {
     scope: 'chapter',
     summary: 'Keep any number of project drafts',
@@ -143,7 +148,13 @@ export const ROLES = {
     scope: 'global',
     name: 'Global admin',
     heldBy: 'An address listed in ADMIN_EMAILS, over every chapter and the holding pool',
-    grants: [...PROJECT_ADMIN, 'call.send', 'opportunity.manage', 'opportunity.answerForGlobal'],
+    grants: [
+      ...PROJECT_ADMIN,
+      'call.send',
+      'opportunity.manage',
+      'opportunity.answerForGlobal',
+      'opportunity.recordAnswer',
+    ],
   },
   /** Also sees and messages every volunteer: seesFullProfile (lib/contact.ts). */
   coordinator: {
@@ -156,7 +167,7 @@ export const ROLES = {
     scope: 'global',
     name: 'Global community organiser',
     heldBy: 'Someone a global admin has made an organiser, to run Opportunities for PauseAI Global',
-    grants: ['opportunity.manage', 'opportunity.answerForGlobal'],
+    grants: ['opportunity.manage', 'opportunity.answerForGlobal', 'opportunity.recordAnswer'],
   },
   chapterLead: {
     scope: 'chapter',

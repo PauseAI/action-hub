@@ -48,6 +48,7 @@ describe('rolesOn', () => {
     expect(permissionsOn(organiser, { type: 'global' })).toEqual([
       'opportunity.manage',
       'opportunity.answerForGlobal',
+      'opportunity.recordAnswer',
     ])
   })
 

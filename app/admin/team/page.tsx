@@ -132,8 +132,9 @@ function Organisers() {
       <H2 id="organisers-heading">Global community organisers</H2>
       <P className="text-text-light">
         An organiser runs Opportunities for PauseAI Global: adds and edits them, answers for PauseAI
-        Global, and sees them before chapters do. They get no other admin powers, and cannot see
-        member records.
+        Global, and sees them before chapters do. They can make API tokens for Opportunities, and
+        record an answer for a chapter that has given none. They get no other admin powers, and
+        cannot see member records.
       </P>
       <ul className="m-0 list-none p-0">
         {organisers.map((o) => (

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { authenticateApiToken } from '@/lib/api-tokens'
-import { createAdmin, createChapter, createChapterLead } from '@/test/factories'
+import type { ApiTokenScope } from '@/lib/api-token-scopes'
+import { createAdmin, createChapter, createChapterLead, createOrganiser } from '@/test/factories'
 import { clientAs } from '@/test/rpc'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -27,6 +28,21 @@ describe('admin.apiTokens', () => {
     const caller = await authenticateApiToken(`Bearer ${token}`)
     expect(caller).toMatchObject({ tokenId: row.id, scopes: row.scopes })
     expect(caller?.volunteer).toMatchObject({ id: admin.id, isAdmin: true })
+  })
+
+  it('lets an organiser make one for Opportunities and nothing else', async () => {
+    const organiser = await createOrganiser()
+    const mine = clientAs(organiser).admin.apiTokens
+    const make = (scopes: ApiTokenScope[]) =>
+      mine.create({ name: 'Scan', scopes, expiresInDays: 30 })
+    await make(['opportunities:read', 'opportunities:write'])
+    await expect(make(['opportunities:read', 'bug_reports:read'])).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    const [token] = await mine.list()
+    expect(token.scopes).toEqual(['opportunities:read', 'opportunities:write'])
+    await mine.revoke({ id: token.id })
+    expect(await mine.list()).toEqual([])
   })
 
   it('lists and revokes only the caller’s own tokens', async () => {

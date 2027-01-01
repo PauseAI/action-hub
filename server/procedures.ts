@@ -2,7 +2,7 @@ import { os, ORPCError } from '@orpc/server'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 import { touchLastActive } from '@/lib/activity'
 import { actingOn, isStaff, type ChapterAccess } from '@/lib/chapter-access'
-import { canManageOpportunities, canSendCalls } from '@/lib/permissions'
+import { can, canSendCalls, type Permission } from '@/lib/permissions'
 import { prisma } from '@/lib/prisma'
 import { inputLimitViolation } from '@/lib/input-limits'
 import { canBypassMaintenance, isMaintenanceMode } from '@/lib/maintenance'
@@ -87,13 +87,19 @@ export const coordinatorProcedure = confirmedProcedure.use(({ context, next }) =
   return next({ context })
 })
 
-/** Whoever runs Opportunities (`opportunity.manage`): a global admin or an organiser. */
-export const opportunityManagerProcedure = authedProcedure.use(({ context, next }) => {
-  if (!canManageOpportunities({ id: context.volunteer.id, access: context.access })) {
-    throw new ORPCError('FORBIDDEN')
-  }
-  return next({ context })
-})
+/** Whoever holds `permission` across the platform, by any role (lib/permissions.ts). */
+const holding = (permission: Permission) =>
+  authedProcedure.use(({ context, next }) => {
+    const viewer = { id: context.volunteer.id, access: context.access }
+    if (!can(viewer, permission, { type: 'global' })) throw new ORPCError('FORBIDDEN')
+    return next({ context })
+  })
+
+/** Whoever runs Opportunities: a global admin or an organiser. */
+export const opportunityManagerProcedure = holding('opportunity.manage')
+
+/** Whoever may record an answer a chapter gave elsewhere. */
+export const answerRecorderProcedure = holding('opportunity.recordAnswer')
 
 /**
  * Makes `context.volunteer.isAdmin` mean "an admin over this project": a global admin, or a

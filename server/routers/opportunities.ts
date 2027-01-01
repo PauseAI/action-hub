@@ -14,14 +14,18 @@ import {
   todayUtc,
 } from '@/lib/opportunities'
 import { mayUseOpportunities } from '@/lib/opportunities-launch'
-import { AnswerSchema, answerOpportunity, datesOf, NEWEST_FIRST } from '@/lib/opportunities-server'
+import {
+  AnswerSchema,
+  answerOpportunity,
+  datesOf,
+  GLOBAL_NAME,
+  NEWEST_FIRST,
+} from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
 import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
 import { authedProcedure } from '../procedures'
-
-const GLOBAL_NAME = 'PauseAI Global'
 
 const ANSWERED_BY = {
   chapter: { select: { name: true } },

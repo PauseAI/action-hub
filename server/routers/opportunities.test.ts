@@ -11,6 +11,7 @@ import {
   createChapterLead,
   createCoordinator,
   createMember,
+  nextSeq,
 } from '@/test/factories'
 import { globalAdminEmail } from '@/test/admin-emails'
 import { clientAs } from '@/test/rpc'
@@ -468,5 +469,116 @@ describe('adding and editing', () => {
     await expect(admin.admin.opportunities.update({ id, countries: [] })).rejects.toMatchObject(
       badRequest,
     )
+  })
+})
+
+describe('saving from a scan', () => {
+  const scanned = (overrides: object = {}) => ({
+    ...consultation,
+    externalRef: `scan-${nextSeq()}`,
+    ...overrides,
+  })
+  const save = (input: Parameters<Client['admin']['opportunities']['save']>[0]) =>
+    admin.admin.opportunities.save(input)
+
+  const version = async (id: number) => (await admin.opportunities.getById({ id })).updatedAt
+
+  it('adds one, then updates it by its reference or id with only the fields given', async () => {
+    const found = scanned({ suggestedAction: 'Write in' })
+    const { id, outcome } = await save(found)
+    expect(outcome).toBe('added')
+    expect(await prisma.opportunity.findUnique({ where: { id } })).toMatchObject({ source: 'SCAN' })
+    const byRef = { externalRef: found.externalRef, basedOn: await version(id) }
+    expect(await save({ ...byRef, title: 'New title' })).toMatchObject({ id, outcome: 'updated' })
+    const byId = { id, basedOn: await version(id) }
+    expect(await save({ ...byId, actionDeadline: inDays(4) })).toMatchObject({
+      id,
+      outcome: 'updated',
+    })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
+      title: 'New title',
+      suggestedAction: 'Write in',
+      actionDeadline: inDays(4),
+    })
+  })
+
+  it("leaves a person's correction alone unless the scan has read it", async () => {
+    const found = scanned({ actionDeadline: inDays(3) })
+    const { id } = await save(found)
+    const before = await version(id)
+    await admin.admin.opportunities.update({ id, actionDeadline: inDays(8) })
+    for (const basedOn of [undefined, before]) {
+      await expect(save({ ...found, basedOn })).rejects.toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringContaining(`id ${id}`),
+      })
+    }
+    expect((await admin.opportunities.getById({ id })).actionDeadline).toBe(inDays(8))
+  })
+
+  it("keeps an entry's reference when another scan updates it by id", async () => {
+    const found = scanned()
+    const { id } = await save(found)
+    await save({ id, basedOn: await version(id), externalRef: 'another-scan', title: 'Renamed' })
+    expect(await admin.opportunities.getById({ id })).toMatchObject({
+      title: 'Renamed',
+      externalRef: found.externalRef,
+    })
+    // One added by hand has none to keep.
+    const byHand = await add()
+    const externalRef = `scan-${nextSeq()}`
+    await save({ id: byHand, basedOn: await version(byHand), externalRef })
+    expect(await admin.opportunities.getById({ id: byHand })).toMatchObject({ externalRef })
+  })
+
+  it('writes nothing when nothing changed, whatever order the countries come in', async () => {
+    const found = scanned({ countries: ['France', 'Ireland'], actionDeadline: inDays(3) })
+    const { id } = await save(found)
+    const before = await prisma.opportunity.findUniqueOrThrow({ where: { id } })
+    expect(await save({ ...found, countries: ['Ireland', 'France'] })).toMatchObject({
+      id,
+      outcome: 'unchanged',
+    })
+    expect(await prisma.opportunity.findUniqueOrThrow({ where: { id } })).toEqual(before)
+  })
+
+  it('adds one entry when two scans find it at once', async () => {
+    const found = scanned()
+    const results = await Promise.all([save(found), save(found), save(found)])
+    expect(new Set(results.map((r) => r.id)).size).toBe(1)
+    expect(await prisma.opportunity.count({ where: { externalRef: found.externalRef } })).toBe(1)
+  })
+
+  it('refuses a new one from a source already listed, unless told it is another', async () => {
+    const sourceUrl = `https://example.org/${nextSeq()}`
+    const { id } = await save(scanned({ sourceUrl }))
+    const second = scanned({ sourceUrl })
+    await expect(save(second)).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining(`id ${id}`),
+    })
+    expect((await save({ ...second, allowSameSource: true })).outcome).toBe('added')
+
+    const link = { sourceUrl: `https://example.org/${nextSeq()}` }
+    const atOnce = await Promise.allSettled([1, 2, 3].map(() => save(scanned(link))))
+    expect(atOnce.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  })
+
+  it('takes countries by name or code, in any case', async () => {
+    const { id } = await save(scanned({ countries: ['United Kingdom', 'UK', 'ireland'] }))
+    const { countries } = await admin.opportunities.getById({ id })
+    expect(countries.map((c) => c.code)).toEqual(['Ireland', 'UK'])
+  })
+
+  it('says which field is wrong, and needs a reference or an id', async () => {
+    await expect(save({ externalRef: 'bare', title: 'No more than this' })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringMatching(/^summary: /),
+    })
+    await expect(save(consultation)).rejects.toMatchObject({
+      message: 'Give the externalRef or the id',
+    })
+    await expect(save({ id: 987654, title: 'Nothing there' })).rejects.toMatchObject(notFound)
+    await expect(lead.admin.opportunities.save(scanned())).rejects.toMatchObject(forbidden)
   })
 })

@@ -174,6 +174,8 @@ const OPPORTUNITIES: NavLink = {
   icon: 'opportunities',
 }
 
+const API_TOKENS: NavLink = { href: '/admin/api-tokens', label: 'API tokens', icon: 'key' }
+
 function teamsSection(
   user: NavUser,
   memberships: NavMemberships,
@@ -183,6 +185,7 @@ function teamsSection(
   const links: NavLink[] = []
   // Whoever has the staff section finds it there.
   if (user.access.organiser && !isStaffUser(user)) links.push(OPPORTUNITIES)
+  if (user.access.organiser && !user.access.globalAdmin) links.push(API_TOKENS)
   if (user.onboardingRole || user.access.globalAdmin) {
     links.push({
       href: '/onboarding',
@@ -317,7 +320,7 @@ function platformSection(user: NavUser, counts: NavCounts): NavSection | null {
       { href: '/admin/platform-settings', label: 'Platform settings', icon: 'settings' },
       { href: '/admin/email-preview', label: 'Email previews', icon: 'inbox' },
       { href: '/admin/cron-runs', label: 'Cron job runs', icon: 'clock' },
-      { href: '/admin/api-tokens', label: 'API tokens', icon: 'key' },
+      API_TOKENS,
       { href: '/admin/storybook/view/', label: 'Storybook', icon: 'book', external: true },
     ],
   }

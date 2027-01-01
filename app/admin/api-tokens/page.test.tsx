@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { prisma } from '@/lib/prisma'
 import { authenticateApiToken, createApiToken } from '@/lib/api-tokens'
-import { createAdmin } from '@/test/factories'
+import { createAdmin, createOrganiser } from '@/test/factories'
 import { renderApp } from '@/test/render'
 import AdminApiTokensPage from './page'
 
@@ -23,9 +23,19 @@ describe('API tokens page', () => {
     const create = screen.getByRole('button', { name: 'Create token' })
     expect(create).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Name'), 'Orca agents')
+    expect(create).toBeDisabled()
+    expect(screen.queryByRole('checkbox', { checked: true })).not.toBeInTheDocument()
     await userEvent.click(
-      screen.getByRole('checkbox', { name: 'Comment on bug reports and change their status' }),
+      screen.getByRole('checkbox', { name: 'Read bug reports and their comments' }),
     )
+    // Ticked by mistake, then unticked.
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(
+        screen.getByRole('checkbox', {
+          name: 'Add and update opportunities, and record chapters’ answers',
+        }),
+      )
+    }
     await pick('Expires after', 'Never')
     await userEvent.click(create)
 
@@ -105,10 +115,22 @@ describe('API tokens page', () => {
     await screen.findByText('Token not found')
   })
 
+  it('offers an organiser the Opportunities permissions alone', async () => {
+    await renderApp(<AdminApiTokensPage />, { as: await createOrganiser() })
+    await screen.findByText('You have no tokens.')
+    expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([
+      'List and read opportunities',
+      'Add and update opportunities, and record chapters’ answers',
+    ])
+  })
+
   it('reports a name the server refuses', async () => {
     await renderApp(<AdminApiTokensPage />, { as: await createAdmin() })
     await screen.findByText('You have no tokens.')
     await userEvent.type(screen.getByLabelText('Name'), 'x'.repeat(101))
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Read bug reports and their comments' }),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Create token' }))
     await screen.findByText('Name must be 100 characters or fewer')
   })
