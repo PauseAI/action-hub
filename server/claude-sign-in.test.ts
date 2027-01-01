@@ -15,6 +15,7 @@ import {
   warnOwner,
 } from '@/lib/claude-connections'
 import { runEmailHousekeepingJob } from '@/jobs/email-housekeeping'
+import { formatDate } from '@/lib/format-date'
 import { prisma } from '@/lib/prisma'
 import {
   chapterFor,
@@ -490,7 +491,7 @@ describe('telling someone their scans will stop', () => {
     prisma.notification.findMany({
       where: { volunteerId, type: 'claude_connection' },
       orderBy: { id: 'asc' },
-      select: { title: true, body: true },
+      select: { title: true, body: true, link: true },
     })
   const ENDED = 'Claude is disconnected from Action Hub'
 
@@ -536,7 +537,7 @@ describe('telling someone their scans will stop', () => {
     }
   })
 
-  it('names the one that ends, and raises no alarm, while another still works', async () => {
+  it('names the one that ends, and says what is known of the other', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const organiser = await createOrganiser()
     const old = await connect(organiser)
@@ -551,7 +552,8 @@ describe('telling someone their scans will stop', () => {
     expect(await status(old.access_token)).toBe(401)
     const [ended] = await notices(organiser.id)
     expect(ended.title).toBe('One of your Claude connections has ended')
-    expect(ended.body).toMatch(/allowed on .* Another is still working/)
+    expect(ended.body).toMatch(/You have another connection, allowed on .* and not used yet/)
+    expect(ended.body).toMatch(/If your scheduled tasks used this one, connect Claude again/)
     expect(ended.body).not.toMatch(/scheduled tasks can't/)
 
     const two = await createOrganiser()
@@ -565,6 +567,40 @@ describe('telling someone their scans will stop', () => {
     expect((await notices(two.id)).map((n) => n.title)).toEqual([
       'One of your Claude connections ends in 20 days',
     ])
+    expect((await notices(two.id))[0].body).toMatch(
+      /You have another connection, allowed on .* If your scheduled tasks use this one, keep it/,
+    )
+  })
+
+  it('does not call an older, unused connection working when the newer one ends', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const organiser = await createOrganiser()
+    const old = await connect(organiser)
+    expect(await status(old.access_token)).toBe(200)
+    const where = { volunteerId: organiser.id }
+    await vi.waitFor(async () =>
+      expect((await prisma.claudeConnection.findFirstOrThrow({ where })).lastUsedAt).not.toBeNull(),
+    )
+    const day = formatDate(new Date())
+    later(10 * 864e5)
+    // Claude loses the answer to a renewal, and tries again after the minute.
+    const newer = await connect(organiser)
+    await renew(newer.refresh_token)
+    later(2 * 60_000)
+    expect((await renew(newer.refresh_token)).body.error).toBe('invalid_grant')
+    const [ended] = await notices(organiser.id)
+    expect(ended.body).toContain(`allowed on ${day} and last used on ${day}`)
+    expect(ended.body).toMatch(/If your scheduled tasks used this one, connect Claude again/)
+    expect(ended.body).not.toMatch(/still working/)
+  })
+
+  it('does not ask someone who lost the role to connect again', async () => {
+    const organiser = await createOrganiser()
+    await connect(organiser)
+    await clientAs(await createAdmin()).admin.organisers.remove({ volunteerId: organiser.id })
+    const [ended] = await notices(organiser.id)
+    expect(ended.body).not.toMatch(/connect it again|connect Claude again/)
+    expect(ended.link).toBeNull()
   })
 
   it('happens once however many jobs run at once, and not for what has changed since', async () => {

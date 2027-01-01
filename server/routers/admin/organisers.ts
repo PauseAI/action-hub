@@ -94,7 +94,9 @@ export const adminOrganisersRouter = {
       })
       return claude
     })
-    await tellEnded(ended, 'You no longer run Opportunities as a Global community organiser.')
+    await tellEnded(ended, 'You no longer run Opportunities as a Global community organiser.', {
+      mayReconnect: false,
+    })
     return { message: 'They are no longer a Global community organiser' }
   }),
 }

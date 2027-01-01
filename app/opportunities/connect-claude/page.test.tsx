@@ -76,9 +76,10 @@ describe('Connect Claude', () => {
     const first = await soon(10)
     await connection(organiser.id, null)
     const list = await renderApp(<OpportunitiesPage />, { as: organiser })
-    expect(await screen.findByText(/One of your Claude connections/)).toHaveTextContent(
-      formatDate(first.approvedUntil),
-    )
+    const notice = await screen.findByText(/One of your Claude connections/)
+    expect(notice).toHaveTextContent(formatDate(first.approvedUntil))
+    expect(notice).toHaveTextContent(/You have another connection, allowed on .* last used on/)
+    expect(notice).toHaveTextContent('If your scheduled tasks use this one, keep it')
     list.unmount()
 
     await renderApp(<ConnectClaudePage />, { as: organiser })
