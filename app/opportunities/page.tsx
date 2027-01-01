@@ -1,33 +1,33 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
 import Button from '@/components/Button'
 import EmptyState from '@/components/EmptyState'
-import FilterDropdown, { useFilterOptions } from '@/components/FilterDropdown'
+import FilterDropdown from '@/components/FilterDropdown'
 import { H1, H2, H3 } from '@/components/Heading'
 import LoadFailed from '@/components/LoadFailed'
 import OpportunityAnswer, { answersFor } from '@/components/OpportunityAnswer'
 import OpportunityFacts from '@/components/OpportunityFacts'
+import OpportunityFilters from '@/components/OpportunityFilters'
+import OpportunityRow from '@/components/OpportunityRow'
 import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
-import { compareByLabel, DOING_STATUSES, isPickedUp, outcomeLine } from '@/lib/opportunities'
+import { useOpportunityFilters } from '@/lib/hooks/opportunity-filters'
+import { useUrlParam } from '@/lib/hooks/url-filters'
+import { DOING_STATUSES, outcomeLine, todayUtc } from '@/lib/opportunities'
+import { findOpportunities, sortOpportunities } from '@/lib/opportunity-filters'
 import { orpc } from '@/lib/orpc'
 import { canManageOpportunities } from '@/lib/permissions'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 type Opportunity = InferRouterOutputs<AppRouter>['opportunities']['list'][number]
+type User = NonNullable<ReturnType<typeof useRequireOpportunities>['user']>
 type Answerers = ReturnType<typeof answersFor>
-
-const SHOW = [
-  { value: 'current', label: 'Everything to come' },
-  { value: 'unclaimed', label: 'Urgent, nobody on it' },
-  { value: 'past', label: 'Past' },
-] as const
 
 function OpportunityCard({
   opportunity: o,
@@ -67,25 +67,35 @@ function Group({
   hint,
   opportunities,
   answerers,
+  compact = false,
 }: {
   id: string
   title: string
   hint?: string
   opportunities: Opportunity[]
   answerers: Answerers
+  /** One line each, for a long list. */
+  compact?: boolean
 }) {
+  const Item = compact ? OpportunityRow : OpportunityCard
   if (opportunities.length === 0) return null
   return (
     <section aria-labelledby={id} className="mt-6">
       <H2 id={id}>{title}</H2>
       {hint && <P className="text-text-light">{hint}</P>}
-      <ul className="list-none p-0 m-0">
+      <ul className={`list-none m-0 ${compact ? `${SECTION_CARD} sm:py-2` : 'p-0'}`}>
         {opportunities.map((o) => (
-          <OpportunityCard key={o.id} opportunity={o} answerers={answerers} />
+          <Item key={o.id} opportunity={o} answerers={answerers} />
         ))}
       </ul>
     </section>
   )
+}
+
+const SORTED_TITLES = {
+  '': 'Most urgent and important first',
+  date: 'Soonest first',
+  newest: 'Newest first',
 }
 
 /**
@@ -93,36 +103,40 @@ function Group({
  * every chapter, then the rest; whoever acts for PauseAI Global sees one list. Someone who does both
  * can switch between the two.
  */
-export default function OpportunitiesPage() {
-  const { user, loading } = useRequireOpportunities()
-  const show = useFilterOptions(SHOW, 'current')
-  const [elsewhere, setElsewhere] = useState(false)
-  const [seenAs, setSeenAs] = useState<'chapter' | 'global'>('chapter')
-  const past = show.value === 'past'
-  const { data, isLoading, isError, refetch } = useQuery({
-    ...orpc.opportunities.list.queryOptions({ input: { past } }),
-    enabled: !!user,
-  })
-  if (loading || !user) return <PageLoading />
-
-  const shown = (data ?? []).filter(
-    (o) => show.value !== 'unclaimed' || (o.urgent && !isPickedUp(o)),
+function Opportunities({ user }: { user: User }) {
+  const manages = canManageOpportunities(user)
+  const view = useOpportunityFilters({ manages })
+  const { past, sort } = view
+  const [elsewhere, setElsewhere] = useUrlParam('elsewhere')
+  const [seenAs, setSeenAs] = useUrlParam('as')
+  const { data, isLoading, isError, refetch } = useQuery(
+    orpc.opportunities.list.queryOptions({ input: { past } }),
   )
+
   const runs = user.access.role ? user.chapter : null
-  const chapter = seenAs === 'chapter' ? runs : null
+  const chapter = seenAs === 'global' ? null : runs
   // Seen as a chapter, a card offers what its lead or deputies would see.
   const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
+  const listed = (data ?? []).filter((o) => !chapter || !o.commentMoment)
+  const found = findOpportunities(listed, view, todayUtc())
+  // Past ones come latest first.
+  const shown = past && !sort ? found : sortOpportunities(found, sort)
   const of = (relevance: Opportunity['relevance']) => shown.filter((o) => o.relevance === relevance)
-  const others = of('other').filter((o) => !o.commentMoment)
-  const chapterOnes = shown.filter((o) => !o.commentMoment)
-  const commentMoments = shown.filter((o) => o.commentMoment)
+  const others = of('other')
+  // What someone is looking for may be another country's.
+  const othersOpen = elsewhere !== '' || view.narrowed
   const global = answersFor(user).filter((a) => a.chapterId === null)
+  const clearButton = (
+    <Button variant="outline" size="sm" onClick={view.clear}>
+      Clear filters
+    </Button>
+  )
 
   return (
     <main className="container py-5 pb-15">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
-        {canManageOpportunities(user) && (
+        {manages && (
           <div className="flex flex-wrap gap-2">
             <Button href="/opportunities/import" variant="secondary">
               Import
@@ -135,29 +149,46 @@ export default function OpportunitiesPage() {
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
         are doing, so others can see who is on what.
       </P>
-      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
-        <FilterDropdown id="opportunities-show" label="Show" ariaLabel="Show" {...show} />
-        {runs && canManageOpportunities(user) && (
+      <OpportunityFilters view={view}>
+        {runs && manages && (
           <FilterDropdown
             id="opportunities-seen-as"
             label="See it as"
             ariaLabel="See it as"
-            value={seenAs}
+            value={chapter ? '' : 'global'}
             onChange={setSeenAs}
             options={[
-              { value: 'chapter', label: `${runs.name}'s lead or deputy` },
+              { value: '', label: `${runs.name}'s lead or deputy` },
               { value: 'global', label: 'PauseAI Global' },
             ]}
           />
         )}
-      </div>
+      </OpportunityFilters>
+      {listed.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <P role="status" className="m-0">
+            {view.narrowed
+              ? `${found.length} of ${listed.length} match`
+              : `${listed.length} ${listed.length === 1 ? 'opportunity' : 'opportunities'}`}
+          </P>
+          {view.narrowed && clearButton}
+        </div>
+      )}
       {isLoading ? (
         <P role="status" className="mt-6 text-text-light">
           Loading…
         </P>
       ) : isError && !data ? (
         <LoadFailed what="opportunities" onRetry={refetch} />
-      ) : (chapter ? chapterOnes : shown).length === 0 ? (
+      ) : listed.length > 0 && found.length === 0 ? (
+        <div className="mt-6">
+          <EmptyState
+            title="Nothing matches"
+            body="Try fewer filters or other words. Finished ones are under Show, Past."
+            action={clearButton}
+          />
+        </div>
+      ) : listed.length === 0 ? (
         <div className="mt-6">
           <EmptyState title="Nothing here right now" />
         </div>
@@ -175,12 +206,12 @@ export default function OpportunitiesPage() {
             opportunities={of('allChapters')}
             answerers={answerers}
           />
-          {others.length > 0 && !elsewhere && (
-            <Button variant="outline" className="mt-6" onClick={() => setElsewhere(true)}>
+          {others.length > 0 && !othersOpen && (
+            <Button variant="outline" className="mt-6" onClick={() => setElsewhere('1')}>
               Show {others.length} for other countries and PauseAI Global
             </Button>
           )}
-          {elsewhere && (
+          {othersOpen && (
             <Group
               id="other-opportunities"
               title="For other countries and PauseAI Global"
@@ -192,9 +223,10 @@ export default function OpportunitiesPage() {
       ) : (
         <Group
           id="every-opportunity"
-          title={past ? 'Latest first' : 'Most urgent and important first'}
-          opportunities={past ? chapterOnes : chapterOnes.toSorted(compareByLabel)}
+          title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
+          opportunities={shown.filter((o) => !o.commentMoment)}
           answerers={answerers}
+          compact
         />
       )}
       {!chapter && (
@@ -202,10 +234,21 @@ export default function OpportunitiesPage() {
           id="comment-moments"
           title="Comment moments"
           hint="Something in the news for PauseAI Global to comment on. Chapters do not see these."
-          opportunities={commentMoments}
+          opportunities={shown.filter((o) => o.commentMoment)}
           answerers={global}
+          compact
         />
       )}
     </main>
+  )
+}
+
+export default function OpportunitiesPage() {
+  const { user, loading } = useRequireOpportunities()
+  if (loading || !user) return <PageLoading />
+  return (
+    <Suspense fallback={<PageLoading />}>
+      <Opportunities user={user} />
+    </Suspense>
   )
 }

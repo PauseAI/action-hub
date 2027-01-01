@@ -1,5 +1,6 @@
 import type {
   AccessPoint,
+  CountryRegion,
   OpportunityImportance,
   OpportunityLevel,
   OpportunityStatus,
@@ -79,6 +80,15 @@ export const ACCESS_POINT_LABELS: Record<AccessPoint, string> = {
   STANDARDS_BODIES: 'Standards bodies',
   INDUSTRY: 'Industry or AI labs',
   MEDIA_PUBLIC: 'Media or public',
+}
+
+export const REGION_LABELS: Record<CountryRegion, string> = {
+  AFRICA: 'Africa',
+  AMERICAS: 'Americas',
+  ASIA: 'Asia',
+  EUROPE: 'Europe',
+  MIDDLE_EAST: 'Middle East',
+  PACIFIC: 'Pacific',
 }
 
 /** An opportunity's fields as the form names them. */

@@ -104,6 +104,7 @@ test.describe('Opportunities', () => {
       timeout: 10_000,
     })
     await adminPage.getByRole('link', { name: 'All opportunities' }).click()
+    await adminPage.getByRole('button', { name: `More about ${title}` }).click()
     await expect(adminPage.getByRole('button', { name: `Mark as done: ${title}` })).toBeVisible({
       timeout: 10_000,
     })
@@ -122,6 +123,66 @@ test.describe('Opportunities', () => {
     } finally {
       await leadPage.context().close()
     }
+  })
+
+  test('A global admin finds one in the list, on a phone too, and comes back to the same view', async ({
+    adminPage,
+    baseUrl,
+    snap,
+  }) => {
+    const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
+    const place = fake.projectTitle()
+    const titles = { election: `Election in ${place}`, summit: `Summit in ${place}` }
+    for (const [type, title] of [
+      ['ELECTION', titles.election],
+      ['CONFERENCE', titles.summit],
+    ] as const) {
+      const added = await admin.admin.opportunities.create({
+        body: {
+          title,
+          summary: 'Made up',
+          type,
+          importance: 'HIGH',
+          level: 'COUNTRY',
+          countries: [COUNTRY],
+          actionDeadline: inDays(9),
+        },
+      })
+      expect(added.status).toBe(200)
+    }
+    const election = adminPage.getByRole('link', { name: titles.election })
+    const summit = adminPage.getByRole('link', { name: titles.summit })
+
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await adminPage.getByRole('searchbox', { name: 'Search' }).fill(place)
+    await expect(summit).toBeVisible({ timeout: 10_000 })
+    await selectFilterDropdown(adminPage, 'Type', 'Election')
+    await expect(summit).toHaveCount(0)
+    await expect(adminPage.getByText(/^1 of \d+ match$/)).toBeVisible()
+    await snap(adminPage, 'list narrowed')
+
+    await election.click()
+    await expect(adminPage.getByRole('heading', { name: titles.election })).toBeVisible({
+      timeout: 10_000,
+    })
+    await adminPage.goBack()
+    await expect(election).toBeVisible({ timeout: 10_000 })
+    await expect(summit).toHaveCount(0)
+    await expect(adminPage.getByRole('searchbox', { name: 'Search' })).toHaveValue(place)
+    await election.click()
+    await adminPage.getByRole('link', { name: 'All opportunities' }).click()
+    await expect(election).toBeVisible({ timeout: 10_000 })
+    await expect(summit).toHaveCount(0)
+
+    await adminPage.setViewportSize({ width: 390, height: 844 })
+    const type = adminPage.getByRole('button', { name: 'Type', exact: true })
+    await expect(type).toBeHidden()
+    await adminPage.getByRole('button', { name: 'Filters (1)' }).click()
+    await expect(type).toBeVisible()
+    await snap(adminPage, 'filters open on a phone')
+    await adminPage.getByRole('button', { name: 'Clear filters' }).first().click()
+    await expect(summit).toBeVisible()
+    await expect(adminPage).toHaveURL(`${baseUrl}/opportunities`)
   })
 
   test('A global admin makes an organiser, who adds an opportunity but reaches no admin page', async ({

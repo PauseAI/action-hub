@@ -17,6 +17,7 @@ import { P } from '@/components/Text'
 import TextLink from '@/components/TextLink'
 import { formatDateTime } from '@/lib/format-date'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
+import { lastOpportunityList } from '@/lib/hooks/opportunity-filters'
 import { ACCESS_POINT_LABELS, ANSWER_LABELS, ANSWER_VARIANTS } from '@/lib/opportunity-labels'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
@@ -97,7 +98,7 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
   if (!o) {
     return (
       <NotFoundCard title="Opportunity not found" message="It may have been given a wrong link.">
-        <Button href="/opportunities" variant="outline">
+        <Button href={lastOpportunityList()} variant="outline">
           All opportunities
         </Button>
       </NotFoundCard>
@@ -107,7 +108,7 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
   const answerers = answersFor(user)
   return (
     <main className="container py-5 pb-15">
-      <Link href="/opportunities" className="mb-4 block text-sm text-primary-text underline">
+      <Link href={lastOpportunityList()} className="mb-4 block text-sm text-primary-text underline">
         ← All opportunities
       </Link>
       <div className={CARD}>

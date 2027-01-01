@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams, usePathname } from 'next/navigation'
 
-function useSetParam() {
+/** A setter for any one search param of the address; blank takes it away. */
+export function useSetParam() {
   // Deliberately depends on nothing: the setter must keep a stable identity for the
   // life of the component. Directory pages list it (via setPageParam) in the deps of
   // their "reset to page 1 when a filter changes" effect — a setter that churned on

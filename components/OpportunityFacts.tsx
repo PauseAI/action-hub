@@ -1,6 +1,7 @@
 import { Badge } from '@/components/Badge'
 import {
   dateLines,
+  placesOf,
   soonLabel,
   todayUtc,
   type OpportunityLabel,
@@ -22,8 +23,6 @@ export default function OpportunityFacts({
 }) {
   const soon = soonLabel(o, todayUtc())
   const badge = LABEL_BADGES[o.label]
-  const places = [...(o.allChapters ? ['All chapters'] : []), ...o.countries.map((c) => c.name)]
-  if (places.length === 0) places.push('PauseAI Global')
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-text-light">
       {o.past ? <Badge>Past</Badge> : badge && <Badge variant={badge.variant}>{badge.text}</Badge>}
@@ -34,7 +33,7 @@ export default function OpportunityFacts({
         <span key={line}>{line}</span>
       ))}
       <span>{TYPE_LABELS[o.type]}</span>
-      <span>{places.join(', ')}</span>
+      <span>{placesOf(o).join(', ')}</span>
     </div>
   )
 }
