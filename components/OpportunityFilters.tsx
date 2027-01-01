@@ -65,7 +65,7 @@ export default function OpportunityFilters({
         <Input
           id="opportunities-search"
           type="search"
-          placeholder="Title, details or country"
+          placeholder="Words or a country"
           className="min-w-0 flex-1"
           value={view.search}
           onChange={(e) => view.setSearch(e.target.value)}
