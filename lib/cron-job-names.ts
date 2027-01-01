@@ -63,7 +63,7 @@ export const CRON_JOB_INFO: Record<CronJobName, CronJobInfo> = {
   },
   'email-housekeeping': {
     description:
-      'Drops email send counts and SNS message ids over a day old, and dead connections to Claude.',
+      'Drops email send counts and SNS message ids over a day old, and dead connections to Claude. Warns people whose connection is about to end.',
     idempotent: true,
     every: 'day',
   },

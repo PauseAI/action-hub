@@ -14,6 +14,8 @@ CREATE TABLE "claude_connections" (
     "spent_refresh_hash" TEXT,
     "renewal_salt" TEXT,
     "refreshed_at" TIMESTAMP(3),
+    "approved_until" TIMESTAMP(3) NOT NULL,
+    "end_warnings" INTEGER NOT NULL DEFAULT 0,
     "last_used_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

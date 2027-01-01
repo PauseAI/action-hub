@@ -3,6 +3,8 @@ import type { Prisma, Volunteer } from '@/generated/prisma/client'
 import type { ApiTokenScope } from './api-token-scopes'
 import { extractToken, hashToken, withGlobalAdmin } from './auth'
 import { env } from './env'
+import { clearNotifications, notifyUser } from './notify'
+import { plural } from './plural'
 import { prisma } from './prisma'
 
 /**
@@ -23,10 +25,15 @@ export const CONNECTION_SCOPES = [
 ] as const satisfies readonly ApiTokenScope[]
 
 const MINUTE_MS = 60 * 1000
+const DAY_MS = 24 * 60 * MINUTE_MS
 const CODE_TTL_MS = 2 * MINUTE_MS
 const ACCESS_TTL_MS = 60 * MINUTE_MS
 /** How long a connection lasts without being renewed. */
-const REFRESH_TTL_MS = 90 * 24 * 60 * MINUTE_MS
+const REFRESH_TTL_MS = 90 * DAY_MS
+/** How long an approval lasts, however often the connection is renewed. */
+const APPROVAL_MS = 365 * DAY_MS
+/** How many days before it ends its owner is warned. */
+const WARNING_DAYS = [28, 7]
 /** How long after it is spent a refresh token still gets the answer it got. */
 const RETRY_MS = MINUTE_MS
 
@@ -109,6 +116,7 @@ export async function approveConnection(
       codeHash: hashToken(code),
       codeExpiresAt: new Date(Date.now() + CODE_TTL_MS),
       codeChallenge: request.code_challenge!,
+      approvedUntil: new Date(Date.now() + APPROVAL_MS),
     },
   })
   return callback({ code, state: request.state })
@@ -195,17 +203,40 @@ function provesChallenge(verifier: string, challenge: string): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
+/** A connection that someone else may hold a copy of, and so has been ended. */
+class CutOff {
+  constructor(readonly connection: { id: number; volunteerId: number }) {}
+}
+
+async function cutOff(tx: Tx, connection: { id: number; volunteerId: number }): Promise<CutOff> {
+  await tx.claudeConnection.delete({ where: { id: connection.id } })
+  return new CutOff(connection)
+}
+
+/** Runs a swap, and tells the owner if it ended their connection instead. */
+async function unlessCopied(
+  swap: (tx: Tx) => Promise<Tokens | CutOff | null>,
+): Promise<Tokens | null> {
+  const result = await prisma.$transaction(swap)
+  if (!(result instanceof CutOff)) return result
+  await tellEnded(
+    result.connection,
+    'A code that should work once was used twice, which can mean someone had a copy, so the ' +
+      'connection was ended. Connect again if you still need it.',
+  )
+  return null
+}
+
 /**
  * Swaps an approval's code for tokens, once. A code brought a second time ends the connection, as
  * someone else may hold it. Null when it is refused.
  */
 export function redeemCode(code: string, verifier: string): Promise<Tokens | null> {
-  return prisma.$transaction(async (tx) => {
+  return unlessCopied(async (tx) => {
     const connection = await lockBy(tx, { codeHash: hashToken(code) })
     if (!connection) return null
     if (connection.familyHash !== null) {
-      await tx.claudeConnection.delete({ where: { id: connection.id } })
-      return null
+      return cutOff(tx, connection)
     }
     if (connection.codeExpiresAt <= new Date()) return null
     if (!provesChallenge(verifier, connection.codeChallenge)) return null
@@ -225,9 +256,9 @@ export function redeemCode(code: string, verifier: string): Promise<Tokens | nul
 export function renew(refreshToken: string): Promise<Tokens | null> {
   const [family] = refreshToken.split('.')
   const hash = hashToken(refreshToken)
-  return prisma.$transaction(async (tx) => {
+  return unlessCopied(async (tx) => {
     const connection = await lockBy(tx, { familyHash: hashToken(family) })
-    if (!connection || connection.refreshExpiresAt! <= new Date()) return null
+    if (!connection || !isUsable(connection, new Date())) return null
     if (hash === connection.refreshTokenHash) return spend(tx, connection, refreshToken, family)
     const sinceSpent = Date.now() - connection.refreshedAt!.getTime()
     if (hash === connection.spentRefreshHash && sinceSpent <= RETRY_MS) {
@@ -237,27 +268,108 @@ export function renew(refreshToken: string): Promise<Tokens | null> {
         connection.accessExpiresAt!,
       )
     }
-    await tx.claudeConnection.delete({ where: { id: connection.id } })
-    return null
+    return cutOff(tx, connection)
   })
 }
+
+const isUsable = (c: { refreshExpiresAt: Date | null; approvedUntil: Date }, now: Date) =>
+  c.refreshExpiresAt !== null && c.refreshExpiresAt > now && c.approvedUntil > now
 
 /** The connections Claude can still use. */
 export const usableConnections = (now: Date): Prisma.ClaudeConnectionWhereInput => ({
   refreshExpiresAt: { gt: now },
+  approvedUntil: { gt: now },
 })
 
-/** Deletes connections that have run out, and approvals Claude never came back for. */
+const daysLeft = (until: Date, now: Date) => Math.ceil((until.getTime() - now.getTime()) / DAY_MS)
+
+/** Whether its owner has been, or is about to be, warned that it ends. */
+export const endsSoon = (approvedUntil: Date, now: Date) =>
+  daysLeft(approvedUntil, now) <= WARNING_DAYS[0]
+
+/** Keeps a connection of `volunteerId`'s for another year from now. False when it has none such. */
+export async function keepConnection(volunteerId: number, id: number): Promise<boolean> {
+  const now = new Date()
+  const { count } = await prisma.claudeConnection.updateMany({
+    where: { id, volunteerId, ...usableConnections(now) },
+    data: { approvedUntil: new Date(now.getTime() + APPROVAL_MS), endWarnings: 0 },
+  })
+  if (count) await clearNotifications(NOTICE, id)
+  return count > 0
+}
+
+const NOTICE = 'claude_connection'
+const PAGE = '/opportunities/connect-claude'
+
+const tellEnded = (connection: { id: number; volunteerId: number }, why: string) =>
+  notifyUser(
+    connection.volunteerId,
+    NOTICE,
+    'Claude is disconnected from Action Hub',
+    `${why} Until then, its scheduled tasks can't reach Action Hub.`,
+    PAGE,
+    undefined,
+    connection.id,
+  )
+
+/** Warns the owner of each connection that ends soon, once for each of WARNING_DAYS. */
+export async function warnOfEndings(now: Date): Promise<number> {
+  const ending = await prisma.claudeConnection.findMany({
+    where: {
+      refreshExpiresAt: { gt: now },
+      approvedUntil: { gt: now, lte: new Date(now.getTime() + WARNING_DAYS[0] * DAY_MS) },
+    },
+  })
+  let warned = 0
+  for (const connection of ending) {
+    const left = daysLeft(connection.approvedUntil, now)
+    const due = WARNING_DAYS.filter((days) => left <= days).length
+    if (connection.endWarnings >= due) continue
+    await prisma.claudeConnection.update({
+      where: { id: connection.id },
+      data: { endWarnings: due },
+    })
+    await notifyUser(
+      connection.volunteerId,
+      NOTICE,
+      `Claude will be disconnected in ${plural(left, 'day')}`,
+      'It is nearly a year since you let Claude into Action Hub. To keep it, and any scheduled ' +
+        'tasks that use it, open Connect Claude and choose Keep for another year. There is ' +
+        'nothing to do in Claude.',
+      PAGE,
+      undefined,
+      connection.id,
+    )
+    warned++
+  }
+  return warned
+}
+
+/**
+ * Deletes connections that have run out, telling whoever they belonged to, and approvals Claude
+ * never came back for.
+ */
 export async function dropDeadConnections(now: Date): Promise<number> {
-  const { count } = await prisma.claudeConnection.deleteMany({
+  const dead = await prisma.claudeConnection.findMany({
     where: {
       OR: [
         { refreshExpiresAt: { lte: now } },
+        { approvedUntil: { lte: now } },
         { refreshExpiresAt: null, codeExpiresAt: { lte: now } },
       ],
     },
   })
-  return count
+  for (const connection of dead) {
+    await prisma.claudeConnection.deleteMany({ where: { id: connection.id } })
+    if (connection.familyHash === null) continue
+    await tellEnded(
+      connection,
+      connection.approvedUntil <= now
+        ? 'It was a year since you let Claude in. Connect again if you still need it.'
+        : 'Claude had not used it for 90 days. Connect again if you still need it.',
+    )
+  }
+  return dead.length
 }
 
 /** Whose Claude an Authorization header is from, and what its connection may do, or null. */
@@ -270,7 +382,8 @@ export async function authenticateClaude(
     where: { accessTokenHash: hashToken(token) },
     include: { volunteer: true },
   })
-  if (!connection || connection.accessExpiresAt! <= new Date()) return null
+  const now = new Date()
+  if (!connection || connection.accessExpiresAt! <= now || !isUsable(connection, now)) return null
   if (connection.volunteer.deletedAt || connection.volunteer.suspendedAt) return null
   // Fire-and-forget: a failed touch should not fail the request it came with.
   prisma.claudeConnection

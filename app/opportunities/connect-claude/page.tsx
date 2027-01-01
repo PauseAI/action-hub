@@ -31,15 +31,16 @@ export default function ConnectClaudePage() {
     // So that someone testing the connection sees it work.
     refetchInterval: 5000,
   })
-  const disconnect = useMutation({
-    ...orpc.claude.disconnect.mutationOptions(),
-    onSuccess: (r) => {
+  const handlers = {
+    onSuccess: (r: { message: string }) => {
       showToast(r.message, 'success')
       void queryClient.invalidateQueries({ queryKey: orpc.claude.connections.key() })
     },
     onError: (err: unknown) =>
       showToast(err instanceof Error ? err.message : 'Something went wrong', 'error'),
-  })
+  }
+  const disconnect = useMutation({ ...orpc.claude.disconnect.mutationOptions(), ...handlers })
+  const keep = useMutation({ ...orpc.claude.keep.mutationOptions(), ...handlers })
   if (loading || !user) return <PageLoading />
 
   return (
@@ -75,9 +76,18 @@ export default function ConnectClaudePage() {
                           : 'Connected, not used yet'}
                       </strong>
                       <span className="block text-sm text-text-light">
-                        Allowed {formatDate(c.createdAt)}
+                        Allowed {formatDate(c.createdAt)}. Ends {formatDate(c.approvedUntil)}.
                       </span>
                     </span>
+                    {c.endsSoon && (
+                      <Button
+                        size="sm"
+                        disabled={keep.isPending}
+                        onClick={() => keep.mutate({ id: c.id })}
+                      >
+                        Keep for another year
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="warning"

@@ -301,6 +301,7 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
         codeHash: `c${nextSeq()}`,
         codeExpiresAt: new Date(),
         codeChallenge: 'challenge',
+        approvedUntil: new Date(),
       },
     }),
   'ChapterDeputy.volunteer': async (who) =>

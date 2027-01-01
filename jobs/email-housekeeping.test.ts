@@ -23,6 +23,7 @@ describe('email housekeeping', () => {
       sendCounts: 1,
       snsMessages: 1,
       claudeConnections: 0,
+      claudeWarnings: 0,
     })
     expect(await prisma.emailSendCount.findMany({ select: { hour: true } })).toEqual([
       { hour: recent },
@@ -42,6 +43,7 @@ describe('email housekeeping', () => {
           scopes: [],
           codeHash,
           codeChallenge: 'c',
+          approvedUntil: inHours(1000),
           codeExpiresAt,
           refreshExpiresAt,
         },

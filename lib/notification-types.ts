@@ -179,6 +179,12 @@ const TYPES: Record<string, TypeInfo> = {
     default: 'in_app',
   },
 
+  claude_connection: {
+    label: 'Your Claude’s connection is ending, or has ended',
+    default: 'email',
+    fixed: { shows: 'Email', why: 'So that scheduled tasks never stop without you knowing.' },
+  },
+
   // Updates
   project_approved: { label: 'Your project proposal is approved', default: 'email' },
   draft_submitted_by_admin: {

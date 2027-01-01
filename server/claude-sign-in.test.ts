@@ -8,6 +8,7 @@ import { GET as resourceMetadata } from '@/app/.well-known/oauth-protected-resou
 import { POST as mcp } from '@/app/api/mcp/route'
 import { POST as token } from '@/app/api/oauth/token/route'
 import { CLAUDE_CALLBACK, CLAUDE_CLIENT_ID } from '@/lib/claude-connections'
+import { runEmailHousekeepingJob } from '@/jobs/email-housekeeping'
 import { prisma } from '@/lib/prisma'
 import {
   chapterFor,
@@ -17,6 +18,7 @@ import {
   createOrganiser,
   createVolunteer,
 } from '@/test/factories'
+import { emails } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
 import { anon, clientAs } from '@/test/rpc'
 
@@ -156,7 +158,13 @@ describe('connecting', () => {
     const { address, connections } = await clientAs(organiser).claude.connections()
     expect(address).toBe(MCP)
     expect(connections).toEqual([
-      { id: expect.any(Number), createdAt: expect.any(Date), lastUsedAt: expect.any(Date) },
+      {
+        id: expect.any(Number),
+        createdAt: expect.any(Date),
+        lastUsedAt: expect.any(Date),
+        approvedUntil: expect.any(Date),
+        endsSoon: false,
+      },
     ])
   })
 
@@ -368,6 +376,105 @@ describe('staying connected', () => {
     const approval = await approve(await createOrganiser())
     const results = await Promise.all([redeem(approval), redeem(approval)])
     expect(results.map((r) => r.status).sort()).toEqual([200, 400])
+  })
+})
+
+describe('a year on', () => {
+  const DAY = 24 * 60 * 60_000
+  const notices = async (volunteerId: number) =>
+    (await prisma.notification.findMany({ where: { volunteerId }, orderBy: { id: 'asc' } })).map(
+      (n) => n.title,
+    )
+  /** Renews as Claude would if it is used every month, then runs the daily job. */
+  async function pass(days: number, held: { refresh_token: string }) {
+    let token = held.refresh_token
+    for (let left = days; left > 0; left -= 30) {
+      later(Math.min(left, 30) * DAY)
+      const { body } = await renew(token)
+      token = body.refresh_token ?? token
+    }
+    await runEmailHousekeepingJob(new Date())
+    return { refresh_token: token }
+  }
+
+  it('ends, after two warnings in the Inbox and by email', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const organiser = await createOrganiser()
+    let held = await pass(330, await connect(organiser))
+    expect(await notices(organiser.id)).toEqual([])
+    held = await pass(7, held)
+    await runEmailHousekeepingJob(new Date())
+    expect(await notices(organiser.id)).toEqual(['Claude will be disconnected in 28 days'])
+    await vi.waitFor(() =>
+      expect(emails.lastTo(organiser.email!)).toMatchObject({
+        subject: 'Claude will be disconnected in 28 days',
+        html: expect.stringContaining('/opportunities/connect-claude'),
+      }),
+    )
+    held = await pass(22, held)
+    held = await pass(5, held)
+    expect(await notices(organiser.id)).toEqual([
+      'Claude will be disconnected in 28 days',
+      'Claude will be disconnected in 6 days',
+    ])
+    later(2 * DAY)
+    expect((await renew(held.refresh_token)).body.error).toBe('invalid_grant')
+    await runEmailHousekeepingJob(new Date())
+    expect((await notices(organiser.id)).at(-1)).toBe('Claude is disconnected from Action Hub')
+    await vi.waitFor(() =>
+      expect(emails.lastTo(organiser.email!)?.subject).toBe(
+        'Claude is disconnected from Action Hub',
+      ),
+    )
+    expect(await prisma.claudeConnection.count({ where: { volunteerId: organiser.id } })).toBe(0)
+  })
+
+  it('stops an access token the moment it is over', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const organiser = await createOrganiser()
+    const held = await pass(364, await connect(organiser))
+    later(DAY - 60_000)
+    const { body } = await renew(held.refresh_token)
+    expect(await status(body.access_token)).toBe(200)
+    later(2 * 60_000)
+    expect(await status(body.access_token)).toBe(401)
+  })
+
+  it('can be put off for another year, with nothing to do in Claude', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const organiser = await createOrganiser()
+    let held = await pass(350, await connect(organiser))
+    const mine = clientAs(organiser).claude
+    const [{ id, endsSoon }] = (await mine.connections()).connections
+    expect(endsSoon).toBe(true)
+    await expect(clientAs(await createOrganiser()).claude.keep({ id })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    await mine.keep({ id })
+    expect((await mine.connections()).connections[0].endsSoon).toBe(false)
+    expect(await notices(organiser.id)).toEqual([])
+    held = await pass(330, held)
+    expect((await renew(held.refresh_token)).status).toBe(200)
+    await pass(10, held)
+  })
+
+  it('is told of when a copy, or lying idle, ends it instead', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const [copied, idle] = [await createOrganiser(), await createOrganiser()]
+    const first = await connect(copied)
+    const { body } = await renew(first.refresh_token)
+    await renew(body.refresh_token)
+    await renew(first.refresh_token)
+    expect(await notices(copied.id)).toEqual(['Claude is disconnected from Action Hub'])
+    const [{ body: why }] = await prisma.notification.findMany({
+      where: { volunteerId: copied.id },
+    })
+    expect(why).toMatch(/used twice/)
+
+    await connect(idle)
+    later(91 * DAY)
+    await runEmailHousekeepingJob(new Date())
+    expect(await notices(idle.id)).toEqual(['Claude is disconnected from Action Hub'])
   })
 })
 

@@ -7,12 +7,15 @@ import { chapterFor, createChapterLead, createOrganiser, nextSeq } from '@/test/
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
 import { failNextFetch } from '@/test/rpc-fetch'
+import { formatDate } from '@/lib/format-date'
+import OpportunitiesPage from '../page'
 import ConnectClaudePage from './page'
 
 const connection = (
   volunteerId: number,
   lastUsedAt: Date | null,
   refreshExpiresAt = new Date(Date.now() + 60_000),
+  approvedUntil = new Date(Date.now() + 300 * 24 * 60 * 60_000),
 ) =>
   prisma.claudeConnection.create({
     data: {
@@ -24,6 +27,7 @@ const connection = (
       familyHash: `family-${nextSeq()}`,
       lastUsedAt,
       refreshExpiresAt,
+      approvedUntil,
     },
   })
 
@@ -62,6 +66,27 @@ describe('Connect Claude', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(1),
     )
+  })
+
+  it('warns on the list when one is about to end, and keeps it for another year', async () => {
+    const organiser = await createOrganiser()
+    const soon = (days: number) =>
+      connection(organiser.id, new Date(), undefined, new Date(Date.now() + days * 864e5))
+    await soon(20)
+    const first = await soon(10)
+    await connection(organiser.id, null)
+    const list = await renderApp(<OpportunitiesPage />, { as: organiser })
+    expect(
+      await screen.findByText(/Claude will be disconnected from Action Hub/),
+    ).toHaveTextContent(formatDate(first.approvedUntil))
+    list.unmount()
+
+    await renderApp(<ConnectClaudePage />, { as: organiser })
+    const keep = () => screen.findAllByRole('button', { name: 'Keep for another year' })
+    expect(await keep()).toHaveLength(2)
+    await userEvent.click((await keep())[0])
+    await screen.findByText('Claude stays connected for another year')
+    await waitFor(async () => expect(await keep()).toHaveLength(1))
   })
 
   it('says when it cannot tell', async () => {

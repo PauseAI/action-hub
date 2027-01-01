@@ -4,6 +4,8 @@ import { API_TOKEN_SCOPES } from '@/lib/api-token-scopes'
 import {
   approveConnection,
   CLAUDE_CALLBACK,
+  endsSoon,
+  keepConnection,
   mcpAddress,
   readSignInRequest,
   refusal,
@@ -50,14 +52,28 @@ export const claudeRouter = {
   }),
 
   /** The address to give Claude, and the caller's connections. */
-  connections: opportunityManagerProcedure.handler(async ({ context }) => ({
-    address: mcpAddress(),
-    connections: await prisma.claudeConnection.findMany({
-      where: { volunteerId: context.volunteer.id, ...usableConnections(new Date()) },
-      select: { id: true, createdAt: true, lastUsedAt: true },
+  connections: opportunityManagerProcedure.handler(async ({ context }) => {
+    const now = new Date()
+    const connections = await prisma.claudeConnection.findMany({
+      where: { volunteerId: context.volunteer.id, ...usableConnections(now) },
+      select: { id: true, createdAt: true, lastUsedAt: true, approvedUntil: true },
       orderBy: { createdAt: 'desc' },
+    })
+    return {
+      address: mcpAddress(),
+      connections: connections.map((c) => ({ ...c, endsSoon: endsSoon(c.approvedUntil, now) })),
+    }
+  }),
+
+  /** Keeps one of the caller's connections for another year. */
+  keep: opportunityManagerProcedure
+    .input(z.object({ id: z.number().int() }))
+    .handler(async ({ input, context }) => {
+      if (!(await keepConnection(context.volunteer.id, input.id))) {
+        throw new ORPCError('NOT_FOUND', { message: 'Connection not found' })
+      }
+      return { message: 'Claude stays connected for another year' }
     }),
-  })),
 
   disconnect: opportunityManagerProcedure
     .input(z.object({ id: z.number().int() }))

@@ -1525,6 +1525,10 @@ model ClaudeConnection {
   spentRefreshHash String?   @map("spent_refresh_hash")
   renewalSalt      String?   @map("renewal_salt")
   refreshedAt      DateTime? @map("refreshed_at")
+  /// It ends then, however often it is renewed, unless its owner keeps it for longer.
+  approvedUntil    DateTime  @map("approved_until")
+  /// How many warnings of that have gone out.
+  endWarnings      Int       @default(0) @map("end_warnings")
   lastUsedAt       DateTime? @map("last_used_at")
   createdAt        DateTime  @default(now()) @map("created_at")
 
