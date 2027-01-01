@@ -86,7 +86,7 @@ test.describe('API tokens and the MCP server', () => {
     await adminPage.goto(`${baseUrl}/admin/api-tokens`)
     await adminPage.getByLabel('Name').fill(`Scan ${title}`)
     for (const scope of [
-      'List and read opportunities',
+      'List and read opportunities, and what to look for in each country',
       'Add and update opportunities, and record chapters’ answers',
     ]) {
       await adminPage.getByLabel(scope).check({ force: true })

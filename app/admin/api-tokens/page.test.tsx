@@ -119,7 +119,7 @@ describe('API tokens page', () => {
     await renderApp(<AdminApiTokensPage />, { as: await createOrganiser() })
     await screen.findByText('You have no tokens.')
     expect(screen.getAllByRole('checkbox').map((c) => c.closest('label')?.textContent)).toEqual([
-      'List and read opportunities',
+      'List and read opportunities, and what to look for in each country',
       'Add and update opportunities, and record chapters’ answers',
     ])
   })

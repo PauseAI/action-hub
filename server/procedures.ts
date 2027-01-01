@@ -2,6 +2,7 @@ import { os, ORPCError } from '@orpc/server'
 import { ApprovalStatus } from '@/generated/prisma/enums'
 import { touchLastActive } from '@/lib/activity'
 import { actingOn, isStaff, type ChapterAccess } from '@/lib/chapter-access'
+import { mayUseOpportunities } from '@/lib/opportunities-launch'
 import { can, canSendCalls, type Permission } from '@/lib/permissions'
 import { prisma } from '@/lib/prisma'
 import { inputLimitViolation } from '@/lib/input-limits'
@@ -94,6 +95,13 @@ const holding = (permission: Permission) =>
     if (!can(viewer, permission, { type: 'global' })) throw new ORPCError('FORBIDDEN')
     return next({ context })
   })
+
+/** Whoever has Opportunities: those who manage them and, once launched, leads and deputies. */
+export const opportunityProcedure = authedProcedure.use(({ context, next }) => {
+  if (!mayUseOpportunities({ id: context.volunteer.id, access: context.access }))
+    throw new ORPCError('FORBIDDEN')
+  return next({ context })
+})
 
 /** Whoever runs Opportunities: a global admin or an organiser. */
 export const opportunityManagerProcedure = holding('opportunity.manage')

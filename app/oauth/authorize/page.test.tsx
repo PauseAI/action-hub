@@ -34,7 +34,9 @@ describe('allowing Claude in', () => {
     const organiser = await createOrganiser(undefined, { name: 'Olive Organiser' })
     await renderApp(<AuthorizePage />, { as: organiser, url })
     expect(await screen.findByText('Olive Organiser')).toBeInTheDocument()
-    expect(screen.getByText('List and read opportunities')).toBeInTheDocument()
+    expect(
+      screen.getByText('List and read opportunities, and what to look for in each country'),
+    ).toBeInTheDocument()
     expect(screen.getByText('claude.ai')).toBeInTheDocument()
 
     failNextFetch('claude/approve')

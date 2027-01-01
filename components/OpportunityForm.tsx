@@ -9,7 +9,7 @@ import { P } from '@/components/Text'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
 import Textarea from '@/components/ui/Textarea'
-import Checkbox from '@/components/Checkbox'
+import AccessPointPicker from '@/components/AccessPointPicker'
 import type {
   AccessPoint,
   OpportunityImportance,
@@ -18,12 +18,7 @@ import type {
 } from '@/generated/prisma/enums'
 import { useCountries } from '@/lib/hooks/countries'
 import { LONGER_FIELDS } from '@/lib/input-limits'
-import {
-  ACCESS_POINT_LABELS,
-  IMPORTANCE_LABELS,
-  LEVEL_LABELS,
-  TYPE_LABELS,
-} from '@/lib/opportunity-labels'
+import { IMPORTANCE_LABELS, LEVEL_LABELS, TYPE_LABELS } from '@/lib/opportunity-labels'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 /** An opportunity as the form holds it: an empty string is a blank. */
@@ -248,29 +243,10 @@ export default function OpportunityForm({
       <Toggle checked={values.allChapters} onChange={(e) => set({ allChapters: e.target.checked })}>
         For all chapters
       </Toggle>
-      <details>
-        <summary className="cursor-pointer font-medium">
-          Ways in{values.accessPoints.length > 0 && ` (${values.accessPoints.length} chosen)`}
-        </summary>
-        <fieldset className="mt-3 grid gap-2 sm:grid-cols-2">
-          <legend className="sr-only">Ways in</legend>
-          {(Object.keys(ACCESS_POINT_LABELS) as AccessPoint[]).map((point) => (
-            <Checkbox
-              key={point}
-              checked={values.accessPoints.includes(point)}
-              onChange={(e) =>
-                set({
-                  accessPoints: e.target.checked
-                    ? [...values.accessPoints, point].sort()
-                    : values.accessPoints.filter((p) => p !== point),
-                })
-              }
-            >
-              {ACCESS_POINT_LABELS[point]}
-            </Checkbox>
-          ))}
-        </fieldset>
-      </details>
+      <AccessPointPicker
+        chosen={values.accessPoints}
+        onChange={(accessPoints) => set({ accessPoints })}
+      />
       <div className="grid gap-5 sm:grid-cols-3">
         <Field id="opportunity-actionDeadline" label="Act by">
           <Input {...bind('actionDeadline')} type="date" />

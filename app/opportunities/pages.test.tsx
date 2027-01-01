@@ -81,6 +81,10 @@ describe('the list', () => {
     expect(within(all).getByText('Important')).toBeInTheDocument()
     expect(within(all).getByText('Date to be confirmed')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Add an opportunity' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: "Your country's profile" })).toHaveAttribute(
+      'href',
+      '/opportunities/countries',
+    )
 
     expect(screen.queryByRole('link', { name: 'French election' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /for other countries/ }))

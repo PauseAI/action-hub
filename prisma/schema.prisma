@@ -1580,6 +1580,7 @@ model Country {
   chapter       NationalChapter?
   firstSteps    FirstStep[]
   opportunities OpportunityCountry[]
+  profile       CountryProfile?
 
   @@map("countries")
 }
@@ -2147,6 +2148,26 @@ model Opportunity {
 
   @@index([createdById], map: "idx_opportunities_created_by")
   @@map("opportunities")
+}
+
+/// What to look for in a country PauseAI tracks, which may have no chapter. Having a row is what
+/// makes a country tracked. Read by people and by scans.
+model CountryProfile {
+  countryCode     String        @id @map("country_code")
+  /// The languages to search in, as text: "English, Irish".
+  searchLanguages String?       @map("search_languages")
+  /// What is not worth adding.
+  skip            String?
+  accessPoints    AccessPoint[] @default([]) @map("access_points")
+  /// Who decides there.
+  targets         String?
+  priorities      String?
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at")
+
+  country Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: NoAction)
+
+  @@map("country_profiles")
 }
 
 /// A country an opportunity affects, which may have no chapter.

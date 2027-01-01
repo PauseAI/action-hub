@@ -364,6 +364,25 @@ test.describe('Opportunities', () => {
     }
   })
 
+  test('A global admin says what to look for in a country', async ({
+    adminPage,
+    baseUrl,
+    snap,
+  }) => {
+    const targets = `The office for ${fake.projectTitle()}`
+    await adminPage.goto(`${baseUrl}/opportunities`)
+    await adminPage.getByRole('link', { name: 'Countries' }).click()
+    await selectFilterDropdown(adminPage, 'Add a country', 'Peru')
+    const peru = adminPage.getByRole('region', { name: 'Peru' })
+    await peru.getByLabel('Languages to search in').fill('Spanish, Quechua')
+    await peru.getByLabel('Key targets').fill(targets)
+    await snap(adminPage, 'adding a country')
+    await peru.getByRole('button', { name: 'Save' }).click()
+    await expect(peru.getByRole('button', { name: 'Edit Peru' })).toBeVisible({ timeout: 10_000 })
+    await adminPage.reload()
+    await expect(peru).toContainText(targets, { timeout: 10_000 })
+  })
+
   test('A member who runs no chapter is turned away', async ({ volunteer, baseUrl }) => {
     const admin = createApiClient(baseUrl, readAdminToken(baseUrl))
     const title = `Election in ${fake.projectTitle()}`

@@ -191,6 +191,7 @@ describe('connecting', () => {
       'list_opportunities',
       'get_opportunity',
       'list_opportunity_work',
+      'list_country_profiles',
     ])
     await expect(
       clientAs(admin).claude.approve(ask(pkce().challenge, { scope: 'bug_reports:read' })),
@@ -210,7 +211,10 @@ describe('connecting', () => {
     }
     await expect(anon().claude.approve(input)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
     expect(await anon().claude.signInRequest(input)).toMatchObject({
-      permissions: ['List and read opportunities', expect.any(String)],
+      permissions: [
+        'List and read opportunities, and what to look for in each country',
+        expect.any(String),
+      ],
       returnsTo: 'claude.ai',
     })
     const { redirectTo } = await anon().claude.decline(input)
