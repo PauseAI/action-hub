@@ -289,6 +289,27 @@ describe('suggesting one', () => {
     )
   })
 
+  it('waits above everything else, whatever its date and whichever view someone has', async () => {
+    const both = await createChapterLead(await chapterFor('Kenya'), {
+      isAdmin: true,
+      email: globalAdminEmail(403),
+    })
+    await forCountry('Ireland', {
+      title: 'Overdue hearing',
+      confirmedAt: null,
+      suggestedByChapterId: ireland.id,
+      actionDeadline: inDays(-2),
+    })
+    await renderApp(<OpportunitiesPage />, { as: both })
+    expect((await card('Overdue hearing')).closest('section')).toHaveAccessibleName(
+      'Suggestions to check',
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'Past' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Overdue hearing' })).not.toBeInTheDocument(),
+    )
+  })
+
   it('can be turned down, which deletes it', async () => {
     const o = await forCountry('Ireland', {
       title: 'Not for us',

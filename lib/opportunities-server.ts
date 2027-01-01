@@ -12,7 +12,7 @@ import {
 } from '@/generated/prisma/enums'
 import { fromDateInputValue, toDateInputValue } from './format-date'
 import { LONGER_FIELDS } from './input-limits'
-import { isCommentMoment } from './opportunities'
+import { isCommentMoment, isPast, todayUtc } from './opportunities'
 import { prisma } from './prisma'
 import { isHttpUrl } from './url'
 
@@ -124,6 +124,9 @@ export async function suggestOpportunity(
   })
   if (!fields.success) {
     throw new ORPCError('BAD_REQUEST', { message: fields.error.issues[0].message })
+  }
+  if (isPast({ ...fields.data, countries: [{ code: country }] }, todayUtc())) {
+    throw new ORPCError('BAD_REQUEST', { message: 'That date has gone' })
   }
   const by = { source: 'SUGGESTION', createdById, suggestedByChapterId: chapterId } as const
   return write((tx) => insertOpportunity(tx, fields.data, by, { confirmedAt: null }))
@@ -464,13 +467,22 @@ export async function chapterNamed(tx: Tx, name: string): Promise<number | null 
   return (await tx.nationalChapter.findUnique({ where: { country } }))?.id
 }
 
-/** Whether chapters cannot open it, so that none can have answered it. */
-export async function isHiddenFromChapters(tx: Tx, id: number): Promise<boolean> {
+/**
+ * Whether a chapter cannot open it, and so cannot have answered it. Only the chapter that made it
+ * can open a suggestion still to be confirmed; without `chapterId`, this is asked of any chapter.
+ */
+export async function isHiddenFromChapters(
+  tx: Tx,
+  id: number,
+  chapterId?: number,
+): Promise<boolean> {
   const opportunity = await tx.opportunity.findUniqueOrThrow({
     where: { id },
     include: { countries: true },
   })
-  return isCommentMoment(opportunity) || opportunity.confirmedAt === null
+  if (isCommentMoment(opportunity)) return true
+  const isTheirs = chapterId !== undefined && opportunity.suggestedByChapterId === chapterId
+  return opportunity.confirmedAt === null && !isTheirs
 }
 
 export const RecordAnswerSchema = z.object({
@@ -495,7 +507,10 @@ export function recordAnswer(
     if (nationalChapterId === undefined) {
       throw new ORPCError('BAD_REQUEST', { message: `There is no chapter for ${chapter}` })
     }
-    if (nationalChapterId !== null && (await isHiddenFromChapters(tx, opportunityId))) {
+    if (
+      nationalChapterId !== null &&
+      (await isHiddenFromChapters(tx, opportunityId, nationalChapterId))
+    ) {
       throw new ORPCError('BAD_REQUEST', {
         message: 'Chapters cannot see that one, so none can have answered it',
       })

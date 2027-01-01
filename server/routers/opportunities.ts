@@ -26,7 +26,7 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
 import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
-import { opportunityProcedure } from '../procedures'
+import { opportunityManagerProcedure, opportunityProcedure } from '../procedures'
 
 const ANSWERED_BY = {
   chapter: { select: { name: true } },
@@ -149,6 +149,21 @@ async function assertVisible(caller: Caller, id: number) {
   }
 }
 
+/** The opportunities `where` picks out, as a list shows them. */
+async function load(where: Prisma.OpportunityWhereInput, country: string | null) {
+  const [rows, withGuide] = await Promise.all([
+    prisma.opportunity.findMany({
+      where,
+      omit: { guide: true },
+      include: INCLUDE,
+      orderBy: { id: 'asc' },
+    }),
+    prisma.opportunity.findMany({ where: { guide: { not: null } }, select: { id: true } }),
+  ])
+  const guided = new Set(withGuide.map((o) => o.id))
+  return rows.map((o) => ({ ...present(o, country), hasGuide: guided.has(o.id) }))
+}
+
 /** Opportunities, for whoever runs a chapter; adding and editing are `admin.opportunities`. */
 export const opportunitiesRouter = {
   /**
@@ -159,20 +174,8 @@ export const opportunitiesRouter = {
   list: opportunityProcedure
     .input(z.object({ past: z.boolean().default(false) }))
     .handler(async ({ input, context }) => {
-      const [country, rows, withGuide] = await Promise.all([
-        countryRun(context.access),
-        prisma.opportunity.findMany({
-          where: visibleTo(context),
-          omit: { guide: true },
-          include: INCLUDE,
-          orderBy: { id: 'asc' },
-        }),
-        prisma.opportunity.findMany({ where: { guide: { not: null } }, select: { id: true } }),
-      ])
-      const guided = new Set(withGuide.map((o) => o.id))
-      const listed = rows
-        .map((o) => ({ ...present(o, country), hasGuide: guided.has(o.id) }))
-        .filter((o) => o.past === input.past)
+      const country = await countryRun(context.access)
+      const listed = (await load(visibleTo(context), country)).filter((o) => o.past === input.past)
       if (input.past) {
         const today = todayUtc()
         return listed.sort((a, b) => compareByDate(lastDay(b, today), lastDay(a, today)))
@@ -206,6 +209,9 @@ export const opportunitiesRouter = {
       })
       return versions.map(presentAnswer)
     }),
+
+  /** Every suggestion waiting to be confirmed, oldest first, those whose date has gone included. */
+  suggestions: opportunityManagerProcedure.handler(() => load({ confirmedAt: null }, null)),
 
   /** Suggests one for the country the caller runs, for PauseAI Global to confirm. */
   suggest: opportunityProcedure.input(SuggestionSchema).handler(({ input, context }) => {

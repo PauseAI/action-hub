@@ -651,6 +651,33 @@ describe('a suggestion', () => {
     )
   })
 
+  it('can hold an answer from the chapter that made it, and from no other', async () => {
+    const lead = clientAs(await createChapterLead(ireland))
+    const admin = clientAs(await createAdmin())
+    await chapterFor('France')
+    const { id: opportunityId } = await lead.opportunities.suggest(suggestion)
+    const record = (chapter: string) =>
+      admin.admin.opportunities.recordAnswer({ opportunityId, chapter, status: 'DOING' })
+    await record('Ireland')
+    await expect(record('France')).rejects.toMatchObject(badRequest)
+  })
+
+  it('waits in a list of its own, its date gone or not, and cannot start out past', async () => {
+    const lead = clientAs(await createChapterLead(ireland))
+    const admin = clientAs(await createAdmin())
+    const { id } = await lead.opportunities.suggest({ ...suggestion, actionDeadline: inDays(3) })
+    await prisma.opportunity.update({
+      where: { id },
+      data: { actionDeadline: new Date(inDays(-3)) },
+    })
+    expect((await admin.opportunities.suggestions()).map((o) => o.id)).toContain(id)
+    await admin.admin.opportunities.confirm({ id })
+    expect((await admin.opportunities.suggestions()).map((o) => o.id)).not.toContain(id)
+    await expect(
+      lead.opportunities.suggest({ ...suggestion, actionDeadline: inDays(-3) }),
+    ).rejects.toMatchObject({ ...badRequest, message: 'That date has gone' })
+  })
+
   it('comes only from someone who runs a chapter, and keeps the rules on dates', async () => {
     const admin = clientAs(await createAdmin())
     const member = clientAs(await createMember(ireland))

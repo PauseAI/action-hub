@@ -116,11 +116,19 @@ function Opportunities({ user }: { user: User }) {
     orpc.opportunities.list.queryOptions({ input: { past } }),
   )
 
+  // Kept apart from the list, so that none is missed for its date, a filter or the view.
+  const { data: suggestions } = useQuery({
+    ...orpc.opportunities.suggestions.queryOptions(),
+    enabled: manages,
+  })
+
   const runs = user.access.role ? user.chapter : null
   const chapter = manages && seenAs === 'global' ? null : runs
   // Seen as a chapter, a card offers what its lead or deputies would see.
   const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
-  const listed = (data ?? []).filter((o) => !chapter || !o.commentMoment)
+  const listed = (data ?? []).filter(
+    (o) => (!chapter || !o.commentMoment) && (!manages || o.confirmedAt),
+  )
   const found = findOpportunities(listed, view, todayUtc())
   // Past ones come latest first.
   const shown = past && !sort ? found : sortOpportunities(found, sort)
@@ -173,6 +181,16 @@ function Opportunities({ user }: { user: User }) {
             See PauseAI Global&apos;s view
           </Toggle>
         </div>
+      )}
+      {!past && (
+        <Group
+          id="suggestions"
+          title="Suggestions to check"
+          hint="From chapters. No other chapter sees one until it is confirmed."
+          opportunities={suggestions ?? []}
+          answerers={global}
+          compact
+        />
       )}
       <Tabs
         role="tablist"
@@ -256,30 +274,20 @@ function Opportunities({ user }: { user: User }) {
           )}
         </>
       ) : (
-        <>
-          <Group
-            id="suggestions"
-            title="Suggestions to check"
-            hint="From chapters. No other chapter sees one until it is confirmed."
-            opportunities={shown.filter((o) => !o.confirmedAt)}
-            answerers={answerers}
-            compact
-          />
-          <Group
-            id="every-opportunity"
-            title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
-            opportunities={shown.filter((o) => o.confirmedAt && !o.commentMoment)}
-            answerers={answerers}
-            compact
-          />
-        </>
+        <Group
+          id="every-opportunity"
+          title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
+          opportunities={shown.filter((o) => !o.commentMoment)}
+          answerers={answerers}
+          compact
+        />
       )}
       {!chapter && (
         <Group
           id="comment-moments"
           title="Comment moments"
           hint="Something in the news for PauseAI Global to comment on. Chapters do not see these."
-          opportunities={shown.filter((o) => o.confirmedAt && o.commentMoment)}
+          opportunities={shown.filter((o) => o.commentMoment)}
           answerers={global}
           compact
         />
