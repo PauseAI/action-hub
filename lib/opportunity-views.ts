@@ -23,13 +23,13 @@ const LABELS: OpportunityLabel[] = [1, 2, 3, 4]
 /** Each way to group a list: its headings in order, and which of them an opportunity is under. */
 const GROUPINGS = {
   label: {
-    label: 'Urgency and importance',
+    label: 'By urgency and importance',
     headings: () =>
       LABELS.map((l) => [String(l), LABEL_BADGES[l]?.text ?? 'Neither urgent nor important']),
     under: (o: Findable) => [String(o.label)],
   },
   region: {
-    label: 'Region',
+    label: 'By region',
     headings: () => [
       ['all', 'All chapters'],
       ...Object.entries(REGION_LABELS),
@@ -44,7 +44,7 @@ const GROUPINGS = {
     },
   },
   month: {
-    label: 'Month of the event',
+    label: 'By month of the event',
     headings: (today: string) => [
       ...Array.from({ length: MONTHS_AHEAD }, (_, i) => monthFrom(today, i)).map((m) => [
         m,
@@ -63,7 +63,7 @@ const GROUPINGS = {
     },
   },
   outcome: {
-    label: 'What came of it',
+    label: 'By what came of it',
     headings: () => [
       ['done', 'Done'],
       ['doing', 'Taken on, not marked as done'],

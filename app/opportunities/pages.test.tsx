@@ -519,7 +519,7 @@ describe('finding one in the list', () => {
     window.history.replaceState(null, '', '/opportunities?as=global')
     await renderApp(<OpportunitiesPage />, { as: admin })
     await card('French summit')
-    await pick('Group by', 'Region')
+    await pick('Group by', 'By region')
     const europe = await screen.findByRole('region', { name: 'Europe' })
     expect(within(europe).getAllByRole('heading', { level: 3 })).toHaveLength(3)
 

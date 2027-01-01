@@ -237,18 +237,20 @@ function Opportunities({ user }: { user: User }) {
                 />
               </>
             )}
-            <span aria-hidden="true" className="text-sm text-text-light">
-              Sort by
-            </span>
-            <FilterDropdown
-              id="opportunities-sort"
-              label={past ? 'Latest' : SORT_OPTIONS[0].label}
-              ariaLabel="Sort by"
-              value={sort}
-              options={view.sorts.map((s) => (past && !s.value ? { ...s, label: 'Latest' } : s))}
-              onChange={(value) => view.set('sort', value)}
-              compact
-            />
+            <div className="flex items-center gap-2">
+              <span aria-hidden="true" className="text-sm text-text-light">
+                Sort by
+              </span>
+              <FilterDropdown
+                id="opportunities-sort"
+                label={past ? 'Latest' : SORT_OPTIONS[0].label}
+                ariaLabel="Sort by"
+                value={sort}
+                options={view.sorts.map((s) => (past && !s.value ? { ...s, label: 'Latest' } : s))}
+                onChange={(value) => view.set('sort', value)}
+                compact
+              />
+            </div>
           </div>
         </div>
       )}
