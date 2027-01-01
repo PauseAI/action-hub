@@ -216,6 +216,45 @@ describe('FilterDropdown', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument()
   })
 
+  it('reads as its name or what is chosen when compact, and keeps its list on the screen', async () => {
+    const rect = { left: 1000, bottom: 20, width: 90 } as DOMRect
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+    const choices = [
+      { value: '', label: 'Any fruit' },
+      { value: 'a', label: 'Apple' },
+    ]
+    function CompactHost() {
+      const state = useFilterOptions(choices, '')
+      return <FilterDropdown id="c" label="Fruit" ariaLabel="Fruit" compact {...state} />
+    }
+    render(<CompactHost />)
+    const trigger = screen.getByRole('button', { name: 'Fruit' })
+    expect(trigger).toHaveTextContent('Fruit')
+    await userEvent.click(trigger)
+    const list = screen.getByRole('listbox')
+    expect(parseInt(list.style.left) + parseInt(list.style.width)).toBeLessThan(window.innerWidth)
+    await userEvent.click(screen.getByRole('option', { name: 'Apple' }))
+    expect(screen.getByRole('button', { name: 'Fruit: Apple' })).toHaveTextContent('Apple')
+    vi.restoreAllMocks()
+  })
+
+  it('opens upwards when there is too little room below', async () => {
+    const at = (top: number) =>
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockReturnValue({ left: 0, top, bottom: top + 40, width: 200 } as DOMRect)
+    at(100)
+    const roomy = render(<Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fruit' }))
+    expect(screen.getByRole('listbox').style.transform).toBe('')
+    roomy.unmount()
+    at(window.innerHeight - 100)
+    render(<Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fruit' }))
+    expect(screen.getByRole('listbox').style.transform).toBe('translateY(-100%)')
+    vi.restoreAllMocks()
+  })
+
   it('filters when searchable, reports queries, and closes on backspace when empty', async () => {
     const onQueryChange = vi.fn()
     render(<Host searchable onQueryChange={onQueryChange} triggerClassName="pill" />)

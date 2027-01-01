@@ -16,12 +16,14 @@ import OpportunityFacts from '@/components/OpportunityFacts'
 import OpportunityFilters from '@/components/OpportunityFilters'
 import OpportunityRow from '@/components/OpportunityRow'
 import PageLoading from '@/components/PageLoading'
+import Tabs from '@/components/Tabs'
 import { P } from '@/components/Text'
+import Toggle from '@/components/Toggle'
 import { useRequireOpportunities } from '@/lib/hooks/auth'
 import { useOpportunityFilters } from '@/lib/hooks/opportunity-filters'
 import { useUrlParam } from '@/lib/hooks/url-filters'
 import { DOING_STATUSES, outcomeLine, todayUtc } from '@/lib/opportunities'
-import { findOpportunities, sortOpportunities } from '@/lib/opportunity-filters'
+import { findOpportunities, SORT_OPTIONS, sortOpportunities } from '@/lib/opportunity-filters'
 import { orpc } from '@/lib/orpc'
 import { canManageOpportunities } from '@/lib/permissions'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -154,21 +156,24 @@ function Opportunities({ user }: { user: User }) {
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
         are doing, so others can see who is on what.
       </P>
-      <OpportunityFilters view={view}>
-        {runs && manages && (
-          <FilterDropdown
-            id="opportunities-seen-as"
-            label="See it as"
-            ariaLabel="See it as"
-            value={chapter ? '' : 'global'}
-            onChange={setSeenAs}
-            options={[
-              { value: '', label: `${runs.name}'s lead or deputy` },
-              { value: 'global', label: 'PauseAI Global' },
-            ]}
-          />
-        )}
-      </OpportunityFilters>
+      {runs && manages && (
+        <div className="mb-4">
+          <Toggle checked={!chapter} onChange={(e) => setSeenAs(e.target.checked ? 'global' : '')}>
+            See PauseAI Global&apos;s view
+          </Toggle>
+        </div>
+      )}
+      <Tabs
+        role="tablist"
+        className="mb-4"
+        tabs={[
+          { key: '', label: 'Current' },
+          { key: 'past', label: 'Past' },
+        ]}
+        activeTab={past ? 'past' : ''}
+        onChange={(key) => view.set('show', key)}
+      />
+      <OpportunityFilters view={view} found={found.length} />
       {listed.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <P role="status" className="m-0">
@@ -177,6 +182,20 @@ function Opportunities({ user }: { user: User }) {
               : `${listed.length} ${listed.length === 1 ? 'opportunity' : 'opportunities'}`}
           </P>
           {view.narrowed && clearButton}
+          <div className="ml-auto flex items-center gap-2">
+            <span aria-hidden="true" className="text-sm text-text-light">
+              Sort by
+            </span>
+            <FilterDropdown
+              id="opportunities-sort"
+              label={past ? 'Latest' : SORT_OPTIONS[0].label}
+              ariaLabel="Sort by"
+              value={sort}
+              options={view.sorts.map((s) => (past && !s.value ? { ...s, label: 'Latest' } : s))}
+              onChange={(value) => view.set('sort', value)}
+              compact
+            />
+          </div>
         </div>
       )}
       {isLoading ? (
@@ -189,7 +208,7 @@ function Opportunities({ user }: { user: User }) {
         <div className="mt-6">
           <EmptyState
             title="Nothing matches"
-            body="Try fewer filters or other words. Finished ones are under Show, Past."
+            body="Try fewer filters or other words. Finished ones are under Past."
             action={clearButton}
           />
         </div>

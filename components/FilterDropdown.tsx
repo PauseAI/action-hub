@@ -15,6 +15,11 @@ export interface FilterOption<T extends string = string> {
   header?: boolean
 }
 
+/** How wide a compact dropdown's list is at least. */
+const COMPACT_LIST_PX = 260
+/** The room a list wants below its trigger, before it opens upwards where there is more. */
+const ROOM_PX = 300
+
 export function useFilterOptions<const Options extends readonly FilterOption[]>(
   options: Options,
   initial: Options[number]['value'],
@@ -55,6 +60,11 @@ interface Props<T extends string = string> {
   // Visually hides the <label> above the trigger (still rendered for a11y) —
   // for use inside a card that already has its own heading for the field.
   hideLabel?: boolean
+  /**
+   * A small pill to sit in a row: it reads as its label while `value` is blank, and as what is
+   * chosen otherwise. Its list is as wide as the options need, not as the pill.
+   */
+  compact?: boolean
   /** Shown on the trigger while `value` matches no option; defaults to "Choose…". */
   placeholderLabel?: string
   /** Renders already open, with focus in the search input when searchable. */
@@ -76,6 +86,7 @@ export default function FilterDropdown<T extends string>({
   triggerClassName,
   renderOption,
   hideLabel,
+  compact = false,
   placeholderLabel = 'Choose…',
   defaultOpen = false,
   onClose,
@@ -87,7 +98,7 @@ export default function FilterDropdown<T extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listboxRef = useRef<HTMLDivElement>(null)
-  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 })
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0, up: false })
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -113,10 +124,17 @@ export default function FilterDropdown<T extends string>({
     const trigger = triggerRef.current!
     function reposition() {
       const r = trigger.getBoundingClientRect()
+      const width = compact ? Math.max(r.width, COMPACT_LIST_PX) : r.width
+      // A list wider than its trigger could run off the right of the screen.
+      const left = compact ? Math.max(8, Math.min(r.left, window.innerWidth - width - 24)) : r.left
+      const below = window.innerHeight - r.bottom
+      const up = below < ROOM_PX && r.top > below
       setDropdownPos({
-        top: r.bottom + window.scrollY,
-        left: r.left + window.scrollX,
-        width: r.width,
+        // The list keeps a small gap from its trigger, which its top margin gives it going down.
+        top: (up ? r.top - 8 : r.bottom) + window.scrollY,
+        left: left + window.scrollX,
+        width,
+        up,
       })
     }
     reposition()
@@ -126,7 +144,7 @@ export default function FilterDropdown<T extends string>({
       window.removeEventListener('scroll', reposition, true)
       window.removeEventListener('resize', reposition)
     }
-  }, [open])
+  }, [open, compact])
 
   useEffect(() => {
     if (open && searchable) inputRef.current?.focus()
@@ -139,7 +157,9 @@ export default function FilterDropdown<T extends string>({
     }
   }, [focusedIndex])
 
-  const selectedLabel = options.find((o) => o.value === value)?.label ?? placeholderLabel
+  const chosen = options.find((o) => o.value === value)?.label ?? placeholderLabel
+  const isOn = compact && value !== ''
+  const selectedLabel = compact && !isOn ? label : chosen
 
   // A heading stays while anything under it matches, and is never matched itself.
   const matching =
@@ -201,6 +221,8 @@ export default function FilterDropdown<T extends string>({
         if (focusedIndex >= 0 && filtered[focusedIndex]) select(filtered[focusedIndex])
         break
       case 'Escape':
+        // Only the list closes, not a dialog it is in, which listens on the document as React does.
+        e.nativeEvent.stopImmediatePropagation()
         closeHere()
         onClose?.('escape')
         break
@@ -215,12 +237,19 @@ export default function FilterDropdown<T extends string>({
 
   const triggerClass =
     triggerClassName ??
+    (compact
+      ? `flex items-center rounded-full border-2 px-4 py-2 text-sm text-brand-text font-body cursor-pointer focus:outline-none focus:border-secondary transition-colors ${isOn ? 'border-primary bg-accent' : 'border-field-border bg-surface hover:bg-accent'}`
+      : undefined) ??
     'w-full flex items-center justify-between p-3 bg-surface text-brand-text border-2 border-field-border rounded-lg text-base font-body cursor-pointer focus:outline-none focus:border-secondary transition-colors'
 
   // min-w-[200px]: deliberate minimum to prevent dropdown from collapsing on short labels
   return (
-    <div ref={ref} className="min-w-[200px]">
-      <FormLabel htmlFor={id} required={required} className={hideLabel ? 'sr-only' : undefined}>
+    <div ref={ref} className={compact ? (open && searchable ? 'min-w-52' : '') : 'min-w-[200px]'}>
+      <FormLabel
+        htmlFor={id}
+        required={required}
+        className={hideLabel || compact ? 'sr-only' : undefined}
+      >
         {label}
       </FormLabel>
       <div className="relative">
@@ -228,7 +257,7 @@ export default function FilterDropdown<T extends string>({
           ref={triggerRef}
           id={searchable && open ? undefined : id}
           type="button"
-          aria-label={ariaLabel}
+          aria-label={isOn ? `${ariaLabel}: ${chosen}` : ariaLabel}
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-activedescendant={focusedIndex >= 0 ? `${id}-opt-${focusedIndex}` : undefined}
@@ -260,7 +289,7 @@ export default function FilterDropdown<T extends string>({
               onQueryChange?.(e.target.value)
             }}
             onKeyDown={handleKeyDown}
-            className="absolute inset-0 m-0"
+            className={`absolute inset-0 m-0 ${compact ? 'py-1 text-sm' : ''}`}
           />
         )}
         {open &&
@@ -273,6 +302,7 @@ export default function FilterDropdown<T extends string>({
                 top: dropdownPos.top,
                 left: dropdownPos.left,
                 width: dropdownPos.width,
+                transform: dropdownPos.up ? 'translateY(-100%)' : undefined,
                 zIndex: 9999,
               }}
               className="mt-1 bg-surface border border-brand-border rounded-lg shadow-lg py-1 max-h-72 overflow-y-auto"

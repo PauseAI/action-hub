@@ -144,6 +144,8 @@ export const FILTERS = {
 >
 
 export type FilterKey = keyof typeof FILTERS
+/** The filters used most, kept in sight where there is room. */
+export const MAIN_FILTERS: readonly FilterKey[] = ['where', 'when', 'who']
 export type Filters = Partial<Record<FilterKey, string>>
 
 /** The filters a list offers: a finished one is never urgent or still to come. */

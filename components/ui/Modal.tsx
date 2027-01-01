@@ -46,7 +46,7 @@ export default function Modal({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 ${fullScreenOnMobile ? 'sm:p-4' : 'p-4'}`}
+      className={`fixed inset-0 z-1000 flex items-center justify-center bg-black/50 ${fullScreenOnMobile ? 'sm:p-4' : 'p-4'}`}
       onClick={onClose}
     >
       <div

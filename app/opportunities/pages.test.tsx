@@ -136,6 +136,7 @@ describe('the list', () => {
       'Most urgent and important first',
     )
     expect(screen.getByRole('link', { name: 'Add an opportunity' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show more filters' }))
     await pick('Urgency', 'Urgent')
     await pick("Who's on it", 'Nobody yet')
     expect(await card('Free and due')).toBeInTheDocument()
@@ -144,7 +145,7 @@ describe('the list', () => {
     }
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(screen.queryByRole('list', { name: 'Filters on' })).not.toBeInTheDocument()
-    await pick('Show', 'Past')
+    await userEvent.click(screen.getByRole('tab', { name: 'Past' }))
     const over = await card('Over')
     expect(over.closest('section')).toHaveAccessibleName('Latest first')
     expect(within(over).getByText('Nobody took this on')).toBeInTheDocument()
@@ -216,8 +217,7 @@ describe('the list', () => {
         .getAllByRole('group')
         .map((g) => g.getAttribute('aria-label')),
     ).toEqual(["Spain's answer"])
-    await userEvent.click(screen.getByRole('button', { name: 'See it as' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'PauseAI Global' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: "See PauseAI Global's view" }))
     const all = await card('Spanish hearing')
     await userEvent.click(within(all).getByRole('button', { name: /^More about/ }))
     expect(all.closest('section')).toHaveAccessibleName('Most urgent and important first')
@@ -300,6 +300,7 @@ describe('finding one in the list', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'survey safety')
     await waitFor(() => expect(shown()).toEqual(['UN survey']))
     expect(screen.getByText('1 of 3 match')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show more filters' }))
     await pick('Type', 'Election')
     expect(await screen.findByText('Nothing matches')).toBeInTheDocument()
     expect(window.location.search).toBe('?q=survey+safety&type=ELECTION')
@@ -316,7 +317,7 @@ describe('finding one in the list', () => {
     await pick('Sort by', 'Next date')
     expect(shown()[0]).toBe('French summit')
     expect(screen.getByRole('region', { name: 'Soonest first' })).toBeInTheDocument()
-    await pick('Sort by', 'Newest added')
+    await pick('Sort by: Next date', 'Newest added')
     expect(shown().at(-1)).toBe('French summit')
     expect(screen.getByRole('region', { name: 'Newest first' })).toBeInTheDocument()
   })
@@ -326,16 +327,15 @@ describe('finding one in the list', () => {
     const list = await renderApp(<OpportunitiesPage />, { as: admin })
     await card('French summit')
     expect(shown()).toEqual(['French summit'])
-    expect(screen.getByRole('button', { name: 'Filters (2)' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
+    // The filters used most are always there; the rest are a click away, and say how many are on.
+    expect(screen.getByRole('button', { name: 'Country or region: Europe' })).toHaveTextContent(
+      'Europe',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Filters (2)' }))
-    expect(screen.getByRole('button', { name: 'Filters (2)' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: 'Country or region' })).toHaveTextContent('Europe')
+    expect(screen.queryByRole('button', { name: /^Type/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show more filters (1)' }))
+    expect(screen.getByRole('button', { name: 'Type: Conference or summit' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Hide more filters (1)' }))
+    expect(screen.queryByRole('button', { name: /^Type/ })).not.toBeInTheDocument()
     await userEvent.click(
       screen.getByRole('button', { name: 'Remove filter: Type, Conference or summit' }),
     )
@@ -364,6 +364,30 @@ describe('finding one in the list', () => {
     expect(screen.queryByText('Irish vote')).not.toBeInTheDocument()
   })
 
+  it('has every filter in one sheet for a phone, which says how many it will show', async () => {
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    await userEvent.click(screen.getByRole('button', { name: 'Show filters' }))
+    const sheet = screen.getByRole('dialog', { name: 'Filters' })
+    const open = (name: string) => userEvent.click(within(sheet).getByRole('button', { name }))
+    expect(within(sheet).getByRole('button', { name: 'Show 3 results' })).toBeInTheDocument()
+    await open('Type')
+    await userEvent.click(screen.getByRole('option', { name: 'Election' }))
+    expect(within(sheet).getByRole('button', { name: 'Show 1 result' })).toBeInTheDocument()
+    // Escape closes an open list before it closes the sheet.
+    await open('When')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(sheet).toBeInTheDocument()
+    await open('Clear filters')
+    await open('Show 3 results')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show filters' })).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Show filters' }))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('shows everything again when the menu leads back to the plain list', async () => {
     window.history.replaceState(null, '', '/opportunities?q=summit&type=CONFERENCE')
     await renderApp(<OpportunitiesPage />, { as: admin })
@@ -390,6 +414,7 @@ describe('finding one in the list', () => {
     })
     await renderApp(<OpportunitiesPage />, { as: admin })
     await card('Irish vote')
+    await userEvent.click(screen.getByRole('button', { name: 'Show more filters' }))
     await pick('Guide', 'Has a guide')
     expect(shown()).toEqual(['Irish vote'])
   })

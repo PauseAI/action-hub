@@ -155,9 +155,11 @@ test.describe('Opportunities', () => {
     const summit = adminPage.getByRole('link', { name: titles.summit })
 
     await adminPage.goto(`${baseUrl}/opportunities`)
+    // The row of filters is for wider screens; the phone's sheet comes further down.
+    await adminPage.setViewportSize({ width: 1280, height: 800 })
     await adminPage.getByRole('searchbox', { name: 'Search' }).fill(place)
     await expect(summit).toBeVisible({ timeout: 10_000 })
-    await adminPage.getByRole('button', { name: 'Filters', exact: true }).click()
+    await adminPage.getByRole('button', { name: 'Show more filters' }).click()
     await selectFilterDropdown(adminPage, 'Type', 'Election')
     await expect(summit).toHaveCount(0)
     await expect(adminPage.getByText(/^1 of \d+ match$/)).toBeVisible()
@@ -182,11 +184,21 @@ test.describe('Opportunities', () => {
     await adminPage.goto(back)
 
     await adminPage.setViewportSize({ width: 390, height: 844 })
-    const type = adminPage.getByRole('button', { name: 'Type', exact: true })
-    await expect(type).toBeHidden()
-    await adminPage.getByRole('button', { name: 'Filters (1)' }).click()
-    await expect(type).toBeVisible()
+    await expect(adminPage.getByRole('button', { name: /^Country or region/ })).toBeHidden()
+    await adminPage.getByRole('button', { name: 'Show filters (1)' }).click()
+    const sheet = adminPage.getByRole('dialog', { name: 'Filters' })
+    await expect(sheet.getByRole('button', { name: 'Type' })).toContainText('Election')
     await snap(adminPage, 'filters open on a phone')
+    // The last one's list opens where all of it can be seen, and Escape closes only the list.
+    await sheet.getByRole('button', { name: 'Guide' }).click()
+    await expect(adminPage.getByRole('option', { name: 'Needs a guide' })).toBeInViewport({
+      ratio: 1,
+    })
+    await adminPage.keyboard.press('Escape')
+    await expect(adminPage.getByRole('listbox')).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    await sheet.getByRole('button', { name: 'Show 1 result' }).click()
+    await expect(sheet).toHaveCount(0)
     await adminPage.getByRole('button', { name: 'Clear filters' }).first().click()
     await expect(summit).toBeVisible()
     await expect(adminPage).toHaveURL(`${baseUrl}/opportunities`)
