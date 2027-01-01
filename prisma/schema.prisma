@@ -130,21 +130,22 @@ model NationalChapter {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
-  countryEntry          Country                  @relation(fields: [country], references: [code], onDelete: Restrict, onUpdate: NoAction)
-  lead                  Volunteer?               @relation("ChapterLead", fields: [leadId], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  deputies              ChapterDeputy[]
-  members               Volunteer[]              @relation("ChapterMembers")
-  workItems             WorkItem[]
-  localGroups           LocalGroup[]
-  localGroupSuggestions LocalGroupSuggestion[]
-  teams                 Team[]
-  teamSuggestions       TeamSuggestion[]
-  adminInvites          AdminInvite[]
-  transfersIn           ChapterTransferRequest[] @relation("TransferTo")
-  transfersOut          ChapterTransferRequest[] @relation("TransferFrom")
-  auditEvents           ChapterAuditEvent[]
-  firstSteps            FirstStep[]
-  opportunityResponses  OpportunityResponse[]
+  countryEntry           Country                  @relation(fields: [country], references: [code], onDelete: Restrict, onUpdate: NoAction)
+  lead                   Volunteer?               @relation("ChapterLead", fields: [leadId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  deputies               ChapterDeputy[]
+  members                Volunteer[]              @relation("ChapterMembers")
+  workItems              WorkItem[]
+  localGroups            LocalGroup[]
+  localGroupSuggestions  LocalGroupSuggestion[]
+  teams                  Team[]
+  teamSuggestions        TeamSuggestion[]
+  adminInvites           AdminInvite[]
+  transfersIn            ChapterTransferRequest[] @relation("TransferTo")
+  transfersOut           ChapterTransferRequest[] @relation("TransferFrom")
+  auditEvents            ChapterAuditEvent[]
+  firstSteps             FirstStep[]
+  opportunityResponses   OpportunityResponse[]
+  opportunitySuggestions Opportunity[]
 
   @@map("national_chapters")
 }
@@ -2108,45 +2109,49 @@ enum OpportunityStatus {
 /// many countries it affects. Whether it is past is worked out from its dates
 /// (lib/opportunities.ts).
 model Opportunity {
-  id                 Int                   @id @default(autoincrement())
-  title              String
-  summary            String
-  suggestedAction    String?               @map("suggested_action")
+  id                   Int                   @id @default(autoincrement())
+  title                String
+  summary              String
+  suggestedAction      String?               @map("suggested_action")
   /// Step by step, in Markdown.
-  guide              String?
-  sourceUrl          String?               @map("source_url")
-  type               OpportunityType
-  importance         OpportunityImportance
-  level              OpportunityLevel
+  guide                String?
+  sourceUrl            String?               @map("source_url")
+  type                 OpportunityType
+  importance           OpportunityImportance
+  level                OpportunityLevel
   /// For every chapter, whichever countries it names.
-  allChapters        Boolean               @default(false) @map("all_chapters")
-  accessPoints       AccessPoint[]         @default([]) @map("access_points")
+  allChapters          Boolean               @default(false) @map("all_chapters")
+  accessPoints         AccessPoint[]         @default([]) @map("access_points")
   /// Whether PauseAI is writing one response for chapters to share or adapt.
-  sharedDraftPlanned Boolean               @default(false) @map("shared_draft_planned")
-  sharedDraftUrl     String?               @map("shared_draft_url")
-  noGuideNeeded      Boolean               @default(false) @map("no_guide_needed")
-  actionDeadline     DateTime?             @map("action_deadline") @db.Date
-  eventStart         DateTime?             @map("event_start") @db.Date
-  eventEnd           DateTime?             @map("event_end") @db.Date
+  sharedDraftPlanned   Boolean               @default(false) @map("shared_draft_planned")
+  sharedDraftUrl       String?               @map("shared_draft_url")
+  noGuideNeeded        Boolean               @default(false) @map("no_guide_needed")
+  actionDeadline       DateTime?             @map("action_deadline") @db.Date
+  eventStart           DateTime?             @map("event_start") @db.Date
+  eventEnd             DateTime?             @map("event_end") @db.Date
   /// What came of it, written afterwards.
-  outcomeNote        String?               @map("outcome_note")
-  source             OpportunitySource
-  createdById        Int?                  @map("created_by_id")
+  outcomeNote          String?               @map("outcome_note")
+  source               OpportunitySource
+  createdById          Int?                  @map("created_by_id")
   /// Its id in the list it was copied from, so copying it again finds this row.
-  externalRef        String?               @unique @map("external_ref")
+  externalRef          String?               @unique @map("external_ref")
   /// Null while a chapter's suggestion waits for a global admin to check it.
-  confirmedAt        DateTime?             @default(now()) @map("confirmed_at")
+  confirmedAt          DateTime?             @default(now()) @map("confirmed_at")
+  /// The chapter that suggested it; null for any other.
+  suggestedByChapterId Int?                  @map("suggested_by_chapter_id")
   /// When the import (lib/opportunities-import.ts) last wrote this row; null if it never did. An
   /// `updatedAt` that differs means someone has edited it here since.
-  importedAt         DateTime?             @map("imported_at")
-  createdAt          DateTime              @default(now()) @map("created_at")
-  updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at")
+  importedAt           DateTime?             @map("imported_at")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @default(now()) @updatedAt @map("updated_at")
 
-  createdBy Volunteer?            @relation(fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  countries OpportunityCountry[]
-  responses OpportunityResponse[]
+  createdBy   Volunteer?            @relation(fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  suggestedBy NationalChapter?      @relation(fields: [suggestedByChapterId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  countries   OpportunityCountry[]
+  responses   OpportunityResponse[]
 
   @@index([createdById], map: "idx_opportunities_created_by")
+  @@index([suggestedByChapterId], map: "idx_opportunities_suggested_by_chapter")
   @@map("opportunities")
 }
 

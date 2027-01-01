@@ -141,9 +141,12 @@ function Opportunities({ user }: { user: User }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
         {!manages && (
-          <Button href="/opportunities/countries" variant="secondary">
-            Your country&apos;s profile
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/countries" variant="secondary">
+              Your country&apos;s profile
+            </Button>
+            <Button href="/opportunities/suggest">Suggest an opportunity</Button>
+          </div>
         )}
         {manages && (
           <div className="flex flex-wrap gap-2">
@@ -253,20 +256,30 @@ function Opportunities({ user }: { user: User }) {
           )}
         </>
       ) : (
-        <Group
-          id="every-opportunity"
-          title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
-          opportunities={shown.filter((o) => !o.commentMoment)}
-          answerers={answerers}
-          compact
-        />
+        <>
+          <Group
+            id="suggestions"
+            title="Suggestions to check"
+            hint="From chapters. No other chapter sees one until it is confirmed."
+            opportunities={shown.filter((o) => !o.confirmedAt)}
+            answerers={answerers}
+            compact
+          />
+          <Group
+            id="every-opportunity"
+            title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
+            opportunities={shown.filter((o) => o.confirmedAt && !o.commentMoment)}
+            answerers={answerers}
+            compact
+          />
+        </>
       )}
       {!chapter && (
         <Group
           id="comment-moments"
           title="Comment moments"
           hint="Something in the news for PauseAI Global to comment on. Chapters do not see these."
-          opportunities={shown.filter((o) => o.commentMoment)}
+          opportunities={shown.filter((o) => o.confirmedAt && o.commentMoment)}
           answerers={global}
           compact
         />

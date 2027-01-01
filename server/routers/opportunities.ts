@@ -19,6 +19,8 @@ import {
   datesOf,
   GLOBAL_NAME,
   NEWEST_FIRST,
+  suggestOpportunity,
+  SuggestionSchema,
 } from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
@@ -36,6 +38,7 @@ const INCLUDE = {
     select: { country: { select: { code: true, name: true, region: true } } },
     orderBy: { country: { name: 'asc' } },
   },
+  suggestedBy: { select: { name: true } },
   // Each chapter's latest only.
   responses: { include: ANSWERED_BY, orderBy: NEWEST_FIRST, distinct: ['nationalChapterId'] },
 } satisfies Prisma.OpportunityInclude
@@ -96,6 +99,8 @@ function present(o: Row, country: string | null) {
     isNew: isNew(o.confirmedAt, new Date()),
     /** Null while a chapter's suggestion waits to be confirmed. */
     confirmedAt: o.confirmedAt,
+    /** The chapter that suggested it. */
+    suggestedBy: o.suggestedBy?.name ?? null,
     accessPoints: o.accessPoints,
     sharedDraftPlanned: o.sharedDraftPlanned,
     sharedDraftUrl: o.sharedDraftUrl,
@@ -133,7 +138,7 @@ function visibleTo({ volunteer, access }: Caller): Prisma.OpportunityWhereInput 
       allChapters: false,
       countries: { none: {} },
     },
-    OR: [{ confirmedAt: { not: null } }, { createdBy: { nationalChapterId: access.chapterId } }],
+    OR: [{ confirmedAt: { not: null } }, { suggestedByChapterId: access.chapterId ?? -1 }],
   }
 }
 
@@ -201,6 +206,13 @@ export const opportunitiesRouter = {
       })
       return versions.map(presentAnswer)
     }),
+
+  /** Suggests one for the country the caller runs, for PauseAI Global to confirm. */
+  suggest: opportunityProcedure.input(SuggestionSchema).handler(({ input, context }) => {
+    const { access, volunteer } = context
+    if (!isStaff(access) || access.chapterId === null) throw new ORPCError('FORBIDDEN')
+    return suggestOpportunity(input, access.chapterId, volunteer.id)
+  }),
 
   /**
    * Answers for a chapter, or for PauseAI Global when `chapterId` is null. `WITHDRAWN` takes the

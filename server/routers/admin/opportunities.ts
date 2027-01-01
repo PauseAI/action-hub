@@ -2,7 +2,9 @@ import { z } from 'zod'
 import { OpportunitySource } from '@/generated/prisma/enums'
 import { LONGER_FIELDS } from '@/lib/input-limits'
 import {
+  confirmSuggestion,
   createOpportunity,
+  deleteSuggestion,
   OpportunityPatchSchema,
   OpportunitySchema,
   recordAnswer,
@@ -14,6 +16,7 @@ import {
 import { importOpportunities } from '@/lib/opportunities-import'
 import { answerRecorderProcedure, opportunityManagerProcedure } from '../../procedures'
 
+const OneInput = z.object({ id: z.number().int() })
 const ImportInput = z.object({ file: z.string().max(LONGER_FIELDS.file) })
 
 export const adminOpportunitiesRouter = {
@@ -28,6 +31,18 @@ export const adminOpportunitiesRouter = {
   update: opportunityManagerProcedure
     .input(OpportunityPatchSchema.extend({ id: z.number().int() }))
     .handler(({ input: { id, ...patch } }) => updateOpportunity(id, patch)),
+
+  /** Lets every chapter see one that a chapter suggested. */
+  confirm: opportunityManagerProcedure.input(OneInput).handler(async ({ input }) => {
+    await confirmSuggestion(input.id)
+    return { message: 'Everyone with Opportunities can now see it' }
+  }),
+
+  /** Turns down a suggestion, for good. */
+  deleteSuggestion: opportunityManagerProcedure.input(OneInput).handler(async ({ input }) => {
+    await deleteSuggestion(input.id)
+    return { message: 'Suggestion deleted' }
+  }),
 
   /** Adds or updates one as a scan does, matched on its `externalRef` or id. */
   save: opportunityManagerProcedure.input(SaveOpportunitySchema).handler(({ input, context }) =>

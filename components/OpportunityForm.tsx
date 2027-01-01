@@ -116,6 +116,7 @@ export default function OpportunityForm({
   submitLabel,
   cancelHref,
   withOutcome = false,
+  suggesting = false,
   busy,
   onSubmit,
 }: {
@@ -123,6 +124,8 @@ export default function OpportunityForm({
   submitLabel: string
   cancelHref: string
   withOutcome?: boolean
+  /** Asks only what a chapter says of one it suggests. */
+  suggesting?: boolean
   busy: boolean
   /** `changed` holds only the fields this person changed, so saving it undoes nobody else's edit. */
   onSubmit: (
@@ -168,28 +171,32 @@ export default function OpportunityForm({
       <Field id="opportunity-suggestedAction" label="What to do next">
         <Textarea {...bind('suggestedAction')} className="min-h-20" maxLength={2000} />
       </Field>
-      <Field
-        id="opportunity-guide"
-        label="Step-by-step guide"
-        hint="Markdown works here: headings, lists, checklists, tables and links."
-      >
-        <Textarea {...bind('guide')} rows={10} maxLength={LONGER_FIELDS.guide} />
-      </Field>
-      <Toggle
-        checked={values.noGuideNeeded}
-        onChange={(e) => set({ noGuideNeeded: e.target.checked })}
-      >
-        Needs no guide
-      </Toggle>
-      <Toggle
-        checked={values.sharedDraftPlanned}
-        onChange={(e) => set({ sharedDraftPlanned: e.target.checked })}
-      >
-        PauseAI is writing a draft for chapters to share
-      </Toggle>
-      <Field id="opportunity-sharedDraftUrl" label="Link to the shared draft">
-        <Input {...bind('sharedDraftUrl')} type="url" placeholder="https://" maxLength={2000} />
-      </Field>
+      {!suggesting && (
+        <>
+          <Field
+            id="opportunity-guide"
+            label="Step-by-step guide"
+            hint="Markdown works here: headings, lists, checklists, tables and links."
+          >
+            <Textarea {...bind('guide')} rows={10} maxLength={LONGER_FIELDS.guide} />
+          </Field>
+          <Toggle
+            checked={values.noGuideNeeded}
+            onChange={(e) => set({ noGuideNeeded: e.target.checked })}
+          >
+            Needs no guide
+          </Toggle>
+          <Toggle
+            checked={values.sharedDraftPlanned}
+            onChange={(e) => set({ sharedDraftPlanned: e.target.checked })}
+          >
+            PauseAI is writing a draft for chapters to share
+          </Toggle>
+          <Field id="opportunity-sharedDraftUrl" label="Link to the shared draft">
+            <Input {...bind('sharedDraftUrl')} type="url" placeholder="https://" maxLength={2000} />
+          </Field>
+        </>
+      )}
       <Field id="opportunity-sourceUrl" label="Source link">
         <Input {...bind('sourceUrl')} type="url" placeholder="https://" maxLength={2000} />
       </Field>
@@ -197,56 +204,67 @@ export default function OpportunityForm({
         <Field id="opportunity-type" label="Type">
           <Select {...bind('type')}>{options(TYPE_LABELS)}</Select>
         </Field>
-        <Field id="opportunity-importance" label="Importance">
-          <Select {...bind('importance')}>{options(IMPORTANCE_LABELS)}</Select>
-        </Field>
-        <Field id="opportunity-level" label="Best handled at">
-          <Select {...bind('level')}>{options(LEVEL_LABELS)}</Select>
-        </Field>
-      </div>
-      <div>
-        <FilterDropdown
-          id="opportunity-countries"
-          label="Countries"
-          ariaLabel="Add a country"
-          placeholderLabel="Add a country…"
-          value=""
-          searchable
-          options={countries
-            .filter((c) => !values.countries.includes(c.code))
-            .map((c) => ({ value: c.code, label: c.name }))}
-          onChange={(code) => set({ countries: [...values.countries, code] })}
-        />
-        {values.countries.length > 0 && (
-          <ul aria-label="Countries chosen" className="mt-2 flex list-none flex-wrap gap-2 p-0">
-            {values.countries.map((code) => (
-              <li
-                key={code}
-                className="inline-flex items-center gap-1 rounded-full bg-chip py-1 pr-1 pl-3 text-sm text-chip-text"
-              >
-                {label(code)}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  aria-label={`Remove ${label(code)}`}
-                  onClick={() => set({ countries: values.countries.filter((c) => c !== code) })}
-                >
-                  ×
-                </Button>
-              </li>
-            ))}
-          </ul>
+        {!suggesting && (
+          <>
+            <Field id="opportunity-importance" label="Importance">
+              <Select {...bind('importance')}>{options(IMPORTANCE_LABELS)}</Select>
+            </Field>
+            <Field id="opportunity-level" label="Best handled at">
+              <Select {...bind('level')}>{options(LEVEL_LABELS)}</Select>
+            </Field>
+          </>
         )}
       </div>
-      <Toggle checked={values.allChapters} onChange={(e) => set({ allChapters: e.target.checked })}>
-        For all chapters
-      </Toggle>
-      <AccessPointPicker
-        chosen={values.accessPoints}
-        onChange={(accessPoints) => set({ accessPoints })}
-      />
+      {!suggesting && (
+        <>
+          <div>
+            <FilterDropdown
+              id="opportunity-countries"
+              label="Countries"
+              ariaLabel="Add a country"
+              placeholderLabel="Add a country…"
+              value=""
+              searchable
+              options={countries
+                .filter((c) => !values.countries.includes(c.code))
+                .map((c) => ({ value: c.code, label: c.name }))}
+              onChange={(code) => set({ countries: [...values.countries, code] })}
+            />
+            {values.countries.length > 0 && (
+              <ul aria-label="Countries chosen" className="mt-2 flex list-none flex-wrap gap-2 p-0">
+                {values.countries.map((code) => (
+                  <li
+                    key={code}
+                    className="inline-flex items-center gap-1 rounded-full bg-chip py-1 pr-1 pl-3 text-sm text-chip-text"
+                  >
+                    {label(code)}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      icon
+                      aria-label={`Remove ${label(code)}`}
+                      onClick={() => set({ countries: values.countries.filter((c) => c !== code) })}
+                    >
+                      ×
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <Toggle
+            checked={values.allChapters}
+            onChange={(e) => set({ allChapters: e.target.checked })}
+          >
+            For all chapters
+          </Toggle>
+          <AccessPointPicker
+            chosen={values.accessPoints}
+            onChange={(accessPoints) => set({ accessPoints })}
+          />
+        </>
+      )}
       <div className="grid gap-5 sm:grid-cols-3">
         <Field id="opportunity-actionDeadline" label="Act by">
           <Input {...bind('actionDeadline')} type="date" />

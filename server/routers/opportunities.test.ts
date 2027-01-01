@@ -188,7 +188,12 @@ describe('listing', () => {
     const suggestion = await add()
     await prisma.opportunity.update({
       where: { id: suggestion },
-      data: { source: 'SUGGESTION', confirmedAt: null, createdById: suggester.id },
+      data: {
+        source: 'SUGGESTION',
+        confirmedAt: null,
+        createdById: suggester.id,
+        suggestedByChapterId: ireland.id,
+      },
     })
     const sees = async (client: Client, id: number) => {
       const listed = (await client.opportunities.list({})).some((o) => o.id === id)
@@ -583,5 +588,78 @@ describe('saving from a scan', () => {
     })
     await expect(save({ id: 987654, title: 'Nothing there' })).rejects.toMatchObject(notFound)
     await expect(lead.admin.opportunities.save(scanned())).rejects.toMatchObject(forbidden)
+  })
+})
+
+describe('a suggestion', () => {
+  const suggestion = { title: 'Local hearing', summary: 'Made up', type: 'PARLIAMENTARY' as const }
+  const sees = async (who: Client, id: number) =>
+    (await who.opportunities.list({})).some((o) => o.id === id)
+
+  it("is for the chapter's own country, and is theirs and PauseAI Global's until confirmed", async () => {
+    const lead = clientAs(await createChapterLead(ireland))
+    const french = clientAs(await createChapterLead(await chapterFor('France')))
+    const admin = clientAs(await createAdmin())
+    const { id } = await lead.opportunities.suggest({ ...suggestion, actionDeadline: inDays(5) })
+    expect(await prisma.opportunity.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      source: 'SUGGESTION',
+      suggestedByChapterId: ireland.id,
+      confirmedAt: null,
+      importance: 'MEDIUM',
+      level: 'COUNTRY',
+    })
+    const found = await admin.opportunities.getById({ id })
+    expect(found.suggestedBy).toBe(ireland.name)
+    expect(found.countries.map((c) => c.code)).toEqual([ireland.country])
+    expect([await sees(lead, id), await sees(admin, id), await sees(french, id)]).toEqual([
+      true,
+      true,
+      false,
+    ])
+
+    await admin.admin.opportunities.confirm({ id })
+    expect(await sees(french, id)).toBe(true)
+    expect((await admin.opportunities.getById({ id })).isNew).toBe(true)
+    await expect(admin.admin.opportunities.confirm({ id })).rejects.toMatchObject(notFound)
+  })
+
+  it('stays with the chapter when whoever made it moves to another', async () => {
+    const suggester = await createChapterDeputy(ireland)
+    const { id } = await clientAs(suggester).opportunities.suggest(suggestion)
+    const spain = await chapterFor('Spain')
+    await prisma.volunteer.update({
+      where: { id: suggester.id },
+      data: { nationalChapterId: spain.id },
+    })
+    expect(await sees(clientAs(await createChapterLead(spain)), id)).toBe(false)
+    expect(await sees(clientAs(await createChapterDeputy(ireland)), id)).toBe(true)
+  })
+
+  it('can be deleted only while it waits, and only by whoever runs Opportunities', async () => {
+    const lead = clientAs(await createChapterLead(ireland))
+    const admin = clientAs(await createAdmin())
+    const { id } = await lead.opportunities.suggest(suggestion)
+    for (const act of ['confirm', 'deleteSuggestion'] as const) {
+      await expect(lead.admin.opportunities[act]({ id })).rejects.toMatchObject(forbidden)
+    }
+    await admin.admin.opportunities.deleteSuggestion({ id })
+    expect(await prisma.opportunity.count({ where: { id } })).toBe(0)
+    const kept = await lead.opportunities.suggest(suggestion)
+    await admin.admin.opportunities.confirm({ id: kept.id })
+    await expect(admin.admin.opportunities.deleteSuggestion({ id: kept.id })).rejects.toMatchObject(
+      notFound,
+    )
+  })
+
+  it('comes only from someone who runs a chapter, and keeps the rules on dates', async () => {
+    const admin = clientAs(await createAdmin())
+    const member = clientAs(await createMember(ireland))
+    for (const who of [admin, member]) {
+      await expect(who.opportunities.suggest(suggestion)).rejects.toMatchObject(forbidden)
+    }
+    const lead = clientAs(await createChapterLead(ireland))
+    await expect(
+      lead.opportunities.suggest({ ...suggestion, eventEnd: inDays(5) }),
+    ).rejects.toMatchObject({ ...badRequest, message: 'Give the day the event starts' })
   })
 })
