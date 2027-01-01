@@ -67,15 +67,19 @@ describe('grouping opportunities', () => {
       on('Soon', '2027-01-31'),
       on('Under way', '2026-12-20', '2027-01-20'),
       on('Over', '2026-12-01'),
+      on('Just over', '2027-01-10'),
       made('No event', { actionDeadline: '2027-02-01' }),
     ]
     expect(groups(all, 'month')).toEqual([
       ['January 2027', ['Under way', 'Soon']],
       ['June 2027', ['June']],
       ['Later', ['July']],
-      ['Event over', ['Over']],
+      ['Event over', ['Just over', 'Over']],
       ['No event date', ['No event']],
     ])
+    // An order someone chose is kept.
+    const [january] = groupOpportunities(all, 'month', TODAY, { keepOrder: true })
+    expect(january.opportunities.map((o) => o.title)).toEqual(['Soon', 'Under way'])
   })
 
   it('goes by what came of them', () => {
@@ -83,15 +87,17 @@ describe('grouping opportunities', () => {
       responses: statuses.map((status) => ({ status, link: null })),
     })
     const all = [
-      made('Declined', by('NOT_FOR_US')),
+      made('Declined', { ...by('NOT_FOR_US'), past: true }),
       made('Done', by('DOING', 'DONE')),
       made('Doing', by('DOING_REGIONAL')),
-      made('Silent'),
+      made('Silent', { past: true }),
+      made('Open'),
     ]
     expect(groups(all, 'outcome')).toEqual([
       ['Done', ['Done']],
       ['Taken on, not marked as done', ['Doing']],
       ['Nobody took it on', ['Declined', 'Silent']],
+      ['Still open, with nobody on it', ['Open']],
     ])
   })
 })

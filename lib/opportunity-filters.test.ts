@@ -156,11 +156,14 @@ describe('finding opportunities', () => {
   it('never takes one whose dates have gone for one with no date', () => {
     const gone = made('Gone', { actionDeadline: '2026-12-01', past: true })
     for (const when of ['none', 'month', 'later']) expect(find([gone], { when })).toEqual([])
+    expect(find([gone], { urgency: 'later' })).toEqual([])
   })
 
   it('puts past ones last in its own order', () => {
     const all = [made('Past', { past: true, label: 2 }), made('Open')]
     expect(titles(sortOpportunities(all, ''))).toEqual(['Open', 'Past'])
+    const dated = [made('Past', { past: true, keyDate: '2026-01-01' }), made('Open')]
+    expect(titles(sortOpportunities(dated, 'date'))).toEqual(['Open', 'Past'])
   })
 
   it('sorts by label, next date or newest', () => {

@@ -68,10 +68,12 @@ const GROUPINGS = {
       ['done', 'Done'],
       ['doing', 'Taken on, not marked as done'],
       ['nobody', 'Nobody took it on'],
+      ['open', 'Still open, with nobody on it'],
     ],
-    under: ({ responses }: Findable) => {
+    under: ({ responses, past }: Findable) => {
       if (responses.some((r) => r.status === 'DONE')) return ['done']
-      return [responses.some((r) => DOING_STATUSES.includes(r.status)) ? 'doing' : 'nobody']
+      if (responses.some((r) => DOING_STATUSES.includes(r.status))) return ['doing']
+      return [past ? 'nobody' : 'open']
     },
   },
 } satisfies Record<
@@ -93,23 +95,27 @@ export const GROUP_OPTIONS = [
 export const isGrouping = (value: string | null): value is Grouping =>
   value !== null && Object.hasOwn(GROUPINGS, value)
 
-/** The list under headings, without any that are empty. One may be under several. */
+/**
+ * The list under headings, without any that are empty. One may be under several. Months go by the
+ * date of the event, the latest first once it is over, unless `keepOrder` says the list's own
+ * order was chosen.
+ */
 export function groupOpportunities<T extends Findable>(
   all: T[],
   by: Grouping,
   today: string,
+  { keepOrder = false } = {},
 ): Group<T>[] {
   const { headings, under } = GROUPINGS[by]
-  const ordered =
-    by === 'month'
-      ? all.toSorted((a, b) => (a.eventStart ?? '').localeCompare(b.eventStart ?? ''))
-      : all
+  const byEvent = (a: T, b: T) => (a.eventStart ?? '').localeCompare(b.eventStart ?? '')
   return headings(today)
-    .map(([key, title]) => ({
-      key,
-      title,
-      opportunities: ordered.filter((o) => under(o, today).includes(key)),
-    }))
+    .map(([key, title]) => {
+      const opportunities = all.filter((o) => under(o, today).includes(key))
+      if (by === 'month' && !keepOrder) {
+        opportunities.sort(key === 'over' ? (a, b) => byEvent(b, a) : byEvent)
+      }
+      return { key, title, opportunities }
+    })
     .filter((g) => g.opportunities.length > 0)
 }
 

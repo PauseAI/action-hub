@@ -98,7 +98,8 @@ export const FILTERS = {
       { value: 'urgent', label: 'Urgent' },
       { value: 'later', label: 'Not urgent yet' },
     ],
-    lets: (o: Findable, urgency: string) => o.urgent === (urgency === 'urgent'),
+    lets: (o: Findable, urgency: string) =>
+      urgency === 'urgent' ? o.urgent : !o.urgent && !o.past,
   },
   when: {
     label: 'When',
@@ -219,9 +220,12 @@ export const SORT_OPTIONS = [
 ] as const
 export type OpportunitySort = (typeof SORT_OPTIONS)[number]['value']
 
+/** Finished ones after those that can still be acted on. */
+const pastLast = (a: Findable, b: Findable) => Number(a.past) - Number(b.past)
+
 const COMPARE: Record<OpportunitySort, (a: Findable, b: Findable) => number> = {
-  '': (a, b) => Number(a.past) - Number(b.past) || compareByLabel(a, b),
-  date: (a, b) => compareByDate(a.keyDate, b.keyDate) || compareByLabel(a, b),
+  '': (a, b) => pastLast(a, b) || compareByLabel(a, b),
+  date: (a, b) => pastLast(a, b) || compareByDate(a.keyDate, b.keyDate) || compareByLabel(a, b),
   newest: (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || compareByLabel(a, b),
 }
 

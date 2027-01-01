@@ -301,7 +301,9 @@ function Opportunities({ user }: { user: User }) {
       ) : (
         <>
           {view.group &&
-            groupOpportunities(main, view.group, todayUtc()).map((g) => (
+            groupOpportunities(main, view.group, todayUtc(), {
+              keepOrder: past || sort !== '',
+            }).map((g) => (
               <Group
                 key={g.key}
                 id={`group-${g.key}`}
