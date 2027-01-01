@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ORPCError } from '@orpc/server'
+import { tellEnded } from '@/lib/claude-notices'
 import { GLOBAL_ROLE_NAMES } from '@/lib/global-roles'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -484,17 +485,22 @@ export const adminVolunteersRouter = {
       }
       const revoked = await prisma.$transaction(async (tx) => {
         const ended = await revokeAccess(target.id, { db: tx })
-        if (ended.sessions || ended.apiTokens) {
+        const { claude, ...counts } = ended
+        if (ended.sessions || ended.apiTokens || claude.length) {
           await audit(tx, ChapterAuditAction.SESSIONS_REVOKED, {
             actorId: context.volunteer.id,
             chapterId: target.nationalChapterId,
             targetVolunteerId: target.id,
-            details: ended,
+            details: { ...counts, ...(claude.length && { claudeConnections: claude.length }) },
           })
         }
         return ended
       })
-      if (!revoked.sessions && !revoked.apiTokens) {
+      await tellEnded(
+        revoked.claude,
+        'Someone who helps run Action Hub signed you out everywhere, which includes Claude.',
+      )
+      if (!revoked.sessions && !revoked.apiTokens && !revoked.claude.length) {
         return { message: `${target.name} was not signed in anywhere` }
       }
       await notifyUser(

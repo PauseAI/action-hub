@@ -57,6 +57,7 @@ describe('sessions', () => {
     expect(await revokeAccess(vol.id, { keepHash: hashToken(token) })).toEqual({
       sessions: 1,
       apiTokens: 0,
+      claude: [],
     })
     expect(await getCurrentVolunteer(other)).toBeNull()
     expect((await getCurrentVolunteer(token))?.id).toBe(vol.id)
@@ -99,12 +100,12 @@ describe('sessions', () => {
     })
     await createApiToken(vol.id, { name: 'c', scopes: [], expiresAt: new Date(0) })
 
-    expect(await revokeAccess(vol.id)).toEqual({ sessions: 2, apiTokens: 2 })
+    expect(await revokeAccess(vol.id)).toEqual({ sessions: 2, apiTokens: 2, claude: [] })
     expect(await authenticateApiToken(`Bearer ${forever}`)).toBeNull()
     expect(await getCurrentVolunteer(`legacy-${vol.id}`)).toBeNull()
     expect(await prisma.session.count({ where: { volunteerId: vol.id } })).toBe(0)
     expect(await prisma.apiToken.count({ where: { volunteerId: vol.id } })).toBe(0)
-    expect(await revokeAccess(vol.id)).toEqual({ sessions: 0, apiTokens: 0 })
+    expect(await revokeAccess(vol.id)).toEqual({ sessions: 0, apiTokens: 0, claude: [] })
   })
 
   it('ignores sessions of deleted volunteers and swallows a failed lastUsedAt touch', async () => {

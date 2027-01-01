@@ -76,9 +76,9 @@ describe('Connect Claude', () => {
     const first = await soon(10)
     await connection(organiser.id, null)
     const list = await renderApp(<OpportunitiesPage />, { as: organiser })
-    expect(
-      await screen.findByText(/Claude will be disconnected from Action Hub/),
-    ).toHaveTextContent(formatDate(first.approvedUntil))
+    expect(await screen.findByText(/One of your Claude connections/)).toHaveTextContent(
+      formatDate(first.approvedUntil),
+    )
     list.unmount()
 
     await renderApp(<ConnectClaudePage />, { as: organiser })
@@ -87,6 +87,15 @@ describe('Connect Claude', () => {
     await userEvent.click((await keep())[0])
     await screen.findByText('Claude stays connected for another year')
     await waitFor(async () => expect(await keep()).toHaveLength(1))
+  })
+
+  it('warns someone with one connection that their scheduled tasks will stop', async () => {
+    const organiser = await createOrganiser()
+    await connection(organiser.id, null, undefined, new Date(Date.now() + 5 * 864e5))
+    await renderApp(<OpportunitiesPage />, { as: organiser })
+    expect(
+      await screen.findByText(/Claude will be disconnected from Action Hub/),
+    ).toHaveTextContent('its scheduled tasks will stop working')
   })
 
   it('says when it cannot tell', async () => {

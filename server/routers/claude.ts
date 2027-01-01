@@ -4,13 +4,14 @@ import { API_TOKEN_SCOPES } from '@/lib/api-token-scopes'
 import {
   approveConnection,
   CLAUDE_CALLBACK,
+  disconnect,
   endsSoon,
   keepConnection,
   mcpAddress,
   readSignInRequest,
   refusal,
-  usableConnections,
 } from '@/lib/claude-connections'
+import { usableConnections } from '@/lib/claude-notices'
 import { prisma } from '@/lib/prisma'
 import { opportunityManagerProcedure, publicProcedure } from '../procedures'
 
@@ -78,10 +79,8 @@ export const claudeRouter = {
   disconnect: opportunityManagerProcedure
     .input(z.object({ id: z.number().int() }))
     .handler(async ({ input, context }) => {
-      const { count } = await prisma.claudeConnection.deleteMany({
-        where: { id: input.id, volunteerId: context.volunteer.id },
-      })
-      if (!count) throw new ORPCError('NOT_FOUND', { message: 'Connection not found' })
+      if (!(await disconnect(context.volunteer.id, input.id)))
+        throw new ORPCError('NOT_FOUND', { message: 'Connection not found' })
       return { message: 'Claude is disconnected' }
     }),
 }

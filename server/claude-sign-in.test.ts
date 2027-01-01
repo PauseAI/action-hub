@@ -7,7 +7,13 @@ import { GET as serverMetadata } from '@/app/.well-known/oauth-authorization-ser
 import { GET as resourceMetadata } from '@/app/.well-known/oauth-protected-resource/[[...path]]/route'
 import { POST as mcp } from '@/app/api/mcp/route'
 import { POST as token } from '@/app/api/oauth/token/route'
-import { CLAUDE_CALLBACK, CLAUDE_CLIENT_ID } from '@/lib/claude-connections'
+import {
+  CLAUDE_CALLBACK,
+  CLAUDE_CLIENT_ID,
+  dropDead,
+  warnOfEndings,
+  warnOwner,
+} from '@/lib/claude-connections'
 import { runEmailHousekeepingJob } from '@/jobs/email-housekeeping'
 import { prisma } from '@/lib/prisma'
 import {
@@ -17,6 +23,7 @@ import {
   createOpportunity,
   createOrganiser,
   createVolunteer,
+  TEST_PASSWORD,
 } from '@/test/factories'
 import { emails } from '@/test/fakes/email'
 import { rateLimit } from '@/test/fakes/rate-limit'
@@ -475,6 +482,129 @@ describe('a year on', () => {
     later(91 * DAY)
     await runEmailHousekeepingJob(new Date())
     expect(await notices(idle.id)).toEqual(['Claude is disconnected from Action Hub'])
+  })
+})
+
+describe('telling someone their scans will stop', () => {
+  const notices = (volunteerId: number) =>
+    prisma.notification.findMany({
+      where: { volunteerId, type: 'claude_connection' },
+      orderBy: { id: 'asc' },
+      select: { title: true, body: true },
+    })
+  const ENDED = 'Claude is disconnected from Action Hub'
+
+  it('happens when a password, signing out or losing the role ends it', async () => {
+    const admin = clientAs(await createAdmin())
+    const uk = await chapterFor('UK')
+    const ways: Record<string, (person: Volunteer) => Promise<unknown>> = {
+      'changing a password': (p) =>
+        clientAs(p).auth.changePassword({
+          currentPassword: TEST_PASSWORD,
+          newPassword: 'a-new-long-password',
+        }),
+      'signing out other devices': (p) => clientAs(p).auth.logoutOtherSessions(),
+      'losing the role': (p) => admin.admin.organisers.remove({ volunteerId: p.id }),
+      'being signed out': (p) => admin.admin.volunteers.signOutEverywhere({ volunteerId: p.id }),
+      'resetting a password': async (p) => {
+        await prisma.passwordResetToken.create({
+          data: {
+            volunteerId: p.id,
+            token: `reset-${p.id}`,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        })
+        await anon().auth.resetPassword({
+          token: `reset-${p.id}`,
+          newPassword: 'a-new-long-password',
+        })
+      },
+    }
+    for (const [how, end] of Object.entries(ways)) {
+      const person = await createOrganiser(uk)
+      const { access_token: access } = await connect(person)
+      await end(person)
+      expect(await status(access), how).toBe(401)
+      expect(
+        (await notices(person.id)).map((n) => n.title),
+        how,
+      ).toEqual([ENDED])
+      // With nothing connected there is nothing to say.
+      const without = await createOrganiser(uk)
+      await end(without)
+      expect(await notices(without.id), how).toEqual([])
+    }
+  })
+
+  it('names the one that ends, and raises no alarm, while another still works', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const organiser = await createOrganiser()
+    const old = await connect(organiser)
+    await prisma.claudeConnection.updateMany({
+      where: { volunteerId: organiser.id },
+      data: { approvedUntil: new Date(Date.now() + 20 * 864e5) },
+    })
+    await connect(organiser)
+    await runEmailHousekeepingJob(new Date())
+    later(21 * 864e5)
+    await runEmailHousekeepingJob(new Date())
+    expect(await status(old.access_token)).toBe(401)
+    const [ended] = await notices(organiser.id)
+    expect(ended.title).toBe('One of your Claude connections has ended')
+    expect(ended.body).toMatch(/allowed on .* Another is still working/)
+    expect(ended.body).not.toMatch(/scheduled tasks can't/)
+
+    const two = await createOrganiser()
+    await connect(two)
+    await prisma.claudeConnection.updateMany({
+      where: { volunteerId: two.id },
+      data: { approvedUntil: new Date(Date.now() + 20 * 864e5) },
+    })
+    await connect(two)
+    await runEmailHousekeepingJob(new Date())
+    expect((await notices(two.id)).map((n) => n.title)).toEqual([
+      'One of your Claude connections ends in 20 days',
+    ])
+  })
+
+  it('happens once however many jobs run at once, and not for what has changed since', async () => {
+    const organiser = await createOrganiser()
+    await connect(organiser)
+    const soon = { approvedUntil: new Date(Date.now() + 20 * 864e5) }
+    const where = { volunteerId: organiser.id }
+    await prisma.claudeConnection.updateMany({ where, data: soon })
+    const now = new Date()
+    await Promise.all([warnOfEndings(now), warnOfEndings(now), warnOfEndings(now)])
+    expect(await notices(organiser.id)).toHaveLength(1)
+
+    // Kept, or disconnected, after the job had read it.
+    const read = await prisma.claudeConnection.findFirstOrThrow({ where })
+    const stale = { ...read, endWarnings: 0 }
+    await clientAs(organiser).claude.keep({ id: read.id })
+    expect(await warnOwner(stale, now)).toBe(false)
+    expect((await prisma.claudeConnection.findFirstOrThrow({ where })).endWarnings).toBe(0)
+    await clientAs(organiser).claude.disconnect({ id: read.id })
+    expect(await warnOwner(stale, now)).toBe(false)
+    expect(await dropDead(stale, now)).toBe(false)
+    expect(await notices(organiser.id)).toEqual([])
+  })
+
+  it('leaves no old warning behind once it is disconnected or has ended', async () => {
+    const [chose, ran] = [await createOrganiser(), await createOrganiser()]
+    for (const person of [chose, ran]) {
+      await connect(person)
+      await prisma.claudeConnection.updateMany({
+        where: { volunteerId: person.id },
+        data: { approvedUntil: new Date(Date.now() + 5 * 864e5) },
+      })
+    }
+    await runEmailHousekeepingJob(new Date())
+    expect(await notices(chose.id)).toHaveLength(1)
+    const [{ id }] = (await clientAs(chose).claude.connections()).connections
+    await clientAs(chose).claude.disconnect({ id })
+    expect(await notices(chose.id)).toEqual([])
+    await runEmailHousekeepingJob(new Date(Date.now() + 6 * 864e5))
+    expect((await notices(ran.id)).map((n) => n.title)).toEqual([ENDED])
   })
 })
 

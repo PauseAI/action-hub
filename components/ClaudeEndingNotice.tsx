@@ -16,8 +16,9 @@ export default function ClaudeEndingNotice() {
       role="status"
       className="mb-5 rounded-lg bg-orange-100 p-4 text-orange-800 dark:bg-orange-950 dark:text-orange-300"
     >
-      Claude will be disconnected from Action Hub on {formatDate(first.approvedUntil)}, and its
-      scheduled tasks will stop working.{' '}
+      {data!.connections.length > 1
+        ? `One of your Claude connections, allowed on ${formatDate(first.createdAt)}, ends on ${formatDate(first.approvedUntil)}.`
+        : `Claude will be disconnected from Action Hub on ${formatDate(first.approvedUntil)}, and its scheduled tasks will stop working.`}{' '}
       <Link href="/opportunities/connect-claude" className="underline">
         Keep it connected
       </Link>
