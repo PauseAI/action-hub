@@ -106,6 +106,18 @@ describe('finding opportunities', () => {
     expect(find(all, { when: 'none' })).toEqual(['None'])
   })
 
+  it('goes by the event once the deadline to pitch has gone', () => {
+    const moment = made('News', {
+      type: 'MEDIA',
+      level: 'GLOBAL',
+      countries: [],
+      actionDeadline: '2026-12-20',
+      eventStart: '2027-06-01',
+    })
+    expect(find([moment], { when: 'month' })).toEqual([])
+    expect(find([moment], { when: 'later' })).toEqual(['News'])
+  })
+
   it('filters by who is on it and by guide', () => {
     const by = (...statuses: string[]) => ({ responses: statuses.map((status) => ({ status })) })
     const all = [

@@ -41,7 +41,10 @@ const optionsOf = (labels: Record<string, string>): FilterOption[] =>
 /** Days from `today` to its deadline or its event, whichever is sooner and not over. */
 function daysToNext(o: OpportunityDates, today: string): number | null {
   const eventEnds = o.eventEnd ?? o.eventStart
-  const ahead = [o.actionDeadline, eventEnds !== null && eventEnds >= today ? o.eventStart : null]
+  const ahead = [
+    o.actionDeadline !== null && o.actionDeadline >= today ? o.actionDeadline : null,
+    eventEnds !== null && eventEnds >= today ? o.eventStart : null,
+  ]
   const days = ahead.filter((d) => d !== null).map((d) => daysUntil(d, today))
   return days.length > 0 ? Math.min(...days) : null
 }

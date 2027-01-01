@@ -173,6 +173,13 @@ test.describe('Opportunities', () => {
     await expect(election).toBeVisible({ timeout: 10_000 })
     await expect(summit).toHaveCount(0)
 
+    // The menu leads to the plain list, from a narrowed one too.
+    const back = adminPage.url()
+    await adminPage.getByRole('link', { name: 'Opportunities', exact: true }).click()
+    await expect(summit).toBeVisible()
+    await expect(adminPage.getByRole('searchbox', { name: 'Search' })).toHaveValue('')
+    await adminPage.goto(back)
+
     await adminPage.setViewportSize({ width: 390, height: 844 })
     const type = adminPage.getByRole('button', { name: 'Type', exact: true })
     await expect(type).toBeHidden()

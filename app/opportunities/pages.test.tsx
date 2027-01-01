@@ -364,6 +364,25 @@ describe('finding one in the list', () => {
     expect(screen.queryByText('Irish vote')).not.toBeInTheDocument()
   })
 
+  it('shows everything again when the menu leads back to the plain list', async () => {
+    window.history.replaceState(null, '', '/opportunities?q=summit&type=CONFERENCE')
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    expect(shown()).toEqual(['French summit'])
+    // As a link to the page one is already on does: the address changes, the page stays.
+    act(() => navigation.push('/opportunities'))
+    await waitFor(() => expect(shown()).toHaveLength(3))
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('')
+  })
+
+  it("keeps a lead's own view when a link asks for PauseAI Global's", async () => {
+    window.history.replaceState(null, '', '/opportunities?as=global')
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    const own = await card('Irish vote')
+    expect(own.closest('section')).toHaveAccessibleName('For Ireland')
+    expect(within(own).getByRole('button', { name: /^We're doing this/ })).toBeInTheDocument()
+  })
+
   it('finds by guide for whoever runs Opportunities', async () => {
     await prisma.opportunity.updateMany({
       where: { title: 'Irish vote' },

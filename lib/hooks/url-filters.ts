@@ -76,6 +76,16 @@ export function useUrlSearchInput(
     [key, pathname],
   )
 
+  // Follows a change made elsewhere, such as a link to the plain page. While someone types,
+  // `urlValue` can trail the address, which already holds what they typed.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const live = new URLSearchParams(window.location.search).get(key) ?? ''
+      if (live === urlValue) setInputState(urlValue)
+    })
+    return () => clearTimeout(t)
+  }, [key, urlValue])
+
   // Debounces the query, and follows the URL when back/forward changes it.
   useEffect(() => {
     if (urlValue === committed) return

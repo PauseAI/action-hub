@@ -114,7 +114,7 @@ function Opportunities({ user }: { user: User }) {
   )
 
   const runs = user.access.role ? user.chapter : null
-  const chapter = seenAs === 'global' ? null : runs
+  const chapter = manages && seenAs === 'global' ? null : runs
   // Seen as a chapter, a card offers what its lead or deputies would see.
   const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
   const listed = (data ?? []).filter((o) => !chapter || !o.commentMoment)
