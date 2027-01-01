@@ -60,6 +60,7 @@ export default function OpportunityRow({
             </Link>
           </H3>
           <div className="mt-1 flex flex-wrap gap-2 empty:hidden">
+            {o.past && <Badge>Past</Badge>}
             {!o.past && badge && <Badge variant={badge.variant}>{badge.text}</Badge>}
             {!o.confirmedAt && <Badge variant="info">Waiting to be confirmed</Badge>}
             {o.isNew && <Badge variant="success">New</Badge>}

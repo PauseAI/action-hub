@@ -24,6 +24,7 @@ import { useOpportunityFilters } from '@/lib/hooks/opportunity-filters'
 import { useUrlParam } from '@/lib/hooks/url-filters'
 import { DOING_STATUSES, outcomeLine, todayUtc } from '@/lib/opportunities'
 import { findOpportunities, SORT_OPTIONS, sortOpportunities } from '@/lib/opportunity-filters'
+import { GROUP_OPTIONS, groupOpportunities, VIEWS } from '@/lib/opportunity-views'
 import { orpc } from '@/lib/orpc'
 import { canManageOpportunities } from '@/lib/permissions'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -109,11 +110,11 @@ const SORTED_TITLES = {
 function Opportunities({ user }: { user: User }) {
   const manages = canManageOpportunities(user)
   const view = useOpportunityFilters({ manages })
-  const { past, sort } = view
+  const { past, sort, show } = view
   const [elsewhere, setElsewhere] = useUrlParam('elsewhere')
   const [seenAs, setSeenAs] = useUrlParam('as')
   const { data, isLoading, isError, refetch } = useQuery(
-    orpc.opportunities.list.queryOptions({ input: { past } }),
+    orpc.opportunities.list.queryOptions({ input: { past: show === 'all' ? null : past } }),
   )
 
   // Kept apart from the list, so that none is missed for its date, a filter or the view.
@@ -137,6 +138,7 @@ function Opportunities({ user }: { user: User }) {
   // What someone is looking for may be another country's.
   const othersOpen = elsewhere !== '' || view.narrowed
   const global = answersFor(user).filter((a) => a.chapterId === null)
+  const main = shown.filter((o) => !o.commentMoment)
   const clearButton = (
     <Button variant="outline" size="sm" onClick={view.clear}>
       Clear filters
@@ -198,8 +200,9 @@ function Opportunities({ user }: { user: User }) {
         tabs={[
           { key: '', label: 'Current' },
           { key: 'past', label: 'Past' },
+          { key: 'all', label: 'All' },
         ]}
-        activeTab={past ? 'past' : ''}
+        activeTab={show}
         onChange={(key) => view.set('show', key)}
       />
       <OpportunityFilters view={view} found={found.length} />
@@ -211,7 +214,29 @@ function Opportunities({ user }: { user: User }) {
               : `${listed.length} ${listed.length === 1 ? 'opportunity' : 'opportunities'}`}
           </P>
           {view.narrowed && clearButton}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {!chapter && (
+              <>
+                <FilterDropdown
+                  id="opportunities-views"
+                  label="Views"
+                  ariaLabel="Views"
+                  value=""
+                  options={VIEWS}
+                  onChange={view.open}
+                  compact
+                />
+                <FilterDropdown
+                  id="opportunities-group"
+                  label="Group by"
+                  ariaLabel="Group by"
+                  value={view.group ?? ''}
+                  options={GROUP_OPTIONS}
+                  onChange={(value) => view.set('group', value)}
+                  compact
+                />
+              </>
+            )}
             <span aria-hidden="true" className="text-sm text-text-light">
               Sort by
             </span>
@@ -274,13 +299,28 @@ function Opportunities({ user }: { user: User }) {
           )}
         </>
       ) : (
-        <Group
-          id="every-opportunity"
-          title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
-          opportunities={shown.filter((o) => !o.commentMoment)}
-          answerers={answerers}
-          compact
-        />
+        <>
+          {view.group &&
+            groupOpportunities(main, view.group, todayUtc()).map((g) => (
+              <Group
+                key={g.key}
+                id={`group-${g.key}`}
+                title={g.title}
+                opportunities={g.opportunities}
+                answerers={answerers}
+                compact
+              />
+            ))}
+          {!view.group && (
+            <Group
+              id="every-opportunity"
+              title={past && !sort ? 'Latest first' : SORTED_TITLES[sort]}
+              opportunities={main}
+              answerers={answerers}
+              compact
+            />
+          )}
+        </>
       )}
       {!chapter && (
         <Group

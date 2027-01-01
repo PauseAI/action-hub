@@ -511,6 +511,38 @@ describe('finding one in the list', () => {
     expect(within(own).getByRole('button', { name: /^We're doing this/ })).toBeInTheDocument()
   })
 
+  it('groups the list, and opens a ready-made view with one choice', async () => {
+    await prisma.opportunity.updateMany({
+      where: { title: 'Irish vote' },
+      data: { importance: 'HIGH' },
+    })
+    window.history.replaceState(null, '', '/opportunities?as=global')
+    await renderApp(<OpportunitiesPage />, { as: admin })
+    await card('French summit')
+    await pick('Group by', 'Region')
+    const europe = await screen.findByRole('region', { name: 'Europe' })
+    expect(within(europe).getAllByRole('heading', { level: 3 })).toHaveLength(3)
+
+    await pick('Views', 'Outcomes')
+    expect(window.location.search).toBe('?show=all&group=outcome&as=global')
+    const done = await screen.findByRole('region', { name: 'Done' })
+    expect(within(done).getByRole('link', { name: 'French summit' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true')
+    await pick('Views', 'Chapters to nudge')
+    await waitFor(() => expect(window.location.search).toBe('?who=nudge&as=global'))
+    expect((await card('Irish vote')).closest('section')).toHaveAccessibleName(
+      'Most urgent and important first',
+    )
+    expect(shown()).toEqual(['Irish vote'])
+  })
+
+  it('ignores a grouping and views in a chapter’s own list', async () => {
+    window.history.replaceState(null, '', '/opportunities?group=region')
+    await renderApp(<OpportunitiesPage />, { as: lead })
+    expect((await card('Irish vote')).closest('section')).toHaveAccessibleName('For Ireland')
+    expect(screen.queryByRole('button', { name: 'Views' })).not.toBeInTheDocument()
+  })
+
   it('finds by guide for whoever runs Opportunities', async () => {
     await prisma.opportunity.updateMany({
       where: { title: 'Irish vote' },

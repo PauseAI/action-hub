@@ -10,6 +10,9 @@ import {
   type FilterKey,
   type OpportunitySort,
 } from '@/lib/opportunity-filters'
+import { isGrouping } from '@/lib/opportunity-views'
+
+const SHOWN = ['past', 'all'] as const
 
 let lastList = '/opportunities'
 /** The address of the list as last seen, filters and all, for a link back to it. */
@@ -20,7 +23,9 @@ export function useOpportunityFilters({ manages }: { manages: boolean }) {
   const params = useSearchParams()
   const setParam = useSetParam()
   const [search, setSearch] = useUrlSearchInput('q')
-  const past = params.get('show') === 'past'
+  const show = SHOWN.find((s) => s === params.get('show')) ?? ''
+  const past = show === 'past'
+  const group = params.get('group')
   const filters = readFilters(params, { past, manages })
   const sorts = SORT_OPTIONS.filter((s) => !past || s.value !== 'date')
   const sort: OpportunitySort = sorts.find((s) => s.value === params.get('sort'))?.value ?? ''
@@ -29,7 +34,10 @@ export function useOpportunityFilters({ manages }: { manages: boolean }) {
     lastList = address ? `/opportunities?${address}` : '/opportunities'
   }, [address])
   return {
+    /** Which are listed: blank for those still to come. */
+    show,
     past,
+    group: isGrouping(group) ? group : null,
     search,
     setSearch,
     offered: filtersOffered({ past, manages }),
@@ -40,7 +48,14 @@ export function useOpportunityFilters({ manages }: { manages: boolean }) {
     sort,
     sorts,
     /** Changes one part of the address; blank puts it back. */
-    set: (key: FilterKey | 'show' | 'sort', value: string) => setParam(key, value),
+    set: (key: FilterKey | 'show' | 'sort' | 'group', value: string) => setParam(key, value),
+    /** Opens a ready-made view (`VIEWS`), as a step that Back undoes. */
+    open: (query: string) => {
+      const next = new URLSearchParams(query)
+      const seenAs = params.get('as')
+      if (seenAs) next.set('as', seenAs)
+      window.history.pushState(null, '', `/opportunities?${next}`)
+    },
     /** Takes away the search and every filter, leaving which list it is and its order. */
     clear: () => {
       setSearch('')

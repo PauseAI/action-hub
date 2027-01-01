@@ -591,6 +591,13 @@ describe('saving from a scan', () => {
   })
 })
 
+it('lists current and past ones together when asked for all', async () => {
+  const admin = clientAs(await createAdmin())
+  const [open, over] = [await add({}), await add({ actionDeadline: inDays(-9) })]
+  const ids = (await admin.opportunities.list({ past: null })).map((o) => o.id)
+  expect(ids).toEqual(expect.arrayContaining([open, over]))
+})
+
 describe('a suggestion', () => {
   const suggestion = { title: 'Local hearing', summary: 'Made up', type: 'PARLIAMENTARY' as const }
   const sees = async (who: Client, id: number) =>
