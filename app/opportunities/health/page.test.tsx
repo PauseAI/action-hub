@@ -99,8 +99,16 @@ describe('the health page', () => {
         lastUsedAt: new Date(),
       },
     })
+    // Those whose owner may no longer add opportunities would be refused, so are not scans.
+    const [member, suspended] = [
+      await createMember(await chapterFor('Ireland')),
+      await createOrganiser(undefined, { suspendedAt: new Date() }),
+    ]
+    for (const { id } of [member, suspended]) {
+      await createApiToken(id, { name: 'Left over', expiresAt: null, scopes: write })
+    }
     const { scans } = await clientAs(admin).opportunities.health()
-    expect(scans.map((s) => s.name)).toEqual(["Ada Admin's Claude", 'Weekly scan (API token)'])
+    expect(scans.map((s) => s.name)).toEqual(["Ada Admin's Claude", 'An API token of Ada Admin'])
   })
 
   it('shows scans on the page, tries again, and turns others away', async () => {
@@ -114,7 +122,7 @@ describe('the health page', () => {
     const page = await renderApp(<OpportunityHealthPage />, { as: admin })
     await userEvent.click(await screen.findByRole('button', { name: /try again/i }))
     const scans = await screen.findByRole('list', { name: 'Scans' })
-    expect(scans).toHaveTextContent('Nightly (API token)Not connected yet')
+    expect(scans).toHaveTextContent('An API token of Grace AdminNot connected yet')
     page.unmount()
     await renderApp(<OpportunityHealthPage />, {
       as: await createMember(await chapterFor('Italy')),

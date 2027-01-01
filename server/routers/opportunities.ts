@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import type { ApiTokenScope } from '@/lib/api-token-scopes'
 import { canAdminChapter, isStaff, type ChapterAccess } from '@/lib/chapter-access'
+import { loadAccess } from '@/lib/chapter-access-server'
 import { usableConnections } from '@/lib/claude-notices'
 import {
   compareByDate,
@@ -229,30 +230,41 @@ export const opportunitiesRouter = {
       }),
       prisma.claudeConnection.findMany({
         where: { ...canSave, ...usableConnections(now) },
-        select: { id: true, lastUsedAt: true, volunteer: { select: { name: true } } },
+        select: { id: true, lastUsedAt: true, volunteer: true },
         orderBy: { id: 'asc' },
       }),
       prisma.apiToken.findMany({
         where: { ...canSave, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-        select: { id: true, name: true, lastUsedAt: true },
+        select: { id: true, lastUsedAt: true, volunteer: true },
         orderBy: { id: 'asc' },
       }),
     ])
     const named = new Set(all.filter((o) => !o.past).flatMap((o) => o.countries.map((c) => c.code)))
+    // By owner, as what someone called a token is theirs alone to read.
+    const scans = [
+      ...connections.map(({ volunteer: { name }, ...c }) => ({
+        key: `claude-${c.id}`,
+        name: `${name}'s Claude`,
+        lastConnected: c.lastUsedAt,
+      })),
+      ...tokens.map(({ volunteer: { name }, ...t }) => ({
+        key: `token-${t.id}`,
+        name: `An API token of ${name}`,
+        lastConnected: t.lastUsedAt,
+      })),
+    ]
+    // Whose owner may still add one: the server refuses any other, however long it lasts.
+    const allowed = await Promise.all(
+      [...connections, ...tokens].map(
+        async ({ volunteer }) =>
+          !volunteer.suspendedAt &&
+          !volunteer.deletedAt &&
+          canManageOpportunities({ id: volunteer.id, access: await loadAccess(volunteer) }),
+      ),
+    )
     return {
       idleChapters: chapters.filter((c) => !named.has(c.country)).map((c) => c.name),
-      scans: [
-        ...connections.map((c) => ({
-          key: `claude-${c.id}`,
-          name: `${c.volunteer.name}'s Claude`,
-          lastConnected: c.lastUsedAt,
-        })),
-        ...tokens.map((t) => ({
-          key: `token-${t.id}`,
-          name: `${t.name} (API token)`,
-          lastConnected: t.lastUsedAt,
-        })),
-      ],
+      scans: scans.filter((_, i) => allowed[i]),
     }
   }),
 
