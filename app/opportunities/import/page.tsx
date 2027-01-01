@@ -17,6 +17,11 @@ import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
+/** How long to wait for an answer, well over what the largest file takes. */
+const CHECK_LIMIT_MS = 60_000
+const IMPORT_LIMIT_MS = 180_000
+const timedOut = (err: unknown) => err instanceof DOMException && err.name === 'TimeoutError'
+
 type Entry = InferRouterOutputs<AppRouter>['admin']['opportunities']['previewImport'][number]
 
 /** Each outcome's heading before and after the import, those needing a look first. */
@@ -71,14 +76,26 @@ export default function ImportOpportunitiesPage() {
   const queryClient = useQueryClient()
   const [file, setFile] = useState('')
   const [fileName, setFileName] = useState('')
-  const onError = (err: unknown) =>
-    showToast(err instanceof Error ? err.message : 'Something went wrong', 'error')
+  const onError = (err: unknown) => {
+    // The page itself says so, and for longer than a toast would.
+    if (!timedOut(err))
+      showToast(err instanceof Error ? err.message : 'Something went wrong', 'error')
+  }
   const preview = useMutation({
-    ...orpc.admin.opportunities.previewImport.mutationOptions(),
+    mutationFn: (input: { file: string }) =>
+      orpc.admin.opportunities.previewImport.call(input, {
+        signal: AbortSignal.timeout(CHECK_LIMIT_MS),
+      }),
+    // Offline, a mutation otherwise waits without limit for a connection.
+    networkMode: 'always',
     onError,
   })
   const run = useMutation({
-    ...orpc.admin.opportunities.runImport.mutationOptions(),
+    mutationFn: (input: { file: string }) =>
+      orpc.admin.opportunities.runImport.call(input, {
+        signal: AbortSignal.timeout(IMPORT_LIMIT_MS),
+      }),
+    networkMode: 'always',
     onSuccess: () => {
       showToast('Import finished', 'success')
       void queryClient.invalidateQueries({ queryKey: orpc.opportunities.key() })
@@ -101,7 +118,8 @@ export default function ImportOpportunitiesPage() {
     preview.mutate({ file: text })
   }
 
-  const report = run.data ?? preview.data
+  // After an import with no answer, what the check found may no longer be so.
+  const report = timedOut(run.error) ? undefined : (run.data ?? preview.data)
   const writes = report?.filter(
     (e) => e.result === 'added' || e.result === 'updated' || e.answersAdded.length > 0,
   ).length
@@ -137,6 +155,19 @@ export default function ImportOpportunitiesPage() {
         {preview.isPending && (
           <P role="status" className="mt-4 mb-0 text-text-light">
             Checking the file…
+          </P>
+        )}
+        {timedOut(preview.error) && (
+          <P role="alert" className="mt-4 mb-0 text-error">
+            There was no answer after a minute, so checking was stopped. Nothing was imported.
+            Reload this page, then choose the file again.
+          </P>
+        )}
+        {timedOut(run.error) && (
+          <P role="alert" className="mt-4 mb-0 text-error">
+            There was no answer after three minutes. Some or all of the file may have been imported.
+            Reload this page, then choose the same file again to see what is left. It is safe to
+            import twice.
           </P>
         )}
         {report && (

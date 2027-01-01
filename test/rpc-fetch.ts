@@ -111,10 +111,16 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     prefix: '/api/rpc',
     context: (await createContext(request)) as Record<never, never>,
   })
-  if (hold) await hold.released
+  const signal = init?.signal ?? request.signal
+  if (hold && !signal.aborted) {
+    const aborted = new Promise<void>((resolve) =>
+      signal.addEventListener('abort', () => resolve(), { once: true }),
+    )
+    await Promise.race([hold.released, aborted])
+  }
   // A real fetch rejects once its signal is aborted; react-query relies on that to discard a
   // cancelled refetch's result rather than let a stale response overtake a newer one.
-  if (init?.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError')
+  signal.throwIfAborted()
   return response ?? new Response('Not found', { status: 404 })
 }
 
