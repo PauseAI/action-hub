@@ -155,6 +155,8 @@ test.describe('Opportunities', () => {
     const summit = adminPage.getByRole('link', { name: titles.summit })
 
     await adminPage.goto(`${baseUrl}/opportunities`)
+    // The row of filters is for wider screens; the phone's sheet comes further down.
+    await adminPage.setViewportSize({ width: 1280, height: 800 })
     await adminPage.getByRole('searchbox', { name: 'Search' }).fill(place)
     await expect(summit).toBeVisible({ timeout: 10_000 })
     await adminPage.getByRole('button', { name: 'Show more filters' }).click()
@@ -187,6 +189,14 @@ test.describe('Opportunities', () => {
     const sheet = adminPage.getByRole('dialog', { name: 'Filters' })
     await expect(sheet.getByRole('button', { name: 'Type' })).toContainText('Election')
     await snap(adminPage, 'filters open on a phone')
+    // The last one's list opens where all of it can be seen, and Escape closes only the list.
+    await sheet.getByRole('button', { name: 'Guide' }).click()
+    await expect(adminPage.getByRole('option', { name: 'Needs a guide' })).toBeInViewport({
+      ratio: 1,
+    })
+    await adminPage.keyboard.press('Escape')
+    await expect(adminPage.getByRole('listbox')).toHaveCount(0)
+    await expect(sheet).toBeVisible()
     await sheet.getByRole('button', { name: 'Show 1 result' }).click()
     await expect(sheet).toHaveCount(0)
     await adminPage.getByRole('button', { name: 'Clear filters' }).first().click()

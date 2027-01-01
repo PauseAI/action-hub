@@ -238,6 +238,23 @@ describe('FilterDropdown', () => {
     vi.restoreAllMocks()
   })
 
+  it('opens upwards when there is too little room below', async () => {
+    const at = (top: number) =>
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockReturnValue({ left: 0, top, bottom: top + 40, width: 200 } as DOMRect)
+    at(100)
+    const roomy = render(<Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fruit' }))
+    expect(screen.getByRole('listbox').style.transform).toBe('')
+    roomy.unmount()
+    at(window.innerHeight - 100)
+    render(<Host />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fruit' }))
+    expect(screen.getByRole('listbox').style.transform).toBe('translateY(-100%)')
+    vi.restoreAllMocks()
+  })
+
   it('filters when searchable, reports queries, and closes on backspace when empty', async () => {
     const onQueryChange = vi.fn()
     render(<Host searchable onQueryChange={onQueryChange} triggerClassName="pill" />)

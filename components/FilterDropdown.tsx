@@ -17,6 +17,8 @@ export interface FilterOption<T extends string = string> {
 
 /** How wide a compact dropdown's list is at least. */
 const COMPACT_LIST_PX = 260
+/** The room a list wants below its trigger, before it opens upwards where there is more. */
+const ROOM_PX = 300
 
 export function useFilterOptions<const Options extends readonly FilterOption[]>(
   options: Options,
@@ -96,7 +98,7 @@ export default function FilterDropdown<T extends string>({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listboxRef = useRef<HTMLDivElement>(null)
-  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 })
+  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0, up: false })
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -125,7 +127,15 @@ export default function FilterDropdown<T extends string>({
       const width = compact ? Math.max(r.width, COMPACT_LIST_PX) : r.width
       // A list wider than its trigger could run off the right of the screen.
       const left = compact ? Math.max(8, Math.min(r.left, window.innerWidth - width - 24)) : r.left
-      setDropdownPos({ top: r.bottom + window.scrollY, left: left + window.scrollX, width })
+      const below = window.innerHeight - r.bottom
+      const up = below < ROOM_PX && r.top > below
+      setDropdownPos({
+        // The list keeps a small gap from its trigger, which its top margin gives it going down.
+        top: (up ? r.top - 8 : r.bottom) + window.scrollY,
+        left: left + window.scrollX,
+        width,
+        up,
+      })
     }
     reposition()
     window.addEventListener('scroll', reposition, true)
@@ -211,8 +221,8 @@ export default function FilterDropdown<T extends string>({
         if (focusedIndex >= 0 && filtered[focusedIndex]) select(filtered[focusedIndex])
         break
       case 'Escape':
-        // Only the list closes, not a dialog it is in.
-        e.stopPropagation()
+        // Only the list closes, not a dialog it is in, which listens on the document as React does.
+        e.nativeEvent.stopImmediatePropagation()
         closeHere()
         onClose?.('escape')
         break
@@ -292,6 +302,7 @@ export default function FilterDropdown<T extends string>({
                 top: dropdownPos.top,
                 left: dropdownPos.left,
                 width: dropdownPos.width,
+                transform: dropdownPos.up ? 'translateY(-100%)' : undefined,
                 zIndex: 9999,
               }}
               className="mt-1 bg-surface border border-brand-border rounded-lg shadow-lg py-1 max-h-72 overflow-y-auto"
