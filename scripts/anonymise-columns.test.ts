@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { Client } from 'pg'
 import { prisma } from '@/lib/prisma'
 import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
-import { createVolunteer, createAdmin, createProject, createStaffInvite } from '@/test/factories'
+import {
+  chapterFor,
+  createAdmin,
+  createOpportunity,
+  createProject,
+  createStaffInvite,
+  createVolunteer,
+} from '@/test/factories'
 import { createSession } from '@/lib/auth'
 import { COLUMN_TREATMENT, REDACTED } from './anonymise-columns'
 import { anonymise } from './anonymise-db'
@@ -125,6 +132,26 @@ describe('anonymise', () => {
         })
       ).email,
     ).toBe(`participant${participant.id}@example.com`)
+  })
+
+  it("blanks what a chapter wrote of a suggestion, and keeps what PauseAI Global's list says", async () => {
+    const chapter = await chapterFor('Ireland')
+    const words = { summary: 'Ring Anna', suggestedAction: 'Email me', sourceUrl: 'https://a.test' }
+    const kept = await createOpportunity(words)
+    const made = await createOpportunity({
+      ...words,
+      source: 'SUGGESTION',
+      suggestedByChapterId: chapter.id,
+    })
+    await withSchemaClient(anonymise)
+    const read = (id: number) => prisma.opportunity.findUniqueOrThrow({ where: { id } })
+    expect(await read(kept.id)).toMatchObject(words)
+    expect(await read(made.id)).toMatchObject({
+      title: REDACTED,
+      summary: REDACTED,
+      suggestedAction: REDACTED,
+      sourceUrl: null,
+    })
   })
 
   it('skips columns the restored dump does not have yet', async () => {

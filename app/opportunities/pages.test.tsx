@@ -26,6 +26,7 @@ import EditOpportunityPage from './[id]/edit/page'
 import OpportunityPage from './[id]/page'
 import NewOpportunityPage from './new/page'
 import OpportunitiesPage from './page'
+import SuggestOpportunityPage from './suggest/page'
 
 const inDays = (days: number) =>
   new Date(new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
@@ -247,6 +248,105 @@ describe('the list', () => {
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith('/projects?notice=no-access'),
     )
+  })
+})
+
+describe('suggesting one', () => {
+  it('goes from a lead to PauseAI Global, who confirms it', async () => {
+    const page1 = await renderApp(<OpportunitiesPage />, { as: lead })
+    expect(await screen.findByRole('link', { name: 'Suggest an opportunity' })).toHaveAttribute(
+      'href',
+      '/opportunities/suggest',
+    )
+    page1.unmount()
+    const form = await renderApp(<SuggestOpportunityPage />, { as: lead })
+    await userEvent.type(await screen.findByLabelText(/^Title/), 'Local hearing')
+    await userEvent.type(screen.getByLabelText(/^What it is/), 'Made up')
+    // What PauseAI Global decides is not asked.
+    expect(screen.queryByLabelText('Importance')).not.toBeInTheDocument()
+    failNextFetch('opportunities/suggest')
+    await userEvent.click(screen.getByRole('button', { name: 'Send suggestion' }))
+    await screen.findByRole('alert')
+    await userEvent.click(screen.getByRole('button', { name: 'Send suggestion' }))
+    await waitFor(() => expect(navigation.push).toHaveBeenCalled())
+    form.unmount()
+
+    const { id } = await prisma.opportunity.findFirstOrThrow({ where: { title: 'Local hearing' } })
+    queryClient.clear()
+    window.history.replaceState(null, '', '/')
+    const list = await renderApp(<OpportunitiesPage />, { as: admin })
+    const row = await card('Local hearing')
+    expect(row.closest('section')).toHaveAccessibleName('Suggestions to check')
+    expect(screen.getAllByRole('link', { name: 'Local hearing' })).toHaveLength(1)
+    list.unmount()
+
+    await renderApp(page(id), { as: admin })
+    expect(await screen.findByText(`Suggested by ${ireland.name}`)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await screen.findByText('Everyone with Opportunities can now see it')
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('waits above everything else, whatever its date and whichever view someone has', async () => {
+    const both = await createChapterLead(await chapterFor('Kenya'), {
+      isAdmin: true,
+      email: globalAdminEmail(403),
+    })
+    await forCountry('Ireland', {
+      title: 'Overdue hearing',
+      confirmedAt: null,
+      suggestedByChapterId: ireland.id,
+      actionDeadline: inDays(-2),
+    })
+    await renderApp(<OpportunitiesPage />, { as: both })
+    expect((await card('Overdue hearing')).closest('section')).toHaveAccessibleName(
+      'Suggestions to check',
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'Past' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Overdue hearing' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('can be turned down, which deletes it', async () => {
+    const o = await forCountry('Ireland', {
+      title: 'Not for us',
+      confirmedAt: null,
+      suggestedByChapterId: ireland.id,
+    })
+    await renderApp(page(o.id), { as: admin })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete suggestion' }))
+    const remove = async () =>
+      userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+      )
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete suggestion' }))
+    failNextFetch('admin/opportunities/deleteSuggestion')
+    await remove()
+    await screen.findByRole('alert')
+    await remove()
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/opportunities'))
+    expect(await prisma.opportunity.count({ where: { id: o.id } })).toBe(0)
+  })
+
+  it('is not offered to someone who runs no chapter, and its own chapter cannot confirm it', async () => {
+    const form = await renderApp(<SuggestOpportunityPage />, { as: admin })
+    expect(await screen.findByText('Suggestions come from chapters')).toBeInTheDocument()
+    form.unmount()
+    const o = await forCountry('Ireland', {
+      title: 'Ours',
+      confirmedAt: null,
+      suggestedByChapterId: ireland.id,
+    })
+    await renderApp(page(o.id), { as: lead })
+    expect(await screen.findByText('Waiting to be confirmed')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   })
 })
 

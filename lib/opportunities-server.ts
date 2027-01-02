@@ -12,7 +12,7 @@ import {
 } from '@/generated/prisma/enums'
 import { fromDateInputValue, toDateInputValue } from './format-date'
 import { LONGER_FIELDS } from './input-limits'
-import { isCommentMoment } from './opportunities'
+import { isCommentMoment, isPast, todayUtc } from './opportunities'
 import { prisma } from './prisma'
 import { isHttpUrl } from './url'
 
@@ -97,6 +97,59 @@ export const OpportunityPatchSchema = z
   })
   .partial()
 
+/** What a chapter says of an opportunity it suggests; PauseAI Global decides the rest. */
+export const SuggestionSchema = FIELDS.pick({
+  title: true,
+  summary: true,
+  suggestedAction: true,
+  sourceUrl: true,
+  type: true,
+  actionDeadline: true,
+  eventStart: true,
+  eventEnd: true,
+})
+
+/** Adds a chapter's suggestion, which waits to be confirmed. */
+export async function suggestOpportunity(
+  suggestion: z.output<typeof SuggestionSchema>,
+  chapterId: number,
+  createdById: number,
+) {
+  const { country } = await prisma.nationalChapter.findUniqueOrThrow({ where: { id: chapterId } })
+  const fields = OpportunitySchema.safeParse({
+    ...suggestion,
+    importance: OpportunityImportance.MEDIUM,
+    level: OpportunityLevel.COUNTRY,
+    countries: [country],
+  })
+  if (!fields.success) {
+    throw new ORPCError('BAD_REQUEST', { message: fields.error.issues[0].message })
+  }
+  if (isPast({ ...fields.data, countries: [{ code: country }] }, todayUtc())) {
+    throw new ORPCError('BAD_REQUEST', { message: 'That date has gone' })
+  }
+  const by = { source: 'SUGGESTION', createdById, suggestedByChapterId: chapterId } as const
+  return write((tx) => insertOpportunity(tx, fields.data, by, { confirmedAt: null }))
+}
+
+/** Lets every chapter see a suggestion. */
+export async function confirmSuggestion(id: number): Promise<void> {
+  const { count } = await prisma.opportunity.updateMany({
+    where: { id, confirmedAt: null },
+    data: { confirmedAt: new Date() },
+  })
+  if (!count) throw NO_SUGGESTION()
+}
+
+/** Deletes a suggestion nobody has confirmed; anything confirmed stays. */
+export async function deleteSuggestion(id: number): Promise<void> {
+  const { count } = await prisma.opportunity.deleteMany({ where: { id, confirmedAt: null } })
+  if (!count) throw NO_SUGGESTION()
+}
+
+const NO_SUGGESTION = () =>
+  new ORPCError('NOT_FOUND', { message: 'This suggestion has already been confirmed or deleted' })
+
 const NOT_FOUND = () => new ORPCError('NOT_FOUND', { message: 'Opportunity not found' })
 
 /** Reads the calendar days of a stored opportunity as `yyyy-mm-dd`. */
@@ -149,7 +202,7 @@ async function write<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
   }
 }
 
-type Author = { source: OpportunitySource; createdById: number }
+type Author = { source: OpportunitySource; createdById: number; suggestedByChapterId?: number }
 
 /** Adds an opportunity within `tx`; `extra` sets columns that are not part of its fields. */
 export async function insertOpportunity(
@@ -414,13 +467,22 @@ export async function chapterNamed(tx: Tx, name: string): Promise<number | null 
   return (await tx.nationalChapter.findUnique({ where: { country } }))?.id
 }
 
-/** Whether chapters cannot open it, so that none can have answered it. */
-export async function isHiddenFromChapters(tx: Tx, id: number): Promise<boolean> {
+/**
+ * Whether a chapter cannot open it, and so cannot have answered it. Only the chapter that made it
+ * can open a suggestion still to be confirmed; without `chapterId`, this is asked of any chapter.
+ */
+export async function isHiddenFromChapters(
+  tx: Tx,
+  id: number,
+  chapterId?: number,
+): Promise<boolean> {
   const opportunity = await tx.opportunity.findUniqueOrThrow({
     where: { id },
     include: { countries: true },
   })
-  return isCommentMoment(opportunity) || opportunity.confirmedAt === null
+  if (isCommentMoment(opportunity)) return true
+  const isTheirs = chapterId !== undefined && opportunity.suggestedByChapterId === chapterId
+  return opportunity.confirmedAt === null && !isTheirs
 }
 
 export const RecordAnswerSchema = z.object({
@@ -445,7 +507,10 @@ export function recordAnswer(
     if (nationalChapterId === undefined) {
       throw new ORPCError('BAD_REQUEST', { message: `There is no chapter for ${chapter}` })
     }
-    if (nationalChapterId !== null && (await isHiddenFromChapters(tx, opportunityId))) {
+    if (
+      nationalChapterId !== null &&
+      (await isHiddenFromChapters(tx, opportunityId, nationalChapterId))
+    ) {
       throw new ORPCError('BAD_REQUEST', {
         message: 'Chapters cannot see that one, so none can have answered it',
       })

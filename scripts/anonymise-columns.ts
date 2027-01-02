@@ -111,6 +111,7 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   national_chapters: { country: 'keep', name: 'keep' },
   notifications: { type: 'keep', title: 'redact', body: 'null', link: 'keep' },
   notification_preferences: { type: 'keep' },
+  // `anonymise` blanks the title, summary, next step and source link of a chapter's suggestion.
   opportunities: {
     title: 'keep',
     summary: 'keep',

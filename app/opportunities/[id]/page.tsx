@@ -13,6 +13,7 @@ import NotFoundCard from '@/components/NotFoundCard'
 import OpportunityAnswer, { answersFor } from '@/components/OpportunityAnswer'
 import OpportunityFacts from '@/components/OpportunityFacts'
 import PageLoading from '@/components/PageLoading'
+import SuggestionCheck from '@/components/SuggestionCheck'
 import { P } from '@/components/Text'
 import TextLink from '@/components/TextLink'
 import { formatDateTime } from '@/lib/format-date'
@@ -137,6 +138,10 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
           </P>
         )}
       </div>
+
+      {!o.confirmedAt && canManageOpportunities(user) && (
+        <SuggestionCheck id={o.id} suggestedBy={o.suggestedBy} />
+      )}
 
       <section aria-labelledby="who-is-on-it" className={CARD}>
         <H2 id="who-is-on-it">Who is on it</H2>

@@ -116,11 +116,19 @@ function Opportunities({ user }: { user: User }) {
     orpc.opportunities.list.queryOptions({ input: { past } }),
   )
 
+  // Kept apart from the list, so that none is missed for its date, a filter or the view.
+  const { data: suggestions } = useQuery({
+    ...orpc.opportunities.suggestions.queryOptions(),
+    enabled: manages,
+  })
+
   const runs = user.access.role ? user.chapter : null
   const chapter = manages && seenAs === 'global' ? null : runs
   // Seen as a chapter, a card offers what its lead or deputies would see.
   const answerers = answersFor(user).filter((a) => !runs || a.chapterId === (chapter?.id ?? null))
-  const listed = (data ?? []).filter((o) => !chapter || !o.commentMoment)
+  const listed = (data ?? []).filter(
+    (o) => (!chapter || !o.commentMoment) && (!manages || o.confirmedAt),
+  )
   const found = findOpportunities(listed, view, todayUtc())
   // Past ones come latest first.
   const shown = past && !sort ? found : sortOpportunities(found, sort)
@@ -141,9 +149,12 @@ function Opportunities({ user }: { user: User }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
         {!manages && (
-          <Button href="/opportunities/countries" variant="secondary">
-            Your country&apos;s profile
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/countries" variant="secondary">
+              Your country&apos;s profile
+            </Button>
+            <Button href="/opportunities/suggest">Suggest an opportunity</Button>
+          </div>
         )}
         {manages && (
           <div className="flex flex-wrap gap-2">
@@ -170,6 +181,16 @@ function Opportunities({ user }: { user: User }) {
             See PauseAI Global&apos;s view
           </Toggle>
         </div>
+      )}
+      {!past && (
+        <Group
+          id="suggestions"
+          title="Suggestions to check"
+          hint="From chapters. No other chapter sees one until it is confirmed."
+          opportunities={suggestions ?? []}
+          answerers={global}
+          compact
+        />
       )}
       <Tabs
         role="tablist"

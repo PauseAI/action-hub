@@ -19,12 +19,14 @@ import {
   datesOf,
   GLOBAL_NAME,
   NEWEST_FIRST,
+  suggestOpportunity,
+  SuggestionSchema,
 } from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
 import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
-import { opportunityProcedure } from '../procedures'
+import { opportunityManagerProcedure, opportunityProcedure } from '../procedures'
 
 const ANSWERED_BY = {
   chapter: { select: { name: true } },
@@ -36,6 +38,7 @@ const INCLUDE = {
     select: { country: { select: { code: true, name: true, region: true } } },
     orderBy: { country: { name: 'asc' } },
   },
+  suggestedBy: { select: { name: true } },
   // Each chapter's latest only.
   responses: { include: ANSWERED_BY, orderBy: NEWEST_FIRST, distinct: ['nationalChapterId'] },
 } satisfies Prisma.OpportunityInclude
@@ -96,6 +99,8 @@ function present(o: Row, country: string | null) {
     isNew: isNew(o.confirmedAt, new Date()),
     /** Null while a chapter's suggestion waits to be confirmed. */
     confirmedAt: o.confirmedAt,
+    /** The chapter that suggested it. */
+    suggestedBy: o.suggestedBy?.name ?? null,
     accessPoints: o.accessPoints,
     sharedDraftPlanned: o.sharedDraftPlanned,
     sharedDraftUrl: o.sharedDraftUrl,
@@ -133,7 +138,7 @@ function visibleTo({ volunteer, access }: Caller): Prisma.OpportunityWhereInput 
       allChapters: false,
       countries: { none: {} },
     },
-    OR: [{ confirmedAt: { not: null } }, { createdBy: { nationalChapterId: access.chapterId } }],
+    OR: [{ confirmedAt: { not: null } }, { suggestedByChapterId: access.chapterId ?? -1 }],
   }
 }
 
@@ -142,6 +147,21 @@ async function assertVisible(caller: Caller, id: number) {
   if (!(await prisma.opportunity.count({ where: { AND: [{ id }, visibleTo(caller)] } }))) {
     throw new ORPCError('NOT_FOUND', { message: 'Opportunity not found' })
   }
+}
+
+/** The opportunities `where` picks out, as a list shows them. */
+async function load(where: Prisma.OpportunityWhereInput, country: string | null) {
+  const [rows, withGuide] = await Promise.all([
+    prisma.opportunity.findMany({
+      where,
+      omit: { guide: true },
+      include: INCLUDE,
+      orderBy: { id: 'asc' },
+    }),
+    prisma.opportunity.findMany({ where: { guide: { not: null } }, select: { id: true } }),
+  ])
+  const guided = new Set(withGuide.map((o) => o.id))
+  return rows.map((o) => ({ ...present(o, country), hasGuide: guided.has(o.id) }))
 }
 
 /** Opportunities, for whoever runs a chapter; adding and editing are `admin.opportunities`. */
@@ -154,20 +174,8 @@ export const opportunitiesRouter = {
   list: opportunityProcedure
     .input(z.object({ past: z.boolean().default(false) }))
     .handler(async ({ input, context }) => {
-      const [country, rows, withGuide] = await Promise.all([
-        countryRun(context.access),
-        prisma.opportunity.findMany({
-          where: visibleTo(context),
-          omit: { guide: true },
-          include: INCLUDE,
-          orderBy: { id: 'asc' },
-        }),
-        prisma.opportunity.findMany({ where: { guide: { not: null } }, select: { id: true } }),
-      ])
-      const guided = new Set(withGuide.map((o) => o.id))
-      const listed = rows
-        .map((o) => ({ ...present(o, country), hasGuide: guided.has(o.id) }))
-        .filter((o) => o.past === input.past)
+      const country = await countryRun(context.access)
+      const listed = (await load(visibleTo(context), country)).filter((o) => o.past === input.past)
       if (input.past) {
         const today = todayUtc()
         return listed.sort((a, b) => compareByDate(lastDay(b, today), lastDay(a, today)))
@@ -201,6 +209,16 @@ export const opportunitiesRouter = {
       })
       return versions.map(presentAnswer)
     }),
+
+  /** Every suggestion waiting to be confirmed, oldest first, those whose date has gone included. */
+  suggestions: opportunityManagerProcedure.handler(() => load({ confirmedAt: null }, null)),
+
+  /** Suggests one for the country the caller runs, for PauseAI Global to confirm. */
+  suggest: opportunityProcedure.input(SuggestionSchema).handler(({ input, context }) => {
+    const { access, volunteer } = context
+    if (!isStaff(access) || access.chapterId === null) throw new ORPCError('FORBIDDEN')
+    return suggestOpportunity(input, access.chapterId, volunteer.id)
+  }),
 
   /**
    * Answers for a chapter, or for PauseAI Global when `chapterId` is null. `WITHDRAWN` takes the

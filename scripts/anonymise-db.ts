@@ -111,6 +111,16 @@ export async function anonymise(db: Client): Promise<void> {
       "UPDATE experimental_outreach_participants SET email = 'participant' || id || '@example.com'",
     )
   }
+  // A chapter's lead may have put their own details in one. The source is read as text, as an older
+  // dump may not know that value.
+  if (present.has('opportunities.source')) {
+    await db.query(
+      `UPDATE opportunities SET title = $1, summary = $1, source_url = NULL,
+        suggested_action = CASE WHEN suggested_action IS NULL THEN NULL ELSE $1 END
+      WHERE source::text = 'SUGGESTION'`,
+      [REDACTED],
+    )
+  }
   await applyTreatments(db, present)
 }
 
