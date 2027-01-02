@@ -404,7 +404,10 @@ describe('action points', () => {
     await openMeeting(team.id, meeting.id, me)
     const add = await screen.findByRole('form', { name: 'Add an action point' })
     await userEvent.type(within(add).getByLabelText('What needs doing'), 'Book the hall')
-    await userEvent.selectOptions(within(add).getByLabelText('Owner'), 'Me Myself')
+    // By keyboard: type part of a name, then pick it.
+    await userEvent.click(within(add).getByLabelText('Owner'))
+    await userEvent.keyboard('mys{ArrowDown}{Enter}')
+    expect(within(add).getByLabelText('Owner')).toHaveTextContent('Me Myself')
     await userEvent.type(within(add).getByLabelText('By when'), '2099-01-20')
     await click('Add action point')
     const list = await screen.findByRole('list', { name: 'Action points' })
@@ -422,7 +425,8 @@ describe('action points', () => {
     const change = screen.getByRole('form', { name: 'Change Book the hall' })
     await userEvent.clear(within(change).getByLabelText('What needs doing'))
     await userEvent.type(within(change).getByLabelText('What needs doing'), 'Book a hall')
-    await userEvent.selectOptions(within(change).getByLabelText('Owner'), 'No owner yet')
+    await userEvent.click(within(change).getByLabelText('Owner'))
+    await userEvent.click(screen.getByRole('option', { name: 'No owner yet' }))
     await userEvent.clear(within(change).getByLabelText('By when'))
     failNextFetch('actionPoints/update')
     await click('Save action point')
@@ -507,6 +511,8 @@ describe('action points', () => {
       `/teams/${team.id}/meetings/${meeting.id}`,
     )
     await click('Change Left over')
+    const change = screen.getByRole('form', { name: 'Change Left over' })
+    await userEvent.click(within(change).getByLabelText('Owner'))
     expect(screen.getByRole('option', { name: 'Gone Away (not in the team)' })).toBeInTheDocument()
   })
 

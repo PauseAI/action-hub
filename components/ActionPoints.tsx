@@ -7,13 +7,13 @@ import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
 import Button from '@/components/Button'
 import Checkbox from '@/components/Checkbox'
+import FilterDropdown from '@/components/FilterDropdown'
 import FormLabel from '@/components/FormLabel'
 import { H2, H3 } from '@/components/Heading'
 import LoadFailed from '@/components/LoadFailed'
 import { DueChip } from '@/components/StatusBadges'
 import { P } from '@/components/Text'
 import Input from '@/components/ui/Input'
-import Select from '@/components/ui/Select'
 import { fromDateInputValue, toDateInputValue } from '@/lib/format-date'
 import { meetingHref } from '@/lib/meetings'
 import { orpc } from '@/lib/orpc'
@@ -61,7 +61,14 @@ function PointForm({
   const [title, setTitle] = useState(point?.title ?? '')
   const [owner, setOwner] = useState(String(point?.assignee?.id ?? ''))
   const [due, setDue] = useState(toDateInputValue(point?.deadline))
-  const gone = point?.assignee && !people.some((p) => p.id === point.assignee!.id)
+  const left = point?.assignee
+  const owners = [
+    { value: '', label: 'No owner yet' },
+    ...(left && !people.some((p) => p.id === left.id)
+      ? [{ value: String(left.id), label: `${left.name} (not in the team)` }]
+      : []),
+    ...people.map((p) => ({ value: String(p.id), label: p.name })),
+  ]
   return (
     <form
       aria-label={point ? `Change ${point.title}` : 'Add an action point'}
@@ -91,18 +98,15 @@ function PointForm({
         </div>
         <div className="flex flex-wrap gap-3">
           <div className="min-w-48 flex-1">
-            <FormLabel htmlFor={`${id}-owner`}>Owner</FormLabel>
-            <Select id={`${id}-owner`} value={owner} onChange={(e) => setOwner(e.target.value)}>
-              <option value="">No owner yet</option>
-              {gone && (
-                <option value={point.assignee!.id}>{point.assignee!.name} (not in the team)</option>
-              )}
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+            <FilterDropdown
+              id={`${id}-owner`}
+              label="Owner"
+              ariaLabel="Owner"
+              searchable
+              value={owner}
+              options={owners}
+              onChange={setOwner}
+            />
           </div>
           <div className="min-w-48 flex-1">
             <FormLabel htmlFor={`${id}-due`}>By when</FormLabel>

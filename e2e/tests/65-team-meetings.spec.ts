@@ -8,6 +8,7 @@ import {
 } from '../fixtures'
 import { fake } from '../fake'
 import { createApiClient } from '../client'
+import { selectFilterDropdown } from '../actions/ui'
 
 /** A team with two members, and someone approved who is in neither it nor its running. */
 async function makeTeam(baseUrl: string) {
@@ -141,7 +142,7 @@ test.describe('Team meetings', () => {
       ['Find a printer', 'No owner yet'],
     ]) {
       await ann.getByLabel('What needs doing').fill(title)
-      await ann.getByLabel('Owner').selectOption({ label: owner })
+      await selectFilterDropdown(ann, 'Owner', owner)
       await ann.getByRole('button', { name: 'Add action point' }).click()
       await expect(ann.getByRole('button', { name: `Change ${title}` })).toBeVisible()
       await expect(ann.getByLabel('What needs doing')).toHaveValue('')

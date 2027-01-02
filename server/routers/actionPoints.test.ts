@@ -110,6 +110,27 @@ describe('action points', () => {
     expect(await prisma.notification.count({ where: { volunteerId: stranger.id } })).toBe(0)
   })
 
+  it('wait for a member to be approved before going to them', async () => {
+    const { uk, team, meeting, api } = await setup()
+    const pending = await createMember(uk, { name: 'Pen Ding', approvalStatus: 'pending' })
+    await join(team.id, pending)
+    const { people } = await api.list({ meetingId: meeting.id })
+    expect(people.map((p) => p.name)).not.toContain('Pen Ding')
+    await expect(
+      api.add({ meetingId: meeting.id, title: 'x', assigneeId: pending.id, deadline: null }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Zebra',
+        meetingId: meeting.id,
+        assigneeId: pending.id,
+      },
+    })
+    expect(await clientAs(pending).my.projectTasks()).toEqual([])
+  })
+
   it('go with their meeting, and with its team', async () => {
     const { team, meeting, api } = await setup()
     const { id } = await api.add({ meetingId: meeting.id, title: 'x', ...blank })
@@ -189,6 +210,7 @@ describe('who can find one', () => {
     await join(team.id, exMember)
     const owned = { meetingId: meeting.id, title: `${SECRET} left`, deadline: null }
     const left = await clientAs(exMember).actionPoints.add({ ...owned, assigneeId: exMember.id })
+    await clientAs(exMember).actionPoints.update({ id: left.id, title: `${SECRET} renamed` })
     await clientAs(exMember).teams.leave({ id: team.id })
     const outsiders = {
       chapterMember: await createMember(uk),
@@ -218,6 +240,7 @@ describe('who can find one', () => {
         () => c.workItemComments.add({ workItemId: left.id, content: 'Still here' }),
         () => c.workItemComments.list({ workItemId: id }),
         () => c.projects.getTask({ projectId: id, taskId: id }),
+        () => c.schedule.rescheduleItems({ items: [{ id, startDate: new Date() }] }),
         () => c.projects.updateTask({ projectId: id, taskId: id, data: { assigneeId: person.id } }),
       ]) {
         expect(await outcome(attempt), who).not.toBe('ok')
@@ -241,6 +264,13 @@ describe('who can find one', () => {
       }
     }
     expect(left.id).toBeGreaterThan(0)
+
+    // Asking to schedule one answers as an id that was never used does.
+    const reschedule = (itemId: number) =>
+      clientAs(outsiders.chapterMember)
+        .schedule.rescheduleItems({ items: [{ id: itemId, startDate: new Date() }] })
+        .catch((e: { code: string; message: string }) => [e.code, e.message])
+    expect(await reschedule(id)).toEqual(await reschedule(999_999))
 
     // The same lists do show its owner what they took on, linked to the meeting.
     const mine = await clientAs(bo).my.projectTasks()

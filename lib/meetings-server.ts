@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server'
 import type { Prisma } from '@/generated/prisma/client'
+import { ApprovalStatus } from '@/generated/prisma/enums'
 import type { ChapterAccess } from './chapter-access'
 import { prisma } from './prisma'
 import { canManageTeam, canSeeTeamMeetings } from './team-access'
@@ -44,9 +45,20 @@ export async function meetingFor(id: number, { volunteer, access }: Viewer) {
   return { meeting, canDelete }
 }
 
-/** Leaves an action point out of someone's own work once they are no longer in its meeting's team. */
+/** Leaves an action point out of someone's own work unless they are approved and in its team. */
 export const listedAsTheirs = (volunteerId: number): Prisma.WorkItemWhereInput => ({
-  OR: [{ meetingId: null }, { meeting: { team: { members: { some: { volunteerId } } } } }],
+  OR: [
+    { meetingId: null },
+    {
+      meeting: {
+        team: {
+          members: {
+            some: { volunteerId, volunteer: { approvalStatus: ApprovalStatus.approved } },
+          },
+        },
+      },
+    },
+  ],
 })
 
 /** What `meetingHref` needs of a task's meeting. */

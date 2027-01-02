@@ -1,7 +1,7 @@
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import type { Prisma } from '@/generated/prisma/client'
-import { TaskStatus, WorkItemType } from '@/generated/prisma/enums'
+import { ApprovalStatus, TaskStatus, WorkItemType } from '@/generated/prisma/enums'
 import { html } from '@/lib/email'
 import { meetingHref } from '@/lib/meetings'
 import { meetingFor, MEETING_REF } from '@/lib/meetings-server'
@@ -38,10 +38,11 @@ const serialize = ({
   done: status === TaskStatus.completed,
 })
 
-/** Those who can own one: the team's members, as nobody else is to read its title. */
+/** Those who can own one: the team's approved members, as nobody else is to read its title. */
 const ownersIn = (teamId: number) =>
   ({
     teamMemberships: { some: { teamId } },
+    approvalStatus: ApprovalStatus.approved,
     deletedAt: null,
     suspendedAt: null,
   }) satisfies Prisma.VolunteerWhereInput
