@@ -64,3 +64,22 @@ export const listedAsTheirs = (volunteerId: number): Prisma.WorkItemWhereInput =
 
 /** What `meetingHref` needs of a task's meeting. */
 export const MEETING_REF = { select: { id: true, title: true, teamId: true } } as const
+
+/**
+ * A team's approved members: those an action point can go to, as nobody else is to read its title,
+ * and those offered by name for who came.
+ */
+export const activeIn = (teamId: number) =>
+  ({
+    teamMemberships: { some: { teamId } },
+    approvalStatus: ApprovalStatus.approved,
+    deletedAt: null,
+    suspendedAt: null,
+  }) satisfies Prisma.VolunteerWhereInput
+
+export const activeMembers = (teamId: number) =>
+  prisma.volunteer.findMany({
+    where: activeIn(teamId),
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true },
+  })

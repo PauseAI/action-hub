@@ -205,7 +205,7 @@ describe("who may see a team's meetings", () => {
 
 describe("a team's meetings", () => {
   it('lists them newest first, without their notes', async () => {
-    const { api, team, id } = await setup()
+    const { api, team, id, member } = await setup()
     const later = await api.create({
       teamId: team.id,
       ...body,
@@ -221,8 +221,24 @@ describe("a team's meetings", () => {
         { id: later.id, title: 'General meeting 2', startsAt: new Date('2027-01-12T19:00:00Z') },
         { id, title: 'General meeting 1', startsAt: body.startsAt },
       ],
+      people: [{ id: member.id, name: 'Mem Ber' }],
     })
     expect(await api.getById({ id: later.id })).toMatchObject({ place: null, attendees: null })
+  })
+
+  it('offers only approved, active members by name, with nothing else about them', async () => {
+    const { uk, team, api, member } = await setup()
+    for (const overrides of [
+      { suspendedAt: new Date() },
+      { deletedAt: new Date() },
+      { approvalStatus: 'pending' as const },
+    ]) {
+      await join(team.id, await createMember(uk, overrides))
+    }
+    await createMember(uk)
+    expect((await api.list({ teamId: team.id })).people).toEqual([
+      { id: member.id, name: 'Mem Ber' },
+    ])
   })
 
   it('refuses an edit based on an older version, and keeps the one that came first', async () => {

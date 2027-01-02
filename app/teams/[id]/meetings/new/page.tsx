@@ -29,11 +29,13 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 function NewMeetingForm({
   teamId,
   userId,
+  people,
   template,
   last,
 }: {
   teamId: number
   userId: number
+  people: { id: number; name: string }[]
   /** What the notes start with. */
   template: string
   /** The meeting this one follows. */
@@ -81,6 +83,7 @@ function NewMeetingForm({
     <MeetingForm
       values={values}
       onChange={setValues}
+      people={people}
       unsaved={!sameMeeting(values, opened) && !create.isSuccess}
       draftAs={draftAs}
       busy={create.isPending || create.isSuccess}
@@ -136,6 +139,7 @@ export default function NewMeetingPage({ params }: { params: Promise<{ id: strin
         <NewMeetingForm
           teamId={teamId}
           userId={user.id}
+          people={team.data.people}
           template={team.data.team.meetingTemplate ?? DEFAULT_TEMPLATE}
           last={last.data}
         />

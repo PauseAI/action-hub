@@ -1,10 +1,10 @@
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import type { Prisma } from '@/generated/prisma/client'
-import { ApprovalStatus, TaskStatus, WorkItemType } from '@/generated/prisma/enums'
+import { TaskStatus, WorkItemType } from '@/generated/prisma/enums'
 import { html } from '@/lib/email'
 import { meetingHref } from '@/lib/meetings'
-import { meetingFor, MEETING_REF } from '@/lib/meetings-server'
+import { activeIn, activeMembers, meetingFor, MEETING_REF } from '@/lib/meetings-server'
 import { notifyUser } from '@/lib/notify'
 import { prisma } from '@/lib/prisma'
 import { updateWorkItem } from '@/lib/work-item-events'
@@ -38,17 +38,8 @@ const serialize = ({
   done: status === TaskStatus.completed,
 })
 
-/** Those who can own one: the team's approved members, as nobody else is to read its title. */
-const ownersIn = (teamId: number) =>
-  ({
-    teamMemberships: { some: { teamId } },
-    approvalStatus: ApprovalStatus.approved,
-    deletedAt: null,
-    suspendedAt: null,
-  }) satisfies Prisma.VolunteerWhereInput
-
 async function assertCanOwn(assigneeId: number, teamId: number) {
-  const found = await prisma.volunteer.count({ where: { id: assigneeId, ...ownersIn(teamId) } })
+  const found = await prisma.volunteer.count({ where: { id: assigneeId, ...activeIn(teamId) } })
   if (!found) {
     throw new ORPCError('BAD_REQUEST', { message: 'An action point goes to someone in the team' })
   }
@@ -112,11 +103,7 @@ export const actionPointsRouter = {
           orderBy: [{ meeting: { startsAt: 'desc' } }, { id: 'asc' }],
           select: ACTION_POINT,
         }),
-        prisma.volunteer.findMany({
-          where: ownersIn(meeting.teamId),
-          orderBy: { name: 'asc' },
-          select: { id: true, name: true },
-        }),
+        activeMembers(meeting.teamId),
       ])
       return { points: points.map(serialize), stillOpen: stillOpen.map(serialize), people }
     }),

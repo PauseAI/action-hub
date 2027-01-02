@@ -28,6 +28,7 @@ import {
   meetingInput,
   meetingValues,
   mergeMeeting,
+  namesIn,
   sameMeeting,
   type MeetingBase,
   type MeetingField,
@@ -35,7 +36,7 @@ import {
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
-import { SECTION_CARD } from '@/lib/ui-classes'
+import { NAME_TAG, SECTION_CARD } from '@/lib/ui-classes'
 
 type Meeting = InferRouterOutputs<AppRouter>['meetings']['getById']
 
@@ -64,6 +65,8 @@ function EditMeeting({
   /** Someone else's save that came first, and the fields both changed. */
   const [theirs, setTheirs] = useState<{ meeting: Meeting; clashes: MeetingField[] } | null>(null)
   const query = orpc.meetings.getById.queryOptions({ input: { id: meeting.id } })
+  // Only offers names: the form works without it.
+  const team = useQuery(orpc.meetings.list.queryOptions({ input: { teamId: meeting.team.id } }))
 
   const save = useMutation({
     mutationFn: async ({ stay }: { stay: boolean }) => {
@@ -111,6 +114,7 @@ function EditMeeting({
     <MeetingForm
       values={values}
       onChange={setValues}
+      people={team.data?.people ?? []}
       unsaved={!sameMeeting(values, base.values)}
       draftAs={draftAs}
       keepsDraft={!isGone(save.error)}
@@ -202,7 +206,18 @@ function MeetingDetails({
         {meeting.attendees && (
           <div>
             <dt>{MEETING_FIELDS.attendees}</dt>
-            <dd className="whitespace-pre-line">{meeting.attendees}</dd>
+            <dd>
+              <ul
+                aria-label={MEETING_FIELDS.attendees}
+                className="m-0 flex list-none flex-wrap gap-2 p-0"
+              >
+                {namesIn(meeting.attendees).map((name, i) => (
+                  <li key={i} className={NAME_TAG}>
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </div>
         )}
       </dl>
