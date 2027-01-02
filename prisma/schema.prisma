@@ -1031,6 +1031,9 @@ model Team {
   description          String?
   lumaUrl              String?           @map("luma_url")
   docUrl               String?           @map("doc_url")
+  /// What a new meeting's notes start with, in Markdown; null for DEFAULT_TEMPLATE
+  /// (lib/meetings.ts). As private as the meetings.
+  meetingTemplate      String?           @map("meeting_template")
   // Null: a holding-pool team, run by global admins.
   nationalChapterId    Int?              @map("national_chapter_id")
   createdAt            DateTime?         @default(now()) @map("created_at")

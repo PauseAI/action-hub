@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { LONGER_FIELDS } from '@/lib/input-limits'
+import { DEFAULT_TEMPLATE } from '@/lib/meetings'
 import { meetingFor, teamFor } from '@/lib/meetings-server'
 import { prisma } from '@/lib/prisma'
 import { approvedProcedure } from '../procedures'
@@ -46,7 +47,35 @@ export const meetingsRouter = {
         orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
         select: { id: true, title: true, startsAt: true },
       })
-      return { team: { id: team.id, name: team.name }, meetings }
+      const { meetingTemplate } = team
+      return { team: { id: team.id, name: team.name, meetingTemplate }, meetings }
+    }),
+
+  /**
+   * Changes what the team's new meetings start with, if it is still what the writer began from.
+   * Saving the default's own text goes back to the default.
+   */
+  saveTemplate: approvedProcedure
+    .input(
+      z.object({
+        teamId: z.number().int(),
+        basedOn: z.object({ meetingTemplate: z.string().nullable() }),
+        meetingTemplate: z.string().max(LONGER_FIELDS.meetingTemplate),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const team = await teamFor(input.teamId, context)
+      const { count } = await prisma.team.updateMany({
+        where: { id: team.id, meetingTemplate: input.basedOn.meetingTemplate },
+        data: {
+          meetingTemplate:
+            input.meetingTemplate === DEFAULT_TEMPLATE ? null : input.meetingTemplate,
+        },
+      })
+      if (!count) {
+        throw new ORPCError('CONFLICT', { message: 'Someone else has just changed the template' })
+      }
+      return { message: 'Template saved' }
     }),
 
   getById: approvedProcedure

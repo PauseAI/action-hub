@@ -14,6 +14,7 @@ import UnsavedMeeting from '@/components/UnsavedMeeting'
 import { useRequireApproved } from '@/lib/hooks/auth'
 import { draftKey, dropDraft, readDraft } from '@/lib/meeting-draft'
 import {
+  DEFAULT_TEMPLATE,
   meetingInput,
   nextStart,
   sameMeeting,
@@ -28,10 +29,13 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 function NewMeetingForm({
   teamId,
   userId,
+  template,
   last,
 }: {
   teamId: number
   userId: number
+  /** What the notes start with. */
+  template: string
   /** The meeting this one follows. */
   last?: { title: string; startsAt: Date; place: string | null; attendees: string | null }
 }) {
@@ -43,7 +47,7 @@ function NewMeetingForm({
     startsAt: toLocalInput(nextStart(last?.startsAt)),
     place: last?.place ?? '',
     attendees: last?.attendees ?? '',
-    notes: '',
+    notes: template,
   }))
   const [values, setValues] = useState(opened)
   const draftAs = draftKey(userId, `team-${teamId}`)
@@ -126,7 +130,12 @@ export default function NewMeetingPage({ params }: { params: Promise<{ id: strin
       </Link>
       <H1>New meeting</H1>
       <div className={SECTION_CARD}>
-        <NewMeetingForm teamId={teamId} userId={user.id} last={last.data} />
+        <NewMeetingForm
+          teamId={teamId}
+          userId={user.id}
+          template={team.data.team.meetingTemplate ?? DEFAULT_TEMPLATE}
+          last={last.data}
+        />
       </div>
       {last.data && <OpenActionPoints meetingId={last.data.id} />}
     </main>

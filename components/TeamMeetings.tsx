@@ -19,12 +19,22 @@ export default function TeamMeetings({ teamId }: { teamId: number }) {
   if (!data) return <P className="text-text-light">Loading…</P>
   const path = `/teams/${teamId}/meetings`
   const [last] = data.meetings
+  const editTemplate = (
+    <Button href={`${path}/template`} variant="ghost">
+      Edit template
+    </Button>
+  )
   if (!last) {
     return (
       <EmptyState
         title="No meetings yet"
         body="Keep the team's agendas and notes here. Only the team, and those who run it, can read them."
-        action={<Button href={`${path}/new`}>Add a meeting</Button>}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button href={`${path}/new`}>Add a meeting</Button>
+            {editTemplate}
+          </div>
+        }
       />
     )
   }
@@ -35,6 +45,7 @@ export default function TeamMeetings({ teamId }: { teamId: number }) {
         <Button href={`${path}/new`} variant="secondary">
           Add a meeting
         </Button>
+        {editTemplate}
       </div>
       <ul
         aria-label="Meetings"
