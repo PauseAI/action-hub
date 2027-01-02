@@ -6,7 +6,7 @@ import { canManageOpportunities } from './permissions'
 export const API_TOKEN_SCOPES = {
   'bug_reports:read': 'Read bug reports and their comments',
   'bug_reports:write': 'Comment on bug reports and change their status',
-  'opportunities:read': 'List and read opportunities',
+  'opportunities:read': 'List and read opportunities, and what to look for in each country',
   'opportunities:write': 'Add and update opportunities, and record chapters’ answers',
 } as const
 

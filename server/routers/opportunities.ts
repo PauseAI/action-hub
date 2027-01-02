@@ -13,7 +13,6 @@ import {
   lastDay,
   todayUtc,
 } from '@/lib/opportunities'
-import { mayUseOpportunities } from '@/lib/opportunities-launch'
 import {
   AnswerSchema,
   answerOpportunity,
@@ -25,7 +24,7 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
 import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
-import { authedProcedure } from '../procedures'
+import { opportunityProcedure } from '../procedures'
 
 const ANSWERED_BY = {
   chapter: { select: { name: true } },
@@ -144,13 +143,6 @@ async function assertVisible(caller: Caller, id: number) {
     throw new ORPCError('NOT_FOUND', { message: 'Opportunity not found' })
   }
 }
-
-/** Whoever has Opportunities: those who manage them and, once launched, leads and deputies. */
-const opportunityProcedure = authedProcedure.use(({ context, next }) => {
-  if (!mayUseOpportunities({ id: context.volunteer.id, access: context.access }))
-    throw new ORPCError('FORBIDDEN')
-  return next({ context })
-})
 
 /** Opportunities, for whoever runs a chapter; adding and editing are `admin.opportunities`. */
 export const opportunitiesRouter = {

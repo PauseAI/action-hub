@@ -292,6 +292,26 @@ export function createMcpServer(
     )
   }
 
+  if (scopes.includes('opportunities:read')) {
+    server.registerTool(
+      'list_country_profiles',
+      {
+        description:
+          'The countries to search for opportunities in, and how: languages, ways in, key ' +
+          'targets, priorities and what to skip. Read this before searching.',
+        inputSchema: {},
+        annotations: { readOnlyHint: true },
+      },
+      async () =>
+        opportunitiesText(
+          (await api.countryProfiles.list()).map(({ code: _, updatedAt: __, name, ...p }) => ({
+            country: name,
+            ...p,
+          })),
+        ),
+    )
+  }
+
   if (scopes.includes('opportunities:write')) {
     server.registerTool(
       'record_answer',

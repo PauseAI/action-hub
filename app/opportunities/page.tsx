@@ -140,8 +140,16 @@ function Opportunities({ user }: { user: User }) {
       {canManageOpportunities(user) && <ClaudeEndingNotice />}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <H1>Opportunities</H1>
+        {!manages && (
+          <Button href="/opportunities/countries" variant="secondary">
+            Your country&apos;s profile
+          </Button>
+        )}
         {manages && (
           <div className="flex flex-wrap gap-2">
+            <Button href="/opportunities/countries" variant="secondary">
+              Countries
+            </Button>
             <Button href="/opportunities/connect-claude" variant="secondary">
               Connect Claude
             </Button>

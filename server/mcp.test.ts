@@ -282,6 +282,7 @@ describe('opportunities', () => {
       'list_opportunities',
       'get_opportunity',
       'list_opportunity_work',
+      'list_country_profiles',
     ])
     expect(await tools('opportunities:write')).toEqual(['record_answer', 'save_opportunity'])
   })
@@ -328,6 +329,26 @@ describe('opportunities', () => {
       suggestions: ['Suggested'],
       finishedUnanswered: ['Silent'],
     })
+  })
+
+  it('are looked for as each country’s profile says', async () => {
+    const { code } = await prisma.country.findFirstOrThrow({ where: { name: 'Ireland' } })
+    await prisma.countryProfile.create({
+      data: { countryCode: code, searchLanguages: 'English, Irish', accessPoints: ['EU'] },
+    })
+    const agent = await connect(await tokenFor(await createAdmin()))
+    const profiles = read(await agent.callTool({ name: 'list_country_profiles', arguments: {} }))
+    expect(profiles).toEqual([
+      {
+        country: 'Ireland',
+        region: 'EUROPE',
+        searchLanguages: 'English, Irish',
+        skip: null,
+        accessPoints: ['EU'],
+        targets: null,
+        priorities: null,
+      },
+    ])
   })
 
   it('take an answer for a chapter that has given none, and never change one', async () => {

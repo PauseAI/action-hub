@@ -96,6 +96,13 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     interests: 'redact',
     notes: 'redact',
   },
+  country_profiles: {
+    country_code: 'keep',
+    search_languages: 'keep',
+    skip: 'redact',
+    targets: 'redact',
+    priorities: 'redact',
+  },
   experimental_outreach_login_tokens: { token_hash: 'rows-deleted' },
   experimental_outreach_participants: { email: 'custom' },
   experimental_outreach_sessions: { token_hash: 'rows-deleted' },
