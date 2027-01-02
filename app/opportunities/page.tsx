@@ -177,6 +177,13 @@ function Opportunities({ user }: { user: User }) {
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
         are doing, so others can see who is on what.
       </P>
+      {manages && (
+        <P>
+          <Link href="/opportunities/health" className="text-primary-text underline">
+            See what needs work
+          </Link>
+        </P>
+      )}
       {runs && manages && (
         <div className="mb-4">
           <Toggle checked={!chapter} onChange={(e) => setSeenAs(e.target.checked ? 'global' : '')}>
