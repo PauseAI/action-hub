@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Volunteer } from '@/generated/prisma/client'
 import { LONGER_FIELDS } from '@/lib/input-limits'
@@ -76,7 +76,9 @@ describe('the import page', () => {
     failNextFetch('meetings/runImport')
     await userEvent.click(go)
     expect(await screen.findByText(/safe to import twice/)).toBeInTheDocument()
-    await userEvent.upload(screen.getByLabelText('Meetings file (JSON)'), [])
+    // Closing the file dialog without a choice clears what was there.
+    fireEvent.change(screen.getByLabelText('Meetings file (JSON)'), { target: { files: [] } })
+    await waitFor(() => expect(screen.queryByText(/safe to import twice/)).not.toBeInTheDocument())
     await upload([entry('First')])
     await userEvent.click(await screen.findByRole('button', { name: 'Import 1 into Core Team' }))
     expect(await section('Added (1)')).toBeInTheDocument()
