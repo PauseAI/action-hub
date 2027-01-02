@@ -187,12 +187,12 @@ function EditTemplate({
 export default function MeetingTemplatePage({ params }: { params: Promise<{ id: string }> }) {
   const teamId = Number(use(params).id)
   const { user, loading } = useRequireApproved()
-  const { data, isFetching, isFetchedAfterMount, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, isFetchedAfterMount, error, refetch } = useQuery({
     ...orpc.meetings.list.queryOptions({ input: { teamId } }),
     enabled: !!user && Number.isInteger(teamId),
   })
   // The form copies the template when it opens, so it waits for one fetched since.
-  if (loading || !user || (isFetching && !isFetchedAfterMount)) return <PageLoading />
+  if (loading || !user || isLoading || (isFetching && !isFetchedAfterMount)) return <PageLoading />
   if (!data && failedToLoad(error)) {
     return (
       <main className="container py-5 pb-15">

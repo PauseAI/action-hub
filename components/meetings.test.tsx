@@ -186,7 +186,12 @@ describe('a new meeting', () => {
     page.unmount()
     failNextFetch('meetings/list')
     await openNew(team.id, me)
-    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    const release = holdNextFetch('meetings/list')
+    await userEvent.click(retry)
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    expect(screen.queryByText('Team not found')).not.toBeInTheDocument()
+    release()
     expect(await screen.findByLabelText('Title')).toBeInTheDocument()
   })
 })
@@ -519,7 +524,9 @@ describe('action points', () => {
     await click('Change Left over')
     const change = screen.getByRole('form', { name: 'Change Left over' })
     await userEvent.click(within(change).getByLabelText('Owner'))
-    expect(screen.getByRole('option', { name: 'Gone Away (not in the team)' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('option', { name: 'Gone Away (not an active member)' }),
+    ).toBeInTheDocument()
   })
 
   it("are among their owner's tasks, linked to the meeting", async () => {
@@ -657,7 +664,12 @@ describe('the notes template', () => {
     page.unmount()
     failNextFetch('meetings/list')
     await openTemplate(team.id, me)
-    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    const release = holdNextFetch('meetings/list')
+    await userEvent.click(retry)
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    expect(screen.queryByText('Team not found')).not.toBeInTheDocument()
+    release()
     expect(await screen.findByLabelText('Template')).toBeInTheDocument()
   })
 })

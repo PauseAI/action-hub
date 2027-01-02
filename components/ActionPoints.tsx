@@ -65,7 +65,7 @@ function PointForm({
   const owners = [
     { value: '', label: 'No owner yet' },
     ...(left && !people.some((p) => p.id === left.id)
-      ? [{ value: String(left.id), label: `${left.name} (not in the team)` }]
+      ? [{ value: String(left.id), label: `${left.name} (not an active member)` }]
       : []),
     ...people.map((p) => ({ value: String(p.id), label: p.name })),
   ]

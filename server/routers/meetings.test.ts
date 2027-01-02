@@ -272,6 +272,8 @@ describe("a team's notes template", () => {
       )
     expect(await save(null, 'First')).toBe('ok')
     expect(await save(null, 'Late')).toBe('CONFLICT')
+    // Sent again after its answer was lost.
+    expect(await save(null, 'First')).toBe('ok')
     expect(await stored()).toBe('First')
     const both = await Promise.all([save('First', 'A'), save('First', 'B')])
     expect(both.sort()).toEqual(['CONFLICT', 'ok'])

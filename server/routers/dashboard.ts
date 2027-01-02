@@ -791,6 +791,8 @@ export const dashboardRouter = {
         where: {
           assigneeId: volunteer.id,
           type: WorkItemType.TASK,
+          // An action point is given to them in a meeting, not picked.
+          meetingId: null,
         },
       }),
     ])

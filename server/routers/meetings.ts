@@ -65,12 +65,13 @@ export const meetingsRouter = {
     )
     .handler(async ({ input, context }) => {
       const team = await teamFor(input.teamId, context)
+      const meetingTemplate =
+        input.meetingTemplate === DEFAULT_TEMPLATE ? null : input.meetingTemplate
+      // As when the answer to an earlier save was lost, and it is sent again.
+      if (team.meetingTemplate === meetingTemplate) return { message: 'Template saved' }
       const { count } = await prisma.team.updateMany({
         where: { id: team.id, meetingTemplate: input.basedOn.meetingTemplate },
-        data: {
-          meetingTemplate:
-            input.meetingTemplate === DEFAULT_TEMPLATE ? null : input.meetingTemplate,
-        },
+        data: { meetingTemplate },
       })
       if (!count) {
         throw new ORPCError('CONFLICT', { message: 'Someone else has just changed the template' })
