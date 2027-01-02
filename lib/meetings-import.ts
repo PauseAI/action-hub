@@ -3,26 +3,38 @@ import { z } from 'zod'
 import { LONGER_FIELDS } from './input-limits'
 import { prisma } from './prisma'
 
-/** Text Postgres can store: it refuses a NUL, which another tool's export can hold. */
+/** Text that can be stored: not a NUL, or half of a character such as an emoji. */
 const text = (max: number) =>
   z
     .string()
     .max(max)
     .refine((t) => !t.includes('\0'), 'Holds a character that cannot be stored (NUL). Remove it')
+    .refine(
+      (t) => !/\p{Surrogate}/u.test(t),
+      'Holds half of a character, such as an emoji cut in two. Remove it',
+    )
+
+/** The years a past meeting can be in: any other is a slip in the file. */
+const YEARS = { from: 2000, to: 2100 }
 
 /** One meeting in the file. A field left out is blank. */
 const EntrySchema = z.strictObject({
   title: text(200).trim().min(1, 'Give it a title'),
-  startsAt: z.iso.datetime({
-    offset: true,
-    error: 'Give the date and time with its time zone, such as 2026-12-15T19:00:00+01:00',
-  }),
+  startsAt: z.iso
+    .datetime({
+      offset: true,
+      error: 'Give the date and time with its time zone, such as 2026-12-15T19:00:00+01:00',
+    })
+    .refine((at) => {
+      const year = new Date(at).getUTCFullYear()
+      return year >= YEARS.from && year <= YEARS.to
+    }, `Give a year from ${YEARS.from} to ${YEARS.to}`),
   place: text(500).trim().nullish(),
   attendees: text(2000).trim().nullish(),
   notes: text(LONGER_FIELDS.meetingNotes).default(''),
 })
 
-const FileSchema = z.object({ version: z.literal(1), meetings: z.array(z.unknown()).min(1) })
+const FileSchema = z.strictObject({ version: z.literal(1), meetings: z.array(z.unknown()).min(1) })
 
 export type ImportedMeeting = {
   /** Its place in the file, from 1. */
@@ -44,8 +56,11 @@ function parseFile(text: string): unknown[] {
   }
   const file = FileSchema.safeParse(json)
   if (!file.success) {
+    const unknown = file.error.issues.flatMap((i) => (i.code === 'unrecognized_keys' ? i.keys : []))
     throw new ORPCError('BAD_REQUEST', {
-      message: 'That file is not a meetings export: it needs version 1 and at least one meeting',
+      message: unknown.length
+        ? `The file has a field that is not known: ${unknown.join(', ')}`
+        : 'That file is not a meetings export: it needs version 1 and at least one meeting',
     })
   }
   return file.data.meetings

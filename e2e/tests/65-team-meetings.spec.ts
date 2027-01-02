@@ -213,7 +213,7 @@ test.describe('Team meetings', () => {
     await expect(adminPage.getByText(/has the same title and start time/)).toBeVisible()
     await snap(adminPage, 'two meetings clash')
     await choose(meeting('Planning'), meeting('Review'))
-    await adminPage.getByRole('button', { name: 'Import 2' }).click()
+    await adminPage.getByRole('button', { name: `Import 2 into ${team.name}` }).click()
     await expect(adminPage.getByRole('heading', { name: 'Added (2)' })).toBeVisible()
     await adminPage.getByRole('link', { name: `← ${team.name} meetings` }).click()
     await adminPage.getByRole('link', { name: 'Planning' }).click()

@@ -17,6 +17,7 @@ import { useRequireAdmin } from '@/lib/hooks/auth'
 import { LONGER_FIELDS } from '@/lib/input-limits'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
+import { browserTimeZone, zoneLabel } from '@/lib/time-zone'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
@@ -53,7 +54,7 @@ function Entries({ id, title, entries }: { id: string; title: string; entries: E
   )
 }
 
-function ImportForm({ teamId }: { teamId: number }) {
+function ImportForm({ teamId, teamName }: { teamId: number; teamName: string }) {
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [file, setFile] = useState({ name: '', text: '' })
@@ -82,6 +83,7 @@ function ImportForm({ teamId }: { teamId: number }) {
   }
 
   const report = run.data ?? preview.data
+  const zone = browserTimeZone()
   const count = (result: Entry['result']) => report?.filter((e) => e.result === result).length ?? 0
   return (
     <>
@@ -122,11 +124,14 @@ function ImportForm({ teamId }: { teamId: number }) {
                 {run.isPending
                   ? 'Importing…'
                   : count('added')
-                    ? `Import ${count('added')}`
+                    ? `Import ${count('added')} into ${teamName}`
                     : 'Nothing to import'}
               </Button>
             )
           )}
+          <P className="mt-4 mb-0 text-sm text-text-light">
+            Times are in your own time zone{zone && `, ${zoneLabel(zone)}`}.
+          </P>
           {OUTCOMES.map(({ result, before, after }) => (
             <Entries
               key={result}
@@ -179,7 +184,7 @@ export default function ImportMeetingsPage({ params }: { params: Promise<{ id: s
           see what it would add. Nothing is saved until you import it, and nobody is told. A meeting
           already here, with the same title and start time, is left as it is.
         </P>
-        <ImportForm teamId={teamId} />
+        <ImportForm teamId={teamId} teamName={data.team.name} />
       </div>
     </main>
   )

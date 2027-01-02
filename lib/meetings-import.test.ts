@@ -106,6 +106,10 @@ describe('importing meetings', () => {
     [entry('Long', { notes: 'x'.repeat(100_001) }), 'Long', /^notes: /],
     [entry('Odd', { notes: 'a\0b' }), 'Odd', /^notes: .*cannot be stored/],
     [entry('O\0dd'), 'O\0dd', /^title: .*cannot be stored/],
+    [entry('Half', { notes: 'a \ud83d b' }), 'Half', /^notes: .*half of a character/],
+    [entry('Half', { attendees: '\ude00' }), 'Half', /^attendees: .*half of a character/],
+    [entry('Early', { startsAt: '0026-12-15T12:00:00Z' }), 'Early', /^startsAt: .*from 2000 to/],
+    [entry('Late', { startsAt: '2206-12-15T12:00:00Z' }), 'Late', /^startsAt: .*to 2100/],
     [{ startsAt: '2026-12-15T12:00:00Z' }, null, /^title: /],
     [null, null, /./],
   ])('names a bad entry and why, and imports nothing (%#)', async (bad, title, reason) => {
@@ -126,6 +130,28 @@ describe('importing meetings', () => {
     await expect(
       api().runImport({ teamId: 999_999, file: fileOf(entry('x')) }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('refuses a field it does not know beside the meetings', async () => {
+    const file = JSON.stringify({ version: 1, meetings: [entry('First')], team: 'Core' })
+    await expect(run(file)).rejects.toMatchObject({
+      message: expect.stringMatching(/known: team$/),
+    })
+    expect(await stored()).toEqual([])
+  })
+
+  it('takes whole emoji, and a file up to 2 MB but no more', async () => {
+    const full = { notes: `Done 😀 ${'x'.repeat(99_000)}` }
+    const file = fileOf(...Array.from({ length: 20 }, (_, i) => entry(`Meeting ${i}`, full)))
+    const padded = (length: number) => file + ' '.repeat(length - file.length)
+    for (const act of [api().previewImport, api().runImport]) {
+      await expect(act({ teamId, file: padded(2_000_001) })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+    }
+    expect(await stored()).toEqual([])
+    expect(await run(padded(2_000_000))).toHaveLength(20)
+    expect((await stored())[0].notes).toBe(full.notes)
   })
 
   it('goes in once when the same file is imported twice at once', async () => {
