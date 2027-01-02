@@ -8,6 +8,7 @@ import { runNotificationDigestJob } from '@/jobs/notification-digest'
 import { runEmailHousekeepingJob } from '@/jobs/email-housekeeping'
 import { runEmailCapCheckJob } from '@/jobs/email-cap-check'
 import { runOnboardingCallsJob } from '@/jobs/onboarding-calls'
+import { runOpportunityEmailsJob } from '@/jobs/opportunity-emails'
 import {
   CRON_JOB_INFO,
   CRON_JOB_NAMES,
@@ -32,6 +33,7 @@ const realRunners: CronJobRunners = {
   'email-housekeeping': runEmailHousekeepingJob,
   'email-cap-check': runEmailCapCheckJob,
   'onboarding-calls': runOnboardingCallsJob,
+  'opportunity-emails': runOpportunityEmailsJob,
 }
 
 let current: CronJobRunners = realRunners

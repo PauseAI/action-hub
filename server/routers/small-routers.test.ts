@@ -30,10 +30,14 @@ describe('admin.platformSettings', () => {
     expect(await c.admin.platformSettings.update({ requireApplicationApproval: false })).toEqual({
       requireApplicationApproval: false,
       maintenanceMode: false,
+      opportunityEmailTo: null,
+      opportunityEmailReplyTo: null,
     })
     expect(await c.admin.platformSettings.get()).toEqual({
       requireApplicationApproval: false,
       maintenanceMode: false,
+      opportunityEmailTo: null,
+      opportunityEmailReplyTo: null,
     })
   })
 })

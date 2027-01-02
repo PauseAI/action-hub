@@ -15,6 +15,9 @@ export const LONGER_FIELDS = {
   // An opportunity's, bounded by its own schema: a guide can hold whole drafts.
   summary: 5000,
   guide: 100_000,
+  // A weekly email about opportunities, and its version for Discord.
+  emailBody: 50_000,
+  discordText: 10_000,
   applicationMessage: 5000,
   // A Google ID token, whose length grows with the claims in it.
   credential: 8192,

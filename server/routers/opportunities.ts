@@ -4,65 +4,27 @@ import type { ApiTokenScope } from '@/lib/api-token-scopes'
 import { canAdminChapter, isStaff, type ChapterAccess } from '@/lib/chapter-access'
 import { loadAccess } from '@/lib/chapter-access-server'
 import { usableConnections } from '@/lib/claude-notices'
+import { compareByDate, compareByLabel, lastDay, todayUtc } from '@/lib/opportunities'
 import {
-  compareByDate,
-  compareByLabel,
-  isCommentMoment,
-  isNew,
-  isPast,
-  isUrgent,
-  keyDate,
-  labelOf,
-  lastDay,
-  todayUtc,
-} from '@/lib/opportunities'
+  ANSWERED_BY,
+  INCLUDE,
+  loadOpportunities,
+  present,
+  presentAnswer,
+  RELEVANCE,
+} from '@/lib/opportunities-list'
 import {
   AnswerSchema,
   answerOpportunity,
-  datesOf,
-  GLOBAL_NAME,
   NEWEST_FIRST,
   suggestOpportunity,
   SuggestionSchema,
 } from '@/lib/opportunities-server'
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
-import { OpportunityLevel, OpportunityStatus, OpportunityType } from '@/generated/prisma/enums'
+import { OpportunityLevel, OpportunityType } from '@/generated/prisma/enums'
 import { canAnswerForGlobal, canManageOpportunities } from '@/lib/permissions'
 import { opportunityManagerProcedure, opportunityProcedure } from '../procedures'
-
-const ANSWERED_BY = {
-  chapter: { select: { name: true } },
-  respondedBy: { select: { name: true } },
-} as const satisfies Prisma.OpportunityResponseInclude
-
-const INCLUDE = {
-  countries: {
-    select: { country: { select: { code: true, name: true, region: true } } },
-    orderBy: { country: { name: 'asc' } },
-  },
-  suggestedBy: { select: { name: true } },
-  // Each chapter's latest only.
-  responses: { include: ANSWERED_BY, orderBy: NEWEST_FIRST, distinct: ['nationalChapterId'] },
-} satisfies Prisma.OpportunityInclude
-
-type Row = Omit<Prisma.OpportunityGetPayload<{ include: typeof INCLUDE }>, 'guide'>
-
-/** Whose an opportunity is, to the chapter the caller runs. */
-const RELEVANCE = ['own', 'allChapters', 'other'] as const
-
-const presentAnswer = (
-  r: Prisma.OpportunityResponseGetPayload<{ include: typeof ANSWERED_BY }>,
-) => ({
-  id: r.id,
-  chapterId: r.nationalChapterId,
-  chapterName: r.chapter?.name ?? GLOBAL_NAME,
-  status: r.status,
-  note: r.note,
-  link: r.link,
-  respondedBy: r.respondedBy?.name ?? null,
-  answeredAt: r.createdAt,
-})
 
 /** The country of the chapter the caller is lead or deputy of; null for anyone else. */
 async function countryRun(access: ChapterAccess): Promise<string | null> {
@@ -71,59 +33,6 @@ async function countryRun(access: ChapterAccess): Promise<string | null> {
     where: { id: access.chapterId },
   })
   return country
-}
-
-function present(o: Row, country: string | null) {
-  const today = todayUtc()
-  const dates = datesOf(o)
-  const ruled = { ...o, ...dates }
-  const relevance: (typeof RELEVANCE)[number] = o.countries.some((c) => c.country.code === country)
-    ? 'own'
-    : o.allChapters
-      ? 'allChapters'
-      : 'other'
-  return {
-    id: o.id,
-    title: o.title,
-    summary: o.summary,
-    suggestedAction: o.suggestedAction,
-    sourceUrl: o.sourceUrl,
-    type: o.type,
-    importance: o.importance,
-    level: o.level,
-    allChapters: o.allChapters,
-    countries: o.countries.map((c) => c.country),
-    ...dates,
-    keyDate: keyDate(ruled, today),
-    past: isPast(ruled, today),
-    urgent: isUrgent(ruled, today),
-    label: labelOf(ruled, today),
-    commentMoment: isCommentMoment(ruled),
-    isNew: isNew(o.confirmedAt, new Date()),
-    /** Null while a chapter's suggestion waits to be confirmed. */
-    confirmedAt: o.confirmedAt,
-    /** The chapter that suggested it. */
-    suggestedBy: o.suggestedBy?.name ?? null,
-    accessPoints: o.accessPoints,
-    sharedDraftPlanned: o.sharedDraftPlanned,
-    sharedDraftUrl: o.sharedDraftUrl,
-    noGuideNeeded: o.noGuideNeeded,
-    outcomeNote: o.outcomeNote,
-    source: o.source,
-    externalRef: o.externalRef,
-    createdAt: o.createdAt,
-    updatedAt: o.updatedAt,
-    relevance,
-    /** Every chapter's current answer, PauseAI Global's first. */
-    responses: o.responses
-      .filter((r) => r.status !== OpportunityStatus.WITHDRAWN)
-      .map(presentAnswer)
-      .sort(
-        (a, b) =>
-          Number(a.chapterId !== null) - Number(b.chapterId !== null) ||
-          a.chapterName.localeCompare(b.chapterName),
-      ),
-  }
 }
 
 type Caller = { volunteer: { id: number }; access: ChapterAccess }
@@ -152,21 +61,6 @@ async function assertVisible(caller: Caller, id: number) {
   }
 }
 
-/** The opportunities `where` picks out, as a list shows them. */
-async function load(where: Prisma.OpportunityWhereInput, country: string | null) {
-  const [rows, withGuide] = await Promise.all([
-    prisma.opportunity.findMany({
-      where,
-      omit: { guide: true },
-      include: INCLUDE,
-      orderBy: { id: 'asc' },
-    }),
-    prisma.opportunity.findMany({ where: { guide: { not: null } }, select: { id: true } }),
-  ])
-  const guided = new Set(withGuide.map((o) => o.id))
-  return rows.map((o) => ({ ...present(o, country), hasGuide: guided.has(o.id) }))
-}
-
 /** Opportunities, for whoever runs a chapter; adding and editing are `admin.opportunities`. */
 export const opportunitiesRouter = {
   /**
@@ -178,7 +72,7 @@ export const opportunitiesRouter = {
     .input(z.object({ past: z.boolean().nullable().default(false) }))
     .handler(async ({ input, context }) => {
       const country = await countryRun(context.access)
-      const listed = (await load(visibleTo(context), country)).filter(
+      const listed = (await loadOpportunities(visibleTo(context), country)).filter(
         (o) => input.past === null || o.past === input.past,
       )
       if (input.past) {
@@ -223,7 +117,7 @@ export const opportunitiesRouter = {
     const now = new Date()
     const canSave = { scopes: { has: 'opportunities:write' satisfies ApiTokenScope } }
     const [all, chapters, connections, tokens] = await Promise.all([
-      load({ confirmedAt: { not: null } }, null),
+      loadOpportunities({ confirmedAt: { not: null } }, null),
       prisma.nationalChapter.findMany({
         select: { name: true, country: true },
         orderBy: { name: 'asc' },
@@ -269,7 +163,9 @@ export const opportunitiesRouter = {
   }),
 
   /** Every suggestion waiting to be confirmed, oldest first, those whose date has gone included. */
-  suggestions: opportunityManagerProcedure.handler(() => load({ confirmedAt: null }, null)),
+  suggestions: opportunityManagerProcedure.handler(() =>
+    loadOpportunities({ confirmedAt: null }, null),
+  ),
 
   /** Suggests one for the country the caller runs, for PauseAI Global to confirm. */
   suggest: opportunityProcedure.input(SuggestionSchema).handler(({ input, context }) => {

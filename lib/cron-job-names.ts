@@ -9,6 +9,7 @@ export const CRON_JOB_NAMES = [
   'email-housekeeping',
   'email-cap-check',
   'onboarding-calls',
+  'opportunity-emails',
 ] as const
 
 export type CronJobName = (typeof CRON_JOB_NAMES)[number]
@@ -78,5 +79,11 @@ export const CRON_JOB_INFO: Record<CronJobName, CronJobInfo> = {
       'Global Onboarding: makes calls from the regular times, reminds hosts, asks the team for cover, and keeps Luma in step.',
     idempotent: true,
     every: 'hour',
+  },
+  'opportunity-emails': {
+    description:
+      "Writes the week's two emails about opportunities, for someone to check and send. Sends nothing.",
+    idempotent: true,
+    every: 'day',
   },
 }

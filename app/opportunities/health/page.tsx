@@ -10,16 +10,10 @@ import { friendlyDate } from '@/lib/format-date'
 import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { lastOpportunityList } from '@/lib/hooks/opportunity-filters'
 import { todayUtc } from '@/lib/opportunities'
-import { findOpportunities, type Filters } from '@/lib/opportunity-filters'
+import { findOpportunities } from '@/lib/opportunity-filters'
+import { HEALTH_CHECKS } from '@/lib/opportunity-views'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
-
-/** What should be looked at, each as filters of the list, so that a count is what its link opens. */
-const CHECKS: { title: string; filters: Filters }[] = [
-  { title: 'Urgent, with no guide', filters: { urgency: 'urgent', guide: 'needs' } },
-  { title: 'Urgent, with nobody on it', filters: { urgency: 'urgent', who: 'nobody' } },
-  { title: 'High importance, with no date', filters: { importance: 'HIGH', when: 'none' } },
-]
 
 /** What needs work across Opportunities, for whoever runs them. */
 export default function OpportunityHealthPage() {
@@ -42,7 +36,7 @@ export default function OpportunityHealthPage() {
   // Someone who runs a chapter sees its list unless the address asks for the whole one.
   const whole: Record<string, string> = user.access.role ? { as: 'global' } : {}
   const counts = [
-    ...CHECKS.map(({ title, filters }) => ({
+    ...HEALTH_CHECKS.map(({ title, filters }) => ({
       title,
       count: findOpportunities(confirmed, { search: '', filters }, todayUtc()).length,
       href: `/opportunities?${new URLSearchParams({ ...filters, ...whole })}`,

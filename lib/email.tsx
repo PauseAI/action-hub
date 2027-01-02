@@ -33,6 +33,7 @@ import { DailySummaryEmail, type SummaryEmailSection } from './emails/DailySumma
 import { NotificationDigestEmail } from './emails/NotificationDigestEmail'
 import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
 import { TestEmail } from './emails/TestEmail'
+import { OpportunityEmail } from './emails/OpportunityEmail'
 import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
 import { formatLocalDay } from './time-zone'
@@ -1105,4 +1106,19 @@ export async function sendOnboardingCallEmail({
     ...(essential && { essential }),
     ...(email.attachments?.length && { attachments: email.attachments }),
   })
+}
+
+/** A weekly email about opportunities (lib/opportunity-emails.ts), its `body` in Markdown. */
+export async function sendOpportunityEmail({
+  to,
+  replyTo,
+  subject,
+  body,
+}: {
+  to: string
+  replyTo: string
+  subject: string
+  body: string
+}): Promise<boolean> {
+  return sendEmail(to, subject, await render(<OpportunityEmail body={body} />), replyTo)
 }

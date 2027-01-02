@@ -1,0 +1,152 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { runOpportunityEmailsJob } from '@/jobs/opportunity-emails'
+import { prisma } from '@/lib/prisma'
+import {
+  chapterFor,
+  createAdmin,
+  createChapterLead,
+  createOpportunity,
+  createOrganiser,
+} from '@/test/factories'
+import { emails } from '@/test/fakes/email'
+import { clientAs } from '@/test/rpc'
+
+const settings = (opportunityEmailTo: string | null, opportunityEmailReplyTo: string | null) =>
+  prisma.platformSettings.update({
+    where: { id: 1 },
+    data: { opportunityEmailTo, opportunityEmailReplyTo },
+  })
+
+beforeEach(async () => {
+  await prisma.opportunityEmail.deleteMany()
+  await settings('a@example.org, b@example.org', 'team@example.org')
+})
+
+const mine = async () => {
+  const api = clientAs(
+    await createOrganiser(undefined, { name: 'Olu Organiser' }),
+  ).opportunityEmails
+  const { emails: all } = await api.current()
+  const of = (kind: 'LEADS' | 'GLOBAL') => all.find((e) => e.kind === kind)!
+  return { api, leads: of('LEADS'), global: of('GLOBAL') }
+}
+const seen = (e: { id: number; updatedAt: Date }) => ({ id: e.id, basedOn: e.updatedAt })
+
+describe('the weekly job', () => {
+  it('writes both emails once a week, from the Monday, and sends nothing', async () => {
+    await createOpportunity({ title: 'For everyone', importance: 'HIGH' })
+    await createOpportunity({ title: 'Only suggested', confirmedAt: null })
+    expect(await runOpportunityEmailsJob(new Date('2027-01-11T08:00:00Z'))).toEqual({ written: 2 })
+    expect(await runOpportunityEmailsJob(new Date('2027-01-14T08:00:00Z'))).toEqual({ written: 0 })
+    expect(await runOpportunityEmailsJob(new Date('2027-01-18T08:00:00Z'))).toEqual({ written: 2 })
+    const [leads] = await prisma.opportunityEmail.findMany({
+      where: { kind: 'LEADS' },
+      orderBy: { week: 'asc' },
+    })
+    expect(leads.week.toISOString()).toBe('2027-01-11T00:00:00.000Z')
+    expect(leads.body).toContain('For everyone')
+    expect(leads.body).not.toContain('Only suggested')
+    expect(leads.discordText).toContain('Opportunities this week')
+    expect(emails.sent).toHaveLength(0)
+  })
+})
+
+describe('checking an email', () => {
+  it('saves edits, and refuses ones made from an old version', async () => {
+    const { api, leads } = await mine()
+    const edit = { ...seen(leads), subject: 'Mine', emailBody: 'Edited', discordText: 'Short' }
+    await api.save(edit)
+    await expect(api.save({ ...edit, subject: 'Late' })).rejects.toMatchObject({ code: 'CONFLICT' })
+    const again = (await api.current()).emails.find((e) => e.kind === 'LEADS')!
+    expect(again).toMatchObject({ subject: 'Mine', body: 'Edited', discordText: 'Short' })
+    await createOpportunity({ title: 'Added since', importance: 'HIGH' })
+    await api.rewrite(seen(again))
+    const rewritten = (await api.current()).emails.find((e) => e.kind === 'LEADS')!
+    expect(rewritten.body).toContain('Added since')
+    await expect(api.save({ ...edit, id: 999_999 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('is for whoever runs Opportunities', async () => {
+    const lead = clientAs(await createChapterLead(await chapterFor('Ireland')))
+    await expect(lead.opportunityEmails.current()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+})
+
+describe("sending PauseAI Global's", () => {
+  it('goes to each address, as it was checked, once', async () => {
+    const { api, global } = await mine()
+    await api.save({
+      ...seen(global),
+      subject: 'This week',
+      emailBody: '## Do now\n\n**One** ![x](https://bad.test/x.png)',
+      discordText: null,
+    })
+    await expect(api.send(seen(global))).rejects.toMatchObject({ code: 'CONFLICT' })
+    const checked = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
+    const results = await Promise.allSettled([api.send(seen(checked)), api.send(seen(checked))])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    expect(emails.sent.map((e) => e.to)).toEqual(['a@example.org', 'b@example.org'])
+    expect(emails.last).toMatchObject({ subject: 'This week', replyTo: 'team@example.org' })
+    expect(emails.last!.html).toContain('<strong>One</strong>')
+    expect(emails.last!.html).not.toContain('bad.test')
+
+    const { emails: after } = await api.current()
+    const sent = after.find((e) => e.kind === 'GLOBAL')!
+    expect(sent.sentBy?.name).toBe('Olu Organiser')
+    for (const act of [
+      () => api.send(seen(sent)),
+      () => api.rewrite(seen(sent)),
+      () => api.save({ ...seen(sent), subject: 'x', emailBody: 'x', discordText: null }),
+    ]) {
+      await expect(act()).rejects.toMatchObject({ message: 'This email has already been sent' })
+    }
+  })
+
+  it('says who it missed, and can be tried again when it reached nobody', async () => {
+    const { api, global } = await mine()
+    emails.failAll()
+    await expect(api.send(seen(global))).rejects.toMatchObject({
+      message: expect.stringContaining('could not be sent to anyone'),
+    })
+    emails.reset()
+    emails.failNext()
+    const retry = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
+    expect(retry.sentAt).toBeNull()
+    expect(await api.send(seen(retry))).toEqual({
+      message: 'Sent to 1 address, but not to a@example.org',
+    })
+  })
+
+  it("waits for its settings, and never sends the leads'", async () => {
+    const { api, leads, global } = await mine()
+    await expect(api.send(seen(leads))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    for (const [to, replyTo] of [
+      [null, 'team@example.org'],
+      ['a@example.org', null],
+    ]) {
+      await settings(to, replyTo)
+      expect((await api.current()).recipients).toBeNull()
+      await expect(api.send(seen(global))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    }
+    expect(emails.sent).toHaveLength(0)
+  })
+
+  it('takes only addresses for its settings, from a global admin', async () => {
+    const admin = clientAs(await createAdmin()).admin.platformSettings
+    expect(
+      await admin.update({
+        opportunityEmailTo: 'a@example.org; b@example.org\na@example.org',
+        opportunityEmailReplyTo: 'c@example.org',
+      }),
+    ).toMatchObject({ opportunityEmailTo: 'a@example.org, b@example.org' })
+    await expect(admin.update({ opportunityEmailTo: 'a@example.org, nobody' })).rejects.toThrow()
+    await expect(admin.update({ opportunityEmailReplyTo: 'nobody' })).rejects.toThrow()
+    expect(
+      await admin.update({ opportunityEmailTo: '', opportunityEmailReplyTo: '' }),
+    ).toMatchObject({ opportunityEmailTo: null, opportunityEmailReplyTo: null })
+    const notAdmin = clientAs(await createOrganiser()).admin.platformSettings
+    await expect(notAdmin.update({ opportunityEmailTo: 'x@example.org' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+  })
+})

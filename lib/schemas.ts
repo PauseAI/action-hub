@@ -499,11 +499,28 @@ export const InviteChapterStaffSchema = AdminInviteSchema.pick({ email: true }).
 
 // ─── Admin: platform settings ─────────────────────────────────────────────────
 
+/** The addresses in a list someone typed, each once. */
+export const addressesIn = (list: string): string[] => [
+  ...new Set(list.split(/[\s,;]+/).filter(Boolean)),
+]
+
 export const PlatformSettingsSchema = z.object({
   requireApplicationApproval: z
     .boolean({ message: 'requireApplicationApproval must be a boolean' })
     .optional(),
   maintenanceMode: z.boolean({ message: 'maintenanceMode must be a boolean' }).optional(),
+  opportunityEmailTo: z
+    .string()
+    .transform(addressesIn)
+    .refine((list) => list.every((a) => z.email().safeParse(a).success), {
+      message: 'Give email addresses with commas between them',
+    })
+    .transform((list) => list.join(', ') || null)
+    .optional(),
+  opportunityEmailReplyTo: z
+    .union([z.literal(''), z.email('Give one email address')])
+    .transform((address) => address || null)
+    .optional(),
 })
 
 // ─── Handing in and reviewing work ─────────────────────────────────────────────
