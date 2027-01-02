@@ -22,6 +22,7 @@ import { askingFor, offeredSummary } from '@/lib/helper-summary'
 import type { WorkViewer } from '@/lib/status-emphasis'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
+import { meetingHref } from '@/lib/meetings'
 import { handedIn } from '@/lib/overdue'
 import { SECTION_CARD } from '@/lib/ui-classes'
 import { TaskStatus } from '@/generated/prisma/enums'
@@ -292,7 +293,7 @@ function TasksFeed({ userId, chapterName }: { userId: number; chapterName: strin
       {tab === 'mine' && (
         <>
           {myRequests.length > 0 && <MyRequests requests={myRequests} due={due} />}
-          <HeldTasks held={held} onBrowse={() => setChosenTab('open')} />
+          <HeldTasks held={held} due={due} onBrowse={() => setChosenTab('open')} />
         </>
       )}
     </main>
@@ -336,7 +337,15 @@ function MyRequests({
   )
 }
 
-function HeldTasks({ held, onBrowse }: { held: HeldTask[]; onBrowse: () => void }) {
+function HeldTasks({
+  held,
+  due,
+  onBrowse,
+}: {
+  held: HeldTask[]
+  due: (deadline: Date | null, viewer: WorkViewer, done?: boolean) => React.ReactNode
+  onBrowse: () => void
+}) {
   return (
     <section aria-labelledby="held-tasks">
       <H2 id="held-tasks" className="mt-0">
@@ -357,13 +366,14 @@ function HeldTasks({ held, onBrowse }: { held: HeldTask[]; onBrowse: () => void 
           <TaskCard
             key={t.id}
             title={t.title}
-            href={taskHref(t)}
+            href={t.meeting ? meetingHref(t.meeting) : taskHref(t)}
             status={t.displayStatus}
             viewer={DOER}
             meta={[
               <span key="role" className="text-text-light text-sm">
-                {t.role} · {t.projectTitle}
+                {t.meeting ? `Action point · ${t.meeting.title}` : `${t.role} · ${t.projectTitle}`}
               </span>,
+              t.meeting && due(t.deadline, DOER, handedIn(t.status)),
             ]}
           >
             {t.status === TaskStatus.in_progress && t.changesRequested && (

@@ -428,7 +428,7 @@ export default function AdminTeamDetailPage({ params }: { params: Promise<{ id: 
         id="confirm-delete-team"
         isOpen={showDeleteDialog}
         title="Delete this team?"
-        body="Its members lose access to the projects scoped to it, and its meetings and their notes are deleted. This cannot be undone."
+        body="Its members lose access to the projects scoped to it, and its meetings, with their notes and action points, are deleted. This cannot be undone."
         confirmLabel="Delete team"
         busyLabel="Deleting…"
         danger

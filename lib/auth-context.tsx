@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { client } from '@/lib/client'
+import { dropAllDrafts } from '@/lib/meeting-draft'
 import { queryClient } from '@/lib/query-client'
 import type { ChapterAccess } from '@/lib/chapter-access'
 import { browserTimeZone } from '@/lib/time-zone'
@@ -131,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await client.auth.logout().catch(() => {})
     forgetSession()
+    dropAllDrafts()
     router.push('/login')
   }, [forgetSession, router])
 

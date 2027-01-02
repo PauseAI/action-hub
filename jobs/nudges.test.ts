@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
-import { createProject, createTask, createVolunteer } from '@/test/factories'
+import {
+  createMeeting,
+  createProject,
+  createTask,
+  createTeam,
+  createVolunteer,
+} from '@/test/factories'
 import { emails } from '@/test/fakes/email'
 import { clientAs } from '@/test/rpc'
 import {
@@ -60,6 +66,26 @@ describe('runNudgesJob', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it("leaves a meeting's action points alone, and still reaches everyone else", async () => {
+    const quiet = await claimedTask('Behind it', TASK_REMINDER_AFTER_DAYS + 1)
+    const owner = await createVolunteer({ email: 'point-owner@example.org' })
+    const meeting = await createMeeting((await createTeam()).id)
+    const point = await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Book the hall',
+        meetingId: meeting.id,
+        assigneeId: owner.id,
+        updatedAt: daysAgo(TASK_RELEASE_AFTER_DAYS + 30),
+      },
+    })
+    await runNudgesJob()
+    expect(emails.to(owner.email!)).toHaveLength(0)
+    expect((await row(point.id)).assigneeId).toBe(owner.id)
+    expect(emails.to(quiet.assignee.email!)).toHaveLength(1)
   })
 
   it('reminds, warns and releases on the shared day counts', async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { draftKey, dropDraft, keepDraft, readDraft } from './meeting-draft'
+import { draftKey, dropAllDrafts, dropDraft, keepDraft, readDraft } from './meeting-draft'
 
 const values = { title: 't', startsAt: '2027-01-05T19:00', place: '', attendees: '', notes: 'n' }
 const key = draftKey(1, '7')
@@ -21,6 +21,14 @@ it('keeps a draft with its dates, for the person who wrote it', () => {
   expect(readDraft(key)).toBeNull()
 })
 
+it('drops every draft, and nothing else, when someone logs out', () => {
+  sessionStorage.setItem('other', 'kept')
+  keepDraft(key, { values })
+  keepDraft(draftKey(2, 'team-3'), { values })
+  dropAllDrafts()
+  expect(Object.keys(sessionStorage)).toEqual(['other'])
+})
+
 it('does without when storage is blocked', () => {
   const blocked = () => {
     throw new Error('blocked')
@@ -30,5 +38,6 @@ it('does without when storage is blocked', () => {
   }
   keepDraft(key, { values })
   dropDraft(key)
+  dropAllDrafts()
   expect(readDraft(key)).toBeNull()
 })

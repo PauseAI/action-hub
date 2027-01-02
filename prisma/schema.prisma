@@ -718,6 +718,9 @@ model WorkItem {
   // and inactivity clocks count from here rather than from `startedAt`.
   claimedAt            DateTime?  @map("claimed_at")
 
+  // The team meeting an action point came from: a TASK with no project, seen only by those who can
+  // read the meeting (server/routers/actionPoints.ts).
+  meetingId         Int?         @map("meeting_id")
   // Optional standing team this PROJECT belongs to (Team is orthogonal to LocalGroup —
   // see Team model). Nullable, TASK/QUICK_TASK don't use it.
   teamId            Int?         @map("team_id")
@@ -743,6 +746,7 @@ model WorkItem {
   reviewedBy           Volunteer?             @relation("WorkItemReviewedBy", fields: [reviewedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
   skill                Skill?                 @relation(fields: [skillId], references: [id], onUpdate: NoAction)
   team                 Team?                  @relation(fields: [teamId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  meeting              Meeting?               @relation(fields: [meetingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   chapter              NationalChapter?       @relation(fields: [nationalChapterId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   group                LocalGroup?            @relation(fields: [localGroupId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   chapterAuditEvents   ChapterAuditEvent[]
@@ -769,6 +773,7 @@ model WorkItem {
   @@index([assigneeId], map: "idx_work_items_assignee")
   @@index([skillId], map: "idx_work_items_skill")
   @@index([teamId], map: "idx_work_items_team")
+  @@index([meetingId], map: "idx_work_items_meeting")
   @@index([templateOriginId], map: "idx_work_items_template_origin")
   @@index([nationalChapterId], map: "idx_work_items_chapter")
   @@index([localGroupId], map: "idx_work_items_local_group_id")
@@ -1060,9 +1065,10 @@ model Meeting {
   /// The version an edit says it is based on.
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
 
-  team      Team       @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  createdBy Volunteer? @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
-  updatedBy Volunteer? @relation("MeetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  team         Team       @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy    Volunteer? @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  actionPoints WorkItem[]
+  updatedBy    Volunteer? @relation("MeetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([teamId, startsAt], map: "idx_meetings_team_starts_at")
   @@index([createdById], map: "idx_meetings_created_by")
@@ -1476,8 +1482,8 @@ model Volunteer {
   onboardingCallsHosted                   OnboardingCall[]         @relation("OnboardingCallHost")
   opportunitiesCreated                    Opportunity[]
   opportunityEmailsSent                   OpportunityEmail[]
-  meetingsCreated                         Meeting[]                    @relation("MeetingCreatedBy")
-  meetingsUpdated                         Meeting[]                    @relation("MeetingUpdatedBy")
+  meetingsCreated                         Meeting[]                @relation("MeetingCreatedBy")
+  meetingsUpdated                         Meeting[]                @relation("MeetingUpdatedBy")
   opportunityResponses                    OpportunityResponse[]
 
   @@index([country], map: "idx_volunteers_country")

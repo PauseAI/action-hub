@@ -4,7 +4,8 @@ import type { MeetingBase, MeetingValues } from './meetings'
 export type MeetingDraft = { values: MeetingValues; base?: MeetingBase }
 
 /** Each person's own, as someone else may sign in to the same tab. `of` is a meeting or a team. */
-export const draftKey = (userId: number, of: string) => `meeting-draft:${userId}:${of}`
+const PREFIX = 'meeting-draft:'
+export const draftKey = (userId: number, of: string) => `${PREFIX}${userId}:${of}`
 
 /**
  * Unsaved writing outlasts its page, as being signed out or going back takes that away. It is
@@ -21,6 +22,17 @@ export function keepDraft(key: string, draft: MeetingDraft) {
 export function dropDraft(key: string) {
   try {
     sessionStorage.removeItem(key)
+  } catch {
+    // Nothing was kept.
+  }
+}
+
+/** For someone logging out, perhaps of a computer they share. */
+export function dropAllDrafts() {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(PREFIX)) sessionStorage.removeItem(key)
+    }
   } catch {
     // Nothing was kept.
   }

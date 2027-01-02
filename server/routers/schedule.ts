@@ -85,7 +85,10 @@ export const scheduleRouter = {
       const volunteer = context.volunteer
       const ids = input.items.map((i) => i.id)
 
-      const items = await prisma.workItem.findMany({ where: { id: { in: ids } } })
+      // A task with no project is a meeting's action point: as good as not there.
+      const items = await prisma.workItem.findMany({
+        where: { id: { in: ids }, NOT: { type: WorkItemType.TASK, parentId: null } },
+      })
       const byId = new Map(items.map((w) => [w.id, w]))
       if (byId.size !== ids.length) {
         throw new ORPCError('NOT_FOUND', { message: 'One or more items were not found' })

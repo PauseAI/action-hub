@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import TasksPage from '@/app/tasks/page'
 import TeamDetailPage from '@/app/teams/[id]/page'
 import MeetingPage from '@/app/teams/[id]/meetings/[meetingId]/page'
 import NewMeetingPage from '@/app/teams/[id]/meetings/new/page'
 import type { Volunteer } from '@/generated/prisma/client'
+import { draftKey, keepDraft, readDraft } from '@/lib/meeting-draft'
 import { toLocalInput } from '@/lib/meetings'
+import { orpc } from '@/lib/orpc'
 import { prisma } from '@/lib/prisma'
 import { queryClient } from '@/lib/query-client'
-import { createTeam, createVolunteer } from '@/test/factories'
+import { createMeeting, createTeam, createVolunteer } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch } from '@/test/rpc-fetch'
+import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
 const retype = async (label: string, text: string) => {
@@ -133,6 +136,7 @@ describe('a new meeting', () => {
     await screen.findByRole('alert')
     await click('Save')
     await screen.findByText('Meeting added')
+    expect(readDraft(draftKey(me.id, `team-${team.id}`))).toBeNull()
     const added = await prisma.meeting.findFirstOrThrow({ where: { title: 'General meeting 2' } })
     expect(added).toMatchObject({ teamId: team.id, notes: '', createdById: me.id })
     expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}/meetings/${added.id}`)
@@ -314,6 +318,7 @@ describe('a meeting', () => {
     await saveAndClose()
     expect(screen.getByText('Mine')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+    expect(readDraft(draftKey(me.id, String(meeting.id)))).toBeNull()
   })
 
   it('lets go of unsaved changes when told to', async () => {
@@ -323,7 +328,9 @@ describe('a meeting', () => {
     await retype('Notes', 'Mine')
     page.unmount()
     const again = await openMeeting(team.id, meeting.id, me)
-    await userEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
+    const discard = await screen.findByRole('button', { name: 'Discard them' })
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    await userEvent.click(discard)
     await click('Edit')
     expect(screen.getByLabelText('Notes')).toHaveValue('We **agreed**')
     again.unmount()
@@ -349,6 +356,7 @@ describe('a meeting', () => {
     await click('Save')
     expect(await screen.findByText(/this meeting has gone/)).toBeInTheDocument()
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+    expect(readDraft(draftKey(me.id, String(meeting.id)))).toBeNull()
   })
 
   it('is deleted by someone who runs the team, once they confirm', async () => {
@@ -357,6 +365,8 @@ describe('a meeting', () => {
       where: { id: meeting.id },
       data: { notes: '', updatedById: null },
     })
+    const key = draftKey(me.id, String(meeting.id))
+    keepDraft(key, { values: { title: 't', startsAt: '', place: '', attendees: '', notes: 'n' } })
     await openMeeting(team.id, meeting.id, me)
     expect(await screen.findByText(/No notes yet/)).toBeInTheDocument()
     expect(screen.queryByText(/Last changed/)).not.toBeInTheDocument()
@@ -372,6 +382,7 @@ describe('a meeting', () => {
     await confirm('Delete meeting')
     await screen.findByText('Meeting deleted')
     expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}?tab=meetings`)
+    expect(readDraft(key)).toBeNull()
     expect(await prisma.meeting.count({ where: { id: meeting.id } })).toBe(0)
   })
 
@@ -384,5 +395,145 @@ describe('a meeting', () => {
     await openMeeting(team.id, meeting.id, me)
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('agreed')).toBeInTheDocument()
+  })
+})
+
+describe('action points', () => {
+  it('are added, ticked off, changed and deleted on the meeting', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    const add = await screen.findByRole('form', { name: 'Add an action point' })
+    await userEvent.type(within(add).getByLabelText('What needs doing'), 'Book the hall')
+    // By keyboard: type part of a name, then pick it.
+    await userEvent.click(within(add).getByLabelText('Owner'))
+    await userEvent.keyboard('mys{ArrowDown}{Enter}')
+    expect(within(add).getByLabelText('Owner')).toHaveTextContent('Me Myself')
+    await userEvent.type(within(add).getByLabelText('By when'), '2099-01-20')
+    await click('Add action point')
+    const list = await screen.findByRole('list', { name: 'Action points' })
+    expect(list).toHaveTextContent('Me Myself')
+    expect(list).toHaveTextContent('20 Jan 2099')
+    await waitFor(() => expect(within(add).getByLabelText('What needs doing')).toHaveValue(''))
+
+    await userEvent.click(screen.getByLabelText('Book the hall'))
+    await waitFor(() => expect(list).toHaveTextContent('Done'))
+    expect(screen.getByLabelText('Book the hall')).toBeChecked()
+
+    await click('Change Book the hall')
+    await click('Close')
+    await click('Change Book the hall')
+    const change = screen.getByRole('form', { name: 'Change Book the hall' })
+    await userEvent.clear(within(change).getByLabelText('What needs doing'))
+    await userEvent.type(within(change).getByLabelText('What needs doing'), 'Book a hall')
+    await userEvent.click(within(change).getByLabelText('Owner'))
+    await userEvent.click(screen.getByRole('option', { name: 'No owner yet' }))
+    await userEvent.clear(within(change).getByLabelText('By when'))
+    failNextFetch('actionPoints/update')
+    await click('Save action point')
+    await screen.findByRole('alert')
+    await click('Save action point')
+    await screen.findByRole('button', { name: 'Change Book a hall' })
+    expect(list).toHaveTextContent('No owner yet')
+    expect(await prisma.workItem.findFirst({ where: { meetingId: meeting.id } })).toMatchObject({
+      title: 'Book a hall',
+      assigneeId: null,
+      deadline: null,
+      status: 'completed',
+    })
+
+    await click('Change Book a hall')
+    await click('Delete action point')
+    await waitFor(() => expect(list).not.toBeInTheDocument())
+  })
+
+  it("leave a teammate's change alone when something else is edited", async () => {
+    const { me, colleague, team, meeting } = await setup()
+    const { id } = await prisma.workItem.create({
+      data: { type: 'TASK', status: 'not_started', title: 'Bok the hall', meetingId: meeting.id },
+    })
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Bok the hall' }))
+    await prisma.workItem.update({ where: { id }, data: { assigneeId: colleague.id } })
+    await queryClient.invalidateQueries({ queryKey: orpc.actionPoints.key() })
+    const change = screen.getByRole('form', { name: 'Change Bok the hall' })
+    const title = within(change).getByLabelText('What needs doing')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Book the hall')
+    await click('Save action point')
+    await screen.findByRole('button', { name: 'Change Book the hall' })
+    expect(await prisma.workItem.findUnique({ where: { id } })).toMatchObject({
+      title: 'Book the hall',
+      assigneeId: colleague.id,
+    })
+  })
+
+  it('hold the form still while one is added', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    const title = await screen.findByLabelText('What needs doing')
+    await userEvent.type(title, 'Book the hall')
+    const release = holdNextFetch('actionPoints/add')
+    await click('Add action point')
+    await waitFor(() => expect(title).toBeDisabled())
+    release()
+    await waitFor(() => expect(title).toBeEnabled())
+    expect(title).toHaveValue('')
+  })
+
+  it('carry over from earlier meetings, and name an owner who has left', async () => {
+    const { me, team, meeting } = await setup()
+    const gone = await createVolunteer({ name: 'Gone Away' })
+    await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Left over',
+        meetingId: meeting.id,
+        assigneeId: gone.id,
+      },
+    })
+    await prisma.workItem.create({
+      data: { type: 'TASK', status: 'not_started', title: 'Unowned', meetingId: meeting.id },
+    })
+    const next = await openNew(team.id, me, `?from=${meeting.id}`)
+    const open = await screen.findByRole('list', { name: 'Still open' })
+    expect(open).toHaveTextContent('Left over · Gone Away')
+    expect(open).toHaveTextContent('Unowned · No owner yet')
+    next.unmount()
+
+    const later = await createMeeting(team.id, { startsAt: new Date('2027-01-12T19:00:00Z') })
+    failNextFetch('actionPoints/list')
+    await openMeeting(team.id, later.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    const list = await screen.findByRole('list', { name: 'Still open from earlier meetings' })
+    expect(within(list).getAllByRole('link', { name: 'General meeting 1' })[0]).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/${meeting.id}`,
+    )
+    await click('Change Left over')
+    const change = screen.getByRole('form', { name: 'Change Left over' })
+    await userEvent.click(within(change).getByLabelText('Owner'))
+    expect(screen.getByRole('option', { name: 'Gone Away (not in the team)' })).toBeInTheDocument()
+  })
+
+  it("are among their owner's tasks, linked to the meeting", async () => {
+    const { me, team, meeting } = await setup()
+    await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Book the hall',
+        meetingId: meeting.id,
+        assigneeId: me.id,
+        deadline: new Date('2099-01-20'),
+      },
+    })
+    await renderApp(<TasksPage />, { as: me, url: '/tasks' })
+    expect(await screen.findByRole('link', { name: 'Book the hall' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/${meeting.id}`,
+    )
+    expect(screen.getByText('Action point · General meeting 1')).toBeInTheDocument()
+    expect(screen.getByText(/Due 20 Jan/)).toBeInTheDocument()
   })
 })

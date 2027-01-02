@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { draftKey, keepDraft, readDraft } from '@/lib/meeting-draft'
 import { prisma } from '@/lib/prisma'
 import { createVolunteer } from '@/test/factories'
 import { renderApp } from '@/test/render'
@@ -65,7 +66,11 @@ describe('AuthProvider', () => {
     )
 
     await user.click(screen.getByText('refresh'))
+    keepDraft(draftKey(vol.id, '1'), {
+      values: { title: 't', startsAt: '', place: '', attendees: '', notes: 'n' },
+    })
     await user.click(screen.getByText('logout'))
+    await waitFor(() => expect(readDraft(draftKey(vol.id, '1'))).toBeNull())
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('anon|no-token'))
     expect(navigation.push).toHaveBeenCalledWith('/login')
     expect(await prisma.session.count({ where: { volunteerId: vol.id } })).toBe(0)

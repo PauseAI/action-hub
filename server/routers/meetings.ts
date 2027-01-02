@@ -1,13 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
-import type { ChapterAccess } from '@/lib/chapter-access'
 import { LONGER_FIELDS } from '@/lib/input-limits'
+import { meetingFor, teamFor } from '@/lib/meetings-server'
 import { prisma } from '@/lib/prisma'
-import { canManageTeam, canSeeTeamMeetings } from '@/lib/team-access'
 import { approvedProcedure } from '../procedures'
-
-type Viewer = { volunteer: { id: number }; access: ChapterAccess }
 
 const MeetingBody = z.object({
   title: z.string().trim().min(1, 'Give it a title').max(200),
@@ -36,44 +33,6 @@ const pick = ({ title, startsAt, place, attendees, notes }: ReturnType<typeof to
   attendees,
   notes,
 })
-
-const noTeam = () => new ORPCError('NOT_FOUND', { message: 'Team not found' })
-const noMeeting = () => new ORPCError('NOT_FOUND', { message: 'Meeting not found' })
-
-/** What `teamFor` reads to decide who the viewer is to a team. */
-const teamFacts = (viewerId: number) =>
-  ({
-    id: true,
-    name: true,
-    nationalChapterId: true,
-    members: { where: { volunteerId: viewerId }, select: { role: true } },
-  }) as const
-
-/**
- * The team, if the viewer may see its meetings. To anyone else it reads as not there, as a
- * refusal would say that it has meetings.
- */
-async function teamFor(id: number, { volunteer, access }: Viewer) {
-  const team = await prisma.team.findUnique({ where: { id }, select: teamFacts(volunteer.id) })
-  if (!team || !canSeeTeamMeetings(access, team, team.members[0]?.role ?? null)) throw noTeam()
-  return team
-}
-
-/** A meeting the viewer may see, and whether they may delete it: a manager, or who added it. */
-async function meetingFor(id: number, { volunteer, access }: Viewer) {
-  const meeting = await prisma.meeting.findUnique({
-    where: { id },
-    include: {
-      team: { select: teamFacts(volunteer.id) },
-      updatedBy: { select: { name: true } },
-    },
-  })
-  const role = meeting?.team.members[0]?.role ?? null
-  if (!meeting || !canSeeTeamMeetings(access, meeting.team, role)) throw noMeeting()
-  const canDelete =
-    canManageTeam(access, meeting.team, role) || meeting.createdById === volunteer.id
-  return { meeting, canDelete }
-}
 
 /** A team's meetings and their notes, for those canSeeTeamMeetings admits (lib/team-access.ts). */
 export const meetingsRouter = {

@@ -7,6 +7,9 @@ export type MeetingValues = {
   attendees: string
   notes: string
 }
+export const meetingHref = (m: { id: number; teamId: number }) =>
+  `/teams/${m.teamId}/meetings/${m.id}`
+
 export type MeetingField = keyof MeetingValues
 
 export const MEETING_FIELDS: Record<MeetingField, string> = {
@@ -22,6 +25,17 @@ export function toLocalInput(at: Date): string {
   const two = (n: number) => String(n).padStart(2, '0')
   const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
   return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
+/**
+ * When the meeting after `last` starts, until someone says: now, or for one still to come, the same
+ * time a week later on the viewer's own clock.
+ */
+export function nextStart(last: Date | undefined, now = new Date()): Date {
+  if (!last || last < now) return now
+  const next = new Date(last)
+  next.setDate(next.getDate() + 7)
+  return next
 }
 
 export const meetingValues = (m: {
