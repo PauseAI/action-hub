@@ -78,41 +78,43 @@ function PointForm({
         )
       }}
     >
-      <div>
-        <FormLabel htmlFor={`${id}-title`}>What needs doing</FormLabel>
-        <Input
-          id={`${id}-title`}
-          required
-          maxLength={200}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
-      <div className="flex flex-wrap gap-3">
-        <div className="min-w-48 flex-1">
-          <FormLabel htmlFor={`${id}-owner`}>Owner</FormLabel>
-          <Select id={`${id}-owner`} value={owner} onChange={(e) => setOwner(e.target.value)}>
-            <option value="">No owner yet</option>
-            {gone && (
-              <option value={point.assignee!.id}>{point.assignee!.name} (not in the team)</option>
-            )}
-            {people.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="min-w-48 flex-1">
-          <FormLabel htmlFor={`${id}-due`}>By when</FormLabel>
+      <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+        <div>
+          <FormLabel htmlFor={`${id}-title`}>What needs doing</FormLabel>
           <Input
-            id={`${id}-due`}
-            type="date"
-            value={due}
-            onChange={(e) => setDue(e.target.value)}
+            id={`${id}-title`}
+            required
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
           />
         </div>
-      </div>
+        <div className="flex flex-wrap gap-3">
+          <div className="min-w-48 flex-1">
+            <FormLabel htmlFor={`${id}-owner`}>Owner</FormLabel>
+            <Select id={`${id}-owner`} value={owner} onChange={(e) => setOwner(e.target.value)}>
+              <option value="">No owner yet</option>
+              {gone && (
+                <option value={point.assignee!.id}>{point.assignee!.name} (not in the team)</option>
+              )}
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="min-w-48 flex-1">
+            <FormLabel htmlFor={`${id}-due`}>By when</FormLabel>
+            <Input
+              id={`${id}-due`}
+              type="date"
+              value={due}
+              onChange={(e) => setDue(e.target.value)}
+            />
+          </div>
+        </div>
+      </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={busy}>
           {submitLabel}
@@ -134,7 +136,8 @@ function PointRow({
   from?: boolean
 }) {
   const change = useChange()
-  const [editing, setEditing] = useState(false)
+  /** The point as it was when editing began, so a teammate's change since is not undone. */
+  const [editing, setEditing] = useState<Point | null>(null)
   const update = useMutation({ ...orpc.actionPoints.update.mutationOptions(), ...change })
   const remove = useMutation({ ...orpc.actionPoints.remove.mutationOptions(), ...change })
   const busy = update.isPending || remove.isPending
@@ -143,7 +146,7 @@ function PointRow({
       <li>
         <PointForm
           id={`point-${point.id}`}
-          point={point}
+          point={editing}
           people={people}
           busy={busy}
           submitLabel="Save action point"
@@ -151,15 +154,15 @@ function PointRow({
             update.mutate(
               {
                 id: point.id,
-                ...(title !== point.title ? { title } : {}),
-                ...(assigneeId !== (point.assignee?.id ?? null) ? { assigneeId } : {}),
-                ...(deadline?.getTime() !== point.deadline?.getTime() ? { deadline } : {}),
+                ...(title !== editing.title ? { title } : {}),
+                ...(assigneeId !== (editing.assignee?.id ?? null) ? { assigneeId } : {}),
+                ...(deadline?.getTime() !== editing.deadline?.getTime() ? { deadline } : {}),
               },
-              { onSuccess: () => setEditing(false) },
+              { onSuccess: () => setEditing(null) },
             )
           }
         >
-          <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(false)}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(null)}>
             Close
           </Button>
           <Button
@@ -207,7 +210,7 @@ function PointRow({
         size="sm"
         variant="ghost"
         aria-label={`Change ${point.title}`}
-        onClick={() => setEditing(true)}
+        onClick={() => setEditing(point)}
       >
         Change
       </Button>
@@ -273,7 +276,9 @@ export function OpenActionPoints({ meetingId }: { meetingId: number }) {
   return (
     <section aria-labelledby="still-open" className={`${SECTION_CARD} mt-4`}>
       <H2 id="still-open">Still open</H2>
-      <P className="text-text-light">These will be listed on the new meeting too.</P>
+      <P className="text-text-light">
+        Until they are done, these are listed on every later meeting.
+      </P>
       <ul aria-labelledby="still-open" className="m-0 flex list-disc flex-col gap-1 pl-6">
         {open.map((p) => (
           <li key={p.id} className="wrap-break-word">

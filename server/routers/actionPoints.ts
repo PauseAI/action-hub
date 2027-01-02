@@ -100,7 +100,13 @@ export const actionPointsRouter = {
           where: {
             type: WorkItemType.TASK,
             status: { not: TaskStatus.completed },
-            meeting: { teamId: meeting.teamId, startsAt: { lt: meeting.startsAt } },
+            meeting: {
+              teamId: meeting.teamId,
+              OR: [
+                { startsAt: { lt: meeting.startsAt } },
+                { startsAt: meeting.startsAt, id: { lt: meeting.id } },
+              ],
+            },
           },
           orderBy: [{ meeting: { startsAt: 'desc' } }, { id: 'asc' }],
           select: ACTION_POINT,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { meetingInput, meetingValues, mergeMeeting, toLocalInput } from './meetings'
+import { meetingInput, meetingValues, mergeMeeting, nextStart, toLocalInput } from './meetings'
 
 const base = {
   title: 'General meeting',
@@ -59,4 +59,11 @@ it('gives a moment to the form on the local clock, and back', () => {
   expect(
     meetingValues({ title: 't', startsAt: at, place: null, attendees: null, notes: '' }),
   ).toEqual({ title: 't', startsAt: '2027-01-05T09:07', place: '', attendees: '', notes: '' })
+})
+
+it('starts the next meeting now, or a week after one still to come', () => {
+  const now = new Date('2027-01-02T12:00:00Z')
+  expect(nextStart(undefined, now)).toBe(now)
+  expect(nextStart(new Date('2026-12-29T19:00:00Z'), now)).toBe(now)
+  expect(nextStart(new Date('2027-01-05T19:00:00Z'), now)).toEqual(new Date('2027-01-12T19:00:00Z'))
 })

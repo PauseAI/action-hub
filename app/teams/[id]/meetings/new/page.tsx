@@ -13,7 +13,13 @@ import PageLoading from '@/components/PageLoading'
 import UnsavedMeeting from '@/components/UnsavedMeeting'
 import { useRequireApproved } from '@/lib/hooks/auth'
 import { draftKey, dropDraft, readDraft } from '@/lib/meeting-draft'
-import { meetingInput, sameMeeting, toLocalInput, type MeetingValues } from '@/lib/meetings'
+import {
+  meetingInput,
+  nextStart,
+  sameMeeting,
+  toLocalInput,
+  type MeetingValues,
+} from '@/lib/meetings'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
@@ -27,14 +33,14 @@ function NewMeetingForm({
   teamId: number
   userId: number
   /** The meeting this one follows. */
-  last?: { title: string; place: string | null; attendees: string | null }
+  last?: { title: string; startsAt: Date; place: string | null; attendees: string | null }
 }) {
   const router = useRouter()
   const showToast = useToast()
   const queryClient = useQueryClient()
   const [opened] = useState<MeetingValues>(() => ({
     title: last?.title ?? '',
-    startsAt: toLocalInput(new Date()),
+    startsAt: toLocalInput(nextStart(last?.startsAt)),
     place: last?.place ?? '',
     attendees: last?.attendees ?? '',
     notes: '',

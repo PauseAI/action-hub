@@ -27,6 +27,12 @@ export function toLocalInput(at: Date): string {
   return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+/** When the meeting after `last` starts, until someone says: now, or a week after one to come. */
+export const nextStart = (last: Date | undefined, now = new Date()) =>
+  last && last >= now ? new Date(last.getTime() + WEEK_MS) : now
+
 export const meetingValues = (m: {
   title: string
   startsAt: Date

@@ -44,9 +44,10 @@ type LoadedWorkItem = {
 
 type Viewer = { id: number; isAdmin: boolean }
 
+/** A meeting's action point has no Discussion: its owner may have left the team. */
 async function loadWithParent(id: number) {
   const item = (await prisma.workItem.findUnique({
-    where: { id },
+    where: { id, meetingId: null },
     select: WORK_ITEM_SELECT,
   })) as LoadedWorkItem | null
   if (!item) return null

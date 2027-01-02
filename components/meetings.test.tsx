@@ -7,12 +7,13 @@ import MeetingPage from '@/app/teams/[id]/meetings/[meetingId]/page'
 import NewMeetingPage from '@/app/teams/[id]/meetings/new/page'
 import type { Volunteer } from '@/generated/prisma/client'
 import { toLocalInput } from '@/lib/meetings'
+import { orpc } from '@/lib/orpc'
 import { prisma } from '@/lib/prisma'
 import { queryClient } from '@/lib/query-client'
 import { createMeeting, createTeam, createVolunteer } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch } from '@/test/rpc-fetch'
+import { failNextFetch, holdNextFetch } from '@/test/rpc-fetch'
 
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
 const retype = async (label: string, text: string) => {
@@ -430,6 +431,40 @@ describe('action points', () => {
     await click('Change Book a hall')
     await click('Delete action point')
     await waitFor(() => expect(list).not.toBeInTheDocument())
+  })
+
+  it("leave a teammate's change alone when something else is edited", async () => {
+    const { me, colleague, team, meeting } = await setup()
+    const { id } = await prisma.workItem.create({
+      data: { type: 'TASK', status: 'not_started', title: 'Bok the hall', meetingId: meeting.id },
+    })
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Bok the hall' }))
+    await prisma.workItem.update({ where: { id }, data: { assigneeId: colleague.id } })
+    await queryClient.invalidateQueries({ queryKey: orpc.actionPoints.key() })
+    const change = screen.getByRole('form', { name: 'Change Bok the hall' })
+    const title = within(change).getByLabelText('What needs doing')
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Book the hall')
+    await click('Save action point')
+    await screen.findByRole('button', { name: 'Change Book the hall' })
+    expect(await prisma.workItem.findUnique({ where: { id } })).toMatchObject({
+      title: 'Book the hall',
+      assigneeId: colleague.id,
+    })
+  })
+
+  it('hold the form still while one is added', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    const title = await screen.findByLabelText('What needs doing')
+    await userEvent.type(title, 'Book the hall')
+    const release = holdNextFetch('actionPoints/add')
+    await click('Add action point')
+    await waitFor(() => expect(title).toBeDisabled())
+    release()
+    await waitFor(() => expect(title).toBeEnabled())
+    expect(title).toHaveValue('')
   })
 
   it('carry over from earlier meetings, and name an owner who has left', async () => {

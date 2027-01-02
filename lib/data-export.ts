@@ -295,6 +295,13 @@ function withoutSecrets(model: string, row: Row): Row {
   return Object.fromEntries(Object.entries(row).filter(([k]) => !secrets.includes(k)))
 }
 
+/** A meeting's action point is its team's, which the person may have left: only their part in it. */
+function actionPointOnly({ foreignKey }: UserLink, row: Row): Row {
+  if (!row.meetingId) return row
+  const { id, meetingId, createdAt } = row
+  return { id, meetingId, createdAt, [foreignKey]: row[foreignKey] }
+}
+
 type Delegate = {
   findMany(args: { where: Row; select?: Record<string, true> }): Promise<Row[]>
 }
@@ -356,7 +363,7 @@ export async function linkedRecords(
   links.forEach((l, i) => {
     const field = l.name.slice(l.model.length + 1)
     records[l.model] ??= {}
-    records[l.model][field] = rows[i].map((r) => withoutSecrets(l.model, r))
+    records[l.model][field] = rows[i].map((r) => withoutSecrets(l.model, actionPointOnly(l, r)))
   })
   return records
 }

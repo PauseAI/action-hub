@@ -78,6 +78,8 @@ describe('action points', () => {
       { title: 'Carry me', meeting: { id: meeting.id, title: 'Private meeting' } },
     ])
     expect((await api.list({ meetingId: meeting.id })).stillOpen).toEqual([])
+    const sameTime = await createMeeting(team.id, { startsAt: meeting.startsAt })
+    expect((await api.list({ meetingId: sameTime.id })).stillOpen).toHaveLength(1)
     await api.update({ id, done: true })
     expect((await api.list({ meetingId: next.id })).stillOpen).toEqual([])
   })
@@ -206,11 +208,14 @@ describe('who can find one', () => {
         await c.projects.list({ search: 'Zebra' }),
         await c.projects.listGrouped({ search: 'Zebra' }),
         await c.notifications.list({}),
+        await c.privacy.export(),
         await c.teams.getById({ id: team.id }).catch(() => null),
         await c.volunteers.getById({ id: bo.id }).catch(() => null),
       ]
       expect(JSON.stringify(seen), who).not.toContain('Zebra')
       for (const attempt of [
+        () => c.workItemComments.list({ workItemId: left.id }),
+        () => c.workItemComments.add({ workItemId: left.id, content: 'Still here' }),
         () => c.workItemComments.list({ workItemId: id }),
         () => c.projects.getTask({ projectId: id, taskId: id }),
         () => c.projects.updateTask({ projectId: id, taskId: id, data: { assigneeId: person.id } }),
