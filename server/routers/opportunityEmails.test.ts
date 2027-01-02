@@ -5,6 +5,7 @@ import {
   chapterFor,
   createAdmin,
   createChapterLead,
+  createMember,
   createOpportunity,
   createOrganiser,
 } from '@/test/factories'
@@ -69,9 +70,21 @@ describe('checking an email', () => {
     await expect(api.save({ ...edit, id: 999_999 })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
-  it('is for whoever runs Opportunities', async () => {
-    const lead = clientAs(await createChapterLead(await chapterFor('Ireland')))
-    await expect(lead.opportunityEmails.current()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  it('is for whoever runs Opportunities, every part of it', async () => {
+    const { leads, global } = await mine()
+    const lead = await createChapterLead(await chapterFor('Ireland'))
+    for (const person of [lead, await createMember(await chapterFor('France'))]) {
+      const api = clientAs(person).opportunityEmails
+      for (const act of [
+        () => api.current(),
+        () => api.save({ ...seen(leads), subject: 'x', emailBody: 'x', discordText: null }),
+        () => api.rewrite(seen(leads)),
+        () => api.send(go(global)),
+      ]) {
+        await expect(act()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      }
+    }
+    expect(emails.sent).toHaveLength(0)
   })
 })
 
@@ -105,15 +118,32 @@ describe("sending PauseAI Global's", () => {
     }
   })
 
-  it('can be tried again when it could not be sent', async () => {
+  it('says why it was refused, and can be tried again', async () => {
     const { api, global } = await mine()
-    emails.failNext()
+    const deliver = vi.spyOn(emails, 'deliver')
+    deliver.mockResolvedValueOnce({ accepted: false, provider: 'ses', reason: 'bounce' })
     await expect(api.send(go(global))).rejects.toMatchObject({
-      message: expect.stringContaining('could not be sent'),
+      message:
+        'Nothing was sent. The address is suppressed, because an earlier email to it bounced.',
     })
+    deliver.mockRestore()
     const retry = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
     expect(retry.sentAt).toBeNull()
     expect(await api.send(go(retry))).toEqual({ message: 'Sent to group@example.org' })
+    expect(emails.last.once).toBe(true)
+  })
+
+  it('says it may have gone when no clear answer came', async () => {
+    const { api, global } = await mine()
+    const deliver = vi.spyOn(emails, 'deliver')
+    const unclear = { message: expect.stringContaining('It may have gone. Check the group') }
+    for (const reason of ['unavailable', 'unknown'] as const) {
+      deliver.mockResolvedValueOnce({ accepted: false, provider: 'ses', reason })
+      await expect(api.send(go(global))).rejects.toMatchObject(unclear)
+    }
+    deliver.mockRestore()
+    emails.failNext()
+    await expect(api.send(go(global))).rejects.toMatchObject(unclear)
   })
 
   it('is refused when who gets it has changed since the dialog named them', async () => {

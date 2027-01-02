@@ -21,7 +21,8 @@ export class FakeSes {
       this.commands.push(command)
       return { MessageId: `ses-message-${this.commands.length}` }
     }
-    return new GuardedTransport(new SesTransport(config, { send } as unknown as SesClient))
+    const client = { send } as unknown as SesClient
+    return new GuardedTransport(new SesTransport(config, client, client))
   }
 
   /** Makes every send fail as SES reports an error: by exception name, with a message. */

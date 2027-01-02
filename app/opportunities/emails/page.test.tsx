@@ -123,6 +123,11 @@ describe('the weekly emails', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('It goes to group@example.org')
     await inDialog('Cancel')
     await click('Send')
+    failNextFetch('opportunityEmails/send')
+    await inDialog('Send')
+    // It stays on the page, as a toast would be gone before someone had checked.
+    expect(await screen.findByText(/No answer came, so it may have gone/)).toBeInTheDocument()
+    await click('Send')
     await inDialog('Send')
     expect(await screen.findByText('Sent to group@example.org')).toBeInTheDocument()
     expect(await screen.findByText(/^Sent by Olu Organiser/)).toBeInTheDocument()

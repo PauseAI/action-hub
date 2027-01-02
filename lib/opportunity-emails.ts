@@ -199,7 +199,9 @@ export function writeGlobalEmail(
   const ours = entries.filter(
     (o) => !o.commentMoment && (isGlobals(o) || o.countries.some((c) => c.name === 'China')),
   )
-  const open = byUrgency(ours.filter((o) => !o.past))
+  const isFinished = (o: EmailEntry) =>
+    o.responses.some((r) => r.chapterId === null && r.status === 'DONE')
+  const open = byUrgency(ours.filter((o) => !o.past && !isFinished(o)))
   const labelled = (label: number) => open.filter((o) => o.label === label)
   const act = labelled(1).toSorted((a, b) => Number(isPickedUp(a)) - Number(isPickedUp(b)))
   const moments = byUrgency(

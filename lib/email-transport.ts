@@ -24,6 +24,11 @@ export type OutgoingEmail = {
   replyTo?: string
   /** One person's own request, such as a password reset: kept out of the bulk cap. */
   essential?: boolean
+  /**
+   * Must not arrive twice: tried once and given up on after ONCE_LIMIT_MS, where others are tried
+   * again. Of its failures, `mayHaveGone` tells those that leave it unclear whether it went.
+   */
+  once?: boolean
   attachments?: EmailAttachment[]
 }
 
@@ -47,6 +52,9 @@ export abstract class EmailTransport {
   }
 }
 
+/** How long an email sent `once` waits for an answer. */
+const ONCE_LIMIT_MS = 20_000
+
 type EmailEnv = Pick<
   typeof env,
   'FROM_EMAIL' | 'REPLY_TO_EMAIL' | 'AWS_REGION' | 'SES_CONFIGURATION_SET'
@@ -62,35 +70,47 @@ export class SesTransport extends EmailTransport {
   constructor(
     private readonly config: EmailEnv,
     private readonly ses: SesClient = new SESv2Client({ region: config.AWS_REGION }),
+    private readonly sesOnce: SesClient = new SESv2Client({
+      region: config.AWS_REGION,
+      maxAttempts: 1,
+    }),
   ) {
     super()
   }
 
-  async deliver({ to, subject, html, replyTo, attachments }: OutgoingEmail): Promise<Delivery> {
+  async deliver({
+    to,
+    subject,
+    html,
+    replyTo,
+    attachments,
+    once,
+  }: OutgoingEmail): Promise<Delivery> {
     const effectiveReplyTo = replyTo || this.config.REPLY_TO_EMAIL
     try {
-      const { MessageId } = await this.ses.send(
-        new SendEmailCommand({
-          FromEmailAddress: this.config.FROM_EMAIL,
-          Destination: { ToAddresses: [to] },
-          ...(effectiveReplyTo && { ReplyToAddresses: [effectiveReplyTo] }),
-          ConfigurationSetName: this.config.SES_CONFIGURATION_SET,
-          Content: {
-            Simple: {
-              Subject: { Data: subject, Charset: 'UTF-8' },
-              Body: { Html: { Data: html, Charset: 'UTF-8' } },
-              ...(attachments?.length && {
-                Attachments: attachments.map((a) => ({
-                  FileName: a.filename,
-                  ContentType: a.contentType,
-                  ContentDisposition: 'ATTACHMENT' as const,
-                  RawContent: Buffer.from(a.content),
-                })),
-              }),
-            },
+      const command = new SendEmailCommand({
+        FromEmailAddress: this.config.FROM_EMAIL,
+        Destination: { ToAddresses: [to] },
+        ...(effectiveReplyTo && { ReplyToAddresses: [effectiveReplyTo] }),
+        ConfigurationSetName: this.config.SES_CONFIGURATION_SET,
+        Content: {
+          Simple: {
+            Subject: { Data: subject, Charset: 'UTF-8' },
+            Body: { Html: { Data: html, Charset: 'UTF-8' } },
+            ...(attachments?.length && {
+              Attachments: attachments.map((a) => ({
+                FileName: a.filename,
+                ContentType: a.contentType,
+                ContentDisposition: 'ATTACHMENT' as const,
+                RawContent: Buffer.from(a.content),
+              })),
+            }),
           },
-        }),
-      )
+        },
+      })
+      const { MessageId } = once
+        ? await this.sesOnce.send(command, { abortSignal: AbortSignal.timeout(ONCE_LIMIT_MS) })
+        : await this.ses.send(command)
       return { accepted: true, provider: this.provider, messageId: MessageId }
     } catch (err) {
       logger.error(err, '[EMAIL ERROR] SES')

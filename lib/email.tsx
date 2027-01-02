@@ -1108,7 +1108,10 @@ export async function sendOnboardingCallEmail({
   })
 }
 
-/** A weekly email about opportunities (lib/opportunity-emails.ts), its `body` in Markdown. */
+/**
+ * A weekly email about opportunities (lib/opportunity-emails.ts), its `body` in Markdown. It goes at
+ * most once, and the answer says what became of it.
+ */
 export async function sendOpportunityEmail({
   to,
   replyTo,
@@ -1119,6 +1122,7 @@ export async function sendOpportunityEmail({
   replyTo: string
   subject: string
   body: string
-}): Promise<boolean> {
-  return sendEmail(to, subject, await render(<OpportunityEmail body={body} />), replyTo)
+}): Promise<Delivery> {
+  const html = await render(<OpportunityEmail body={body} />)
+  return emailTransport().deliver({ to, subject, html, replyTo, once: true })
 }

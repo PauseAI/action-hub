@@ -222,6 +222,10 @@ describe("PauseAI Global's email", () => {
       [
         now('Owned', '2027-01-12', { ...everyone, responses: [answer('PauseAI Global', 'DOING')] }),
         now('Unowned', '2027-01-20', everyone),
+        now('Finished', '2027-01-20', {
+          ...everyone,
+          responses: [answer('PauseAI Global', 'DONE')],
+        }),
         now('In China', '2027-01-21', { countries: [country('China', 'ASIA')] }),
         now('Kenyan', '2027-01-12'),
         made('Plan', { ...everyone, importance: 'HIGH', label: 2 }),
@@ -251,7 +255,7 @@ describe("PauseAI Global's email", () => {
       'In China',
       'Owned',
     ])
-    expect(body).not.toMatch(/Kenyan|Far moment|Long gone/)
+    expect(body).not.toMatch(/Kenyan|Far moment|Long gone|Finished/)
     expect(section(body, 'Plan ahead')).toContain('Plan')
     expect(section(body, 'Quick, or to hand on')).toContain('Quick')
     expect(section(body, 'Comment moments')).toContain('Moment')

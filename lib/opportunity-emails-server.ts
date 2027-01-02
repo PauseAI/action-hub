@@ -3,7 +3,9 @@ import { ORPCError } from '@orpc/server'
 import { Prisma, type OpportunityEmail } from '@/generated/prisma/client'
 import { OpportunityEmailKind } from '@/generated/prisma/enums'
 import { isEmailConfigured, sendOpportunityEmail } from './email'
+import { DELIVERY_FAILURES, failureFrom, mayHaveGone } from './email-delivery'
 import { env } from './env'
+import { logger } from './logger'
 import { todayUtc } from './opportunities'
 import { loadOpportunities } from './opportunities-list'
 import { mondayOf, writeGlobalEmail, writeLeadsEmail } from './opportunity-emails'
@@ -103,7 +105,8 @@ const LOCKED = '55P03'
 
 /**
  * Sends PauseAI Global's email, once, to the address the sender was shown. It is marked as sent only
- * once it has been, so one that failed or was cut short can be sent again.
+ * once it has been, so one that failed or was cut short can be sent again. When it is unclear whether
+ * it went, the error says to check first.
  */
 export async function sendGlobalEmail(
   { to, replyTo, ...seen }: Seen & Recipients,
@@ -125,9 +128,17 @@ export async function sendGlobalEmail(
     }
     await change(seen, { sentAt: new Date(), sentById }, tx)
     const { subject, body } = email
-    if (!(await sendOpportunityEmail({ to, replyTo, subject, body }).catch(() => false))) {
+    const delivery = await sendOpportunityEmail({ to, replyTo, subject, body }).catch(
+      (err: unknown) => {
+        logger.error(err, 'Sending a weekly email failed')
+        return { accepted: false as const, reason: failureFrom(err) }
+      },
+    )
+    if (!delivery.accepted) {
       throw new ORPCError('INTERNAL_SERVER_ERROR', {
-        message: 'The email could not be sent. Try again in a few minutes.',
+        message: mayHaveGone(delivery.reason)
+          ? 'No clear answer came back. It may have gone. Check the group before sending it again.'
+          : `Nothing was sent. ${DELIVERY_FAILURES[delivery.reason]}`,
       })
     }
     return `Sent to ${to}`

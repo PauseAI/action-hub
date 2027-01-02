@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ORPCError } from '@orpc/client'
 import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
 import Button from '@/components/Button'
@@ -133,7 +134,12 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
     },
   }
   const rewrite = useMutation({ ...orpc.opportunityEmails.rewrite.mutationOptions(), ...after })
-  const send = useMutation({ ...orpc.opportunityEmails.send.mutationOptions(), ...after })
+  const send = useMutation({
+    ...orpc.opportunityEmails.send.mutationOptions(),
+    ...after,
+    // Said on the page instead, for as long as it takes to check.
+    onError: undefined,
+  })
   const isLeads = email.kind === 'LEADS'
 
   const copy = async (write: () => Promise<void>) => {
@@ -178,6 +184,13 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
           </strong>{' '}
           Opportunities may have changed since. Write again brings it up to date, and loses any
           edits.
+        </P>
+      )}
+      {send.isError && (
+        <P role="alert" className="text-error">
+          {send.error instanceof ORPCError
+            ? send.error.message
+            : 'No answer came, so it may have gone. Check the group before sending it again.'}
         </P>
       )}
       <div className="mb-5 flex flex-wrap gap-2">
