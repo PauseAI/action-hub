@@ -686,7 +686,8 @@ describe('who came', () => {
     return { team, box: screen.getByLabelText('Who came') }
   }
   const attendees = async () =>
-    (await prisma.meeting.findFirstOrThrow({ where: { title: 'Named' } })).attendees
+    (await prisma.meeting.findFirstOrThrow({ where: { title: 'Named' }, orderBy: { id: 'desc' } }))
+      .attendees
 
   it('offers the team, takes anyone else as a guest, and keeps one name to a line', async () => {
     const { box } = await startNew()
@@ -739,6 +740,52 @@ describe('who came', () => {
     expect(screen.getByRole('option', { name: 'Me Myself' })).toBeInTheDocument()
   })
 
+  it('says a name is already there, and saves it once', async () => {
+    const { box } = await startNew()
+    await userEvent.type(box, 'Gus Guest{Enter}')
+    await userEvent.type(box, 'gus guest{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('gus guest is already there')
+    await userEvent.type(box, 'leag{ArrowDown}{Enter}')
+    await userEvent.type(box, 'col league, Gus Guest{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('is already there')
+    await userEvent.type(box, 'col league')
+    await save()
+    await screen.findByText('Meeting added')
+    expect(await attendees()).toBe('Gus Guest\nCol League')
+  })
+
+  it('shows HTML in a name as it was typed', async () => {
+    const { me, team, meeting } = await setup()
+    const attendees = '<b>Bold</b> & <img src=x onerror=alert(1)>'
+    await prisma.meeting.update({ where: { id: meeting.id }, data: { attendees } })
+    await openMeeting(team.id, meeting.id, me)
+    const shown = await screen.findByRole('list', { name: 'Who came' })
+    expect(shown).toHaveTextContent(attendees)
+    expect(shown.querySelector('b, img')).toBeNull()
+    await click('Edit')
+    expect(names()).toEqual([attendees])
+    expect(
+      screen.getByRole('list', { name: 'Who came, so far' }).querySelector('b, img'),
+    ).toBeNull()
+  })
+
+  it.each([
+    ['Windows line endings', 'Ann\r\nBo, and a friend\r\n\r\nCy'],
+    ['the longest text', `${'x'.repeat(1000)}\n${'y'.repeat(999)}`],
+  ])('saves %s back exactly as they were', async (_, before) => {
+    const { me, team, meeting } = await setup()
+    await prisma.meeting.update({ where: { id: meeting.id }, data: { attendees: before } })
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await userEvent.click(screen.getByLabelText('Who came'))
+    await retype('Notes', 'Only the notes')
+    await saveAndClose()
+    const { attendees, notes } = await prisma.meeting.findUniqueOrThrow({
+      where: { id: meeting.id },
+    })
+    expect({ attendees, notes }).toEqual({ attendees: before, notes: 'Only the notes' })
+  })
+
   it('adds nobody when only the window is left, and keeps the highlight in sight', async () => {
     const { box } = await startNew()
     await userEvent.click(box)
@@ -785,7 +832,10 @@ describe('who came', () => {
     await userEvent.paste('Cy')
     expect(box).toHaveValue('Cy')
     fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 })
     expect(box).toHaveValue('Cy')
+    // So that a phone's keyboard adds the name, and does not move on to the next field.
+    expect(box).toHaveAttribute('enterkeyhint', 'enter')
   })
 
   it('keeps a name still in the box when the page goes away', async () => {

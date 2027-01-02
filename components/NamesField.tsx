@@ -78,6 +78,11 @@ export default function NamesField({
       : []),
   ]
   const shown = open && options.length > 0
+  /** Whether what is in the box is a tag already, and no second person has that name. */
+  const repeated =
+    typed !== editing &&
+    names.some((n) => fold(n) === fold(typed)) &&
+    !absent.some((p) => fold(p.name) === fold(typed))
 
   // The focus stays in the box, so the browser does not follow the highlight by itself.
   useEffect(() => {
@@ -102,9 +107,9 @@ export default function NamesField({
     if (name !== null) settle(withName(tags, name), `Added ${name}`)
     else if (guest) {
       const whole = typed === editing ? typed : member?.name
-      const again = typed !== editing && member && !absent.some((p) => p.name === member.name)
-      if (again) settle(tags, `${member.name} is already there`)
-      else settle(whole ? withName(tags, whole) : addNames(tags, typed), `Added ${guest}`)
+      const next = whole ? withName(tags, whole) : addNames(tags, typed)
+      const again = repeated || next === tags
+      settle(again ? tags : next, again ? `${guest} is already there` : `Added ${guest}`)
     }
   }
   const remove = (index: number) => {
@@ -115,8 +120,9 @@ export default function NamesField({
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    // The keys that choose between characters, in Japanese for one, are not for the list.
-    if (e.nativeEvent.isComposing) return
+    // The keys that choose between characters, in Japanese for one, are not for the list. Safari
+    // says so of the last of them only by its key code.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       setOpen(true)
@@ -171,6 +177,7 @@ export default function NamesField({
             aria-activedescendant={shown && active >= 0 ? `${listId}-${active}` : undefined}
             aria-describedby={`${listId}-help`}
             autoComplete="off"
+            enterKeyHint="enter"
             maxLength={Math.max(0, maxLength - (tags ? tags.length + 1 : 0))}
             className="min-w-40 flex-1 border-0 bg-transparent p-1 text-[1rem] text-brand-text outline-none!"
             value={typed}
@@ -198,6 +205,8 @@ export default function NamesField({
               // Still in the box, in a window someone has looked away from.
               if (document.activeElement === e.currentTarget) return
               if (shown && options[active]?.name) pick(options[active].name)
+              // Left in, it would be saved a second time.
+              else if (repeated) pick(null)
               else close()
             }}
             onKeyDown={onKeyDown}

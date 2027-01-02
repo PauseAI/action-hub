@@ -226,6 +226,21 @@ describe("a team's meetings", () => {
     expect(await api.getById({ id: later.id })).toMatchObject({ place: null, attendees: null })
   })
 
+  it('offers only approved, active members by name, with nothing else about them', async () => {
+    const { uk, team, api, member } = await setup()
+    for (const overrides of [
+      { suspendedAt: new Date() },
+      { deletedAt: new Date() },
+      { approvalStatus: 'pending' as const },
+    ]) {
+      await join(team.id, await createMember(uk, overrides))
+    }
+    await createMember(uk)
+    expect((await api.list({ teamId: team.id })).people).toEqual([
+      { id: member.id, name: 'Mem Ber' },
+    ])
+  })
+
   it('refuses an edit based on an older version, and keeps the one that came first', async () => {
     const { api, team, meeting, uk } = await setup()
     const colleague = await createMember(uk, { name: 'Col League' })
