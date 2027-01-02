@@ -77,7 +77,12 @@ describe('the weekly emails', () => {
     await click('Copy for Discord')
     expect(await screen.findByText(/Could not copy/)).toBeInTheDocument()
 
+    // Looking at the other email keeps what is being typed in this one.
     await click('Edit')
+    await userEvent.type(screen.getByLabelText('Email'), ' and more')
+    await userEvent.click(screen.getByRole('tab', { name: 'PauseAI Global' }))
+    await userEvent.click(screen.getByRole('tab', { name: "Chapters' leads" }))
+    expect(screen.getByLabelText('Email')).toHaveValue('My **words** and more')
     await click('Cancel')
     await click('Write again')
     await inDialog('Cancel')
@@ -123,6 +128,34 @@ describe('the weekly emails', () => {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
     expect(emails.sent).toHaveLength(2)
+  })
+
+  it('says when it was written on an earlier day', async () => {
+    await renderApp(<OpportunityEmailsPage />, { as: await createOrganiser() })
+    await screen.findByText('Opportunities this week')
+    expect(screen.queryByText(/may have changed since/)).not.toBeInTheDocument()
+    await prisma.opportunityEmail.updateMany({
+      where: { kind: 'LEADS' },
+      data: { updatedAt: new Date(Date.now() - 2 * 864e5) },
+    })
+    await queryClient.invalidateQueries({ queryKey: orpc.opportunityEmails.key() })
+    expect(await screen.findByText(/may have changed since/)).toBeInTheDocument()
+  })
+
+  it("keeps another admin's change to the address someone did not touch", async () => {
+    await renderApp(<PlatformSettingsPage />, { as: await createAdmin() })
+    await userEvent.type(await screen.findByLabelText('Where replies go'), 'team@example.org')
+    await prisma.platformSettings.update({
+      where: { id: 1 },
+      data: { opportunityEmailTo: 'new@example.org' },
+    })
+    await click('Save addresses')
+    await screen.findByText('Settings saved')
+    expect(await prisma.platformSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
+      opportunityEmailTo: 'new@example.org',
+      opportunityEmailReplyTo: 'team@example.org',
+    })
+    await waitFor(() => expect(screen.getByLabelText('Who gets it')).toHaveValue('new@example.org'))
   })
 
   it('tries again when it cannot load, and turns others away', async () => {

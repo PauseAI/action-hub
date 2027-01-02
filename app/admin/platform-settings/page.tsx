@@ -14,6 +14,8 @@ import Input from '@/components/ui/Input'
 import { H1, H2 } from '@/components/Heading'
 import { P } from '@/components/Text'
 
+type WeeklyEmailInput = { opportunityEmailTo?: string; opportunityEmailReplyTo?: string }
+
 /** Who PauseAI Global's weekly email about opportunities goes to, and where replies to it do. */
 function WeeklyEmailAddresses({
   to,
@@ -24,19 +26,18 @@ function WeeklyEmailAddresses({
   to: string | null
   replyTo: string | null
   busy: boolean
-  onSave: (input: { opportunityEmailTo: string; opportunityEmailReplyTo: string }) => void
+  onSave: (input: WeeklyEmailInput) => void
 }) {
-  const [values, setValues] = useState({
-    opportunityEmailTo: to ?? '',
-    opportunityEmailReplyTo: replyTo ?? '',
-  })
+  // Only what has been typed, so that saving it undoes nobody else's change to the other.
+  const [typed, setTyped] = useState<WeeklyEmailInput>({})
+  const values = { opportunityEmailTo: to ?? '', opportunityEmailReplyTo: replyTo ?? '', ...typed }
   return (
     <form
       aria-labelledby="weekly-email-heading"
       className="border-y sm:border border-brand-border -mx-4 sm:mx-0 rounded-none sm:rounded-lg p-4 sm:p-6 mt-6"
       onSubmit={(e) => {
         e.preventDefault()
-        onSave(values)
+        onSave(typed)
       }}
     >
       <H2 id="weekly-email-heading" className="text-lg font-semibold m-0! mb-3!">
@@ -51,7 +52,7 @@ function WeeklyEmailAddresses({
         id="weekly-email-to"
         placeholder="Addresses, with commas between them"
         value={values.opportunityEmailTo}
-        onChange={(e) => setValues((v) => ({ ...v, opportunityEmailTo: e.target.value }))}
+        onChange={(e) => setTyped((v) => ({ ...v, opportunityEmailTo: e.target.value }))}
       />
       <FormLabel htmlFor="weekly-email-reply-to" className="mt-4">
         Where replies go
@@ -60,7 +61,7 @@ function WeeklyEmailAddresses({
         id="weekly-email-reply-to"
         type="email"
         value={values.opportunityEmailReplyTo}
-        onChange={(e) => setValues((v) => ({ ...v, opportunityEmailReplyTo: e.target.value }))}
+        onChange={(e) => setTyped((v) => ({ ...v, opportunityEmailReplyTo: e.target.value }))}
       />
       <Button type="submit" size="sm" className="mt-4" disabled={busy}>
         Save addresses

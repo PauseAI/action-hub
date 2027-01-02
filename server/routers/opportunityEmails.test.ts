@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { runOpportunityEmailsJob } from '@/jobs/opportunity-emails'
 import { prisma } from '@/lib/prisma'
 import {
@@ -30,6 +30,9 @@ const mine = async () => {
   const of = (kind: 'LEADS' | 'GLOBAL') => all.find((e) => e.kind === kind)!
   return { api, leads: of('LEADS'), global: of('GLOBAL') }
 }
+const TO = { to: ['a@example.org', 'b@example.org'], replyTo: 'team@example.org' }
+/** What pressing Send says: the version on the screen, and who the dialog named. */
+const go = (e: { id: number; updatedAt: Date }, recipients = TO) => ({ ...seen(e), ...recipients })
 const seen = (e: { id: number; updatedAt: Date }) => ({ id: e.id, basedOn: e.updatedAt })
 
 describe('the weekly job', () => {
@@ -81,9 +84,9 @@ describe("sending PauseAI Global's", () => {
       emailBody: '## Do now\n\n**One** ![x](https://bad.test/x.png)',
       discordText: null,
     })
-    await expect(api.send(seen(global))).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(api.send(go(global))).rejects.toMatchObject({ code: 'CONFLICT' })
     const checked = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
-    const results = await Promise.allSettled([api.send(seen(checked)), api.send(seen(checked))])
+    const results = await Promise.allSettled([api.send(go(checked)), api.send(go(checked))])
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
     expect(emails.sent.map((e) => e.to)).toEqual(['a@example.org', 'b@example.org'])
     expect(emails.last).toMatchObject({ subject: 'This week', replyTo: 'team@example.org' })
@@ -94,7 +97,7 @@ describe("sending PauseAI Global's", () => {
     const sent = after.find((e) => e.kind === 'GLOBAL')!
     expect(sent.sentBy?.name).toBe('Olu Organiser')
     for (const act of [
-      () => api.send(seen(sent)),
+      () => api.send(go(sent)),
       () => api.rewrite(seen(sent)),
       () => api.save({ ...seen(sent), subject: 'x', emailBody: 'x', discordText: null }),
     ]) {
@@ -105,28 +108,50 @@ describe("sending PauseAI Global's", () => {
   it('says who it missed, and can be tried again when it reached nobody', async () => {
     const { api, global } = await mine()
     emails.failAll()
-    await expect(api.send(seen(global))).rejects.toMatchObject({
+    await expect(api.send(go(global))).rejects.toMatchObject({
       message: expect.stringContaining('could not be sent to anyone'),
     })
     emails.reset()
     emails.failNext()
     const retry = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
     expect(retry.sentAt).toBeNull()
-    expect(await api.send(seen(retry))).toEqual({
+    expect(await api.send(go(retry))).toEqual({
       message: 'Sent to 1 address, but not to a@example.org',
     })
   })
 
+  it('is refused when who gets it has changed since the dialog named them', async () => {
+    const { api, global } = await mine()
+    await settings('a@example.org, b@example.org, all@example.org', 'team@example.org')
+    await expect(api.send(go(global))).rejects.toMatchObject({ code: 'CONFLICT' })
+    await settings('a@example.org, b@example.org', 'other@example.org')
+    await expect(api.send(go(global))).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(emails.sent).toHaveLength(0)
+  })
+
+  it('is not marked as sent when the server stops part way', async () => {
+    const { api, global } = await mine()
+    const deliver = vi.spyOn(emails, 'deliver').mockImplementation(async () => {
+      // What anyone else sees while it is going out, and after a crash.
+      const row = await prisma.opportunityEmail.findUniqueOrThrow({ where: { id: global.id } })
+      expect(row.sentAt).toBeNull()
+      return { accepted: true } as never
+    })
+    await api.send(go(global))
+    expect(deliver).toHaveBeenCalledTimes(2)
+    deliver.mockRestore()
+  })
+
   it("waits for its settings, and never sends the leads'", async () => {
     const { api, leads, global } = await mine()
-    await expect(api.send(seen(leads))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    await expect(api.send(go(leads))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     for (const [to, replyTo] of [
       [null, 'team@example.org'],
       ['a@example.org', null],
     ]) {
       await settings(to, replyTo)
       expect((await api.current()).recipients).toBeNull()
-      await expect(api.send(seen(global))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+      await expect(api.send(go(global))).rejects.toMatchObject({ code: 'BAD_REQUEST' })
     }
     expect(emails.sent).toHaveLength(0)
   })

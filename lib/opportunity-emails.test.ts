@@ -72,7 +72,7 @@ describe("the leads' email", () => {
       responses: [answer('Kenya', 'DOING'), answer('France', 'NOT_FOR_US')],
     })
     const { subject, body, discordText } = write(entries)
-    expect(subject).toBe('Opportunities this week: 6 to act on now')
+    expect(subject).toBe('Opportunities this week: 7 to act on now')
     const act = section(body, 'Act now')
     expect(
       order(
@@ -81,12 +81,15 @@ describe("the leads' email", () => {
       ),
     ).toEqual(['Act 2', 'Act 3', 'Act 4', 'Act 5', 'Act 6', 'Act 7'])
     expect(act).toContain(`### [Act 2](${APP}/opportunities/${entries[6].id})`)
-    expect(act).toContain('**When:** Act by 12 Jan 2027, tomorrow')
+    expect(act).toContain('**When:** Act by 12 Jan 2027\n')
     expect(act).toContain('**What to do:** Send two pages')
     expect(act).toContain('**Guide:** yes')
     expect(act).toContain("**Who's on it:** Kenya")
     expect(act).toContain("**Who's on it:** nobody yet")
-    // The one left out of Act now still has a place further down.
+    expect(act).toContain(
+      `[1 more is urgent and important](${APP}/opportunities?importance=HIGH&urgency=urgent)`,
+    )
+    // That one still has a place further down.
     expect(section(body, 'Around the world')).toContain('Act 8')
     expect(discordText).toContain('Act 2')
     expect(discordText.length).toBeLessThan(2000)
@@ -174,6 +177,28 @@ describe("the leads' email", () => {
     expect(body).toContain('Nothing is both urgent and important this week')
     expect(body).toMatch(/with the help of AI.*check the source/)
     expect(body).toContain(`${APP}/opportunities`)
+  })
+
+  it('leaves web and email addresses working, and no sign of how soon, as it may go out days later', () => {
+    const { body } = write([
+      now('Call', '2027-01-12', {
+        suggestedAction: 'See https://gov.test/call_for#how_to. Write to ai_team@gov.test, *soon*',
+      }),
+    ])
+    expect(body).toContain(
+      'See <https://gov.test/call_for#how_to>. Write to <ai_team@gov.test>, \\*soon\\*',
+    )
+    expect(body).not.toMatch(/tomorrow|days left/)
+  })
+
+  it('names every country on Discord, or how many more there are', () => {
+    const places = ['Chad', 'France', 'Ghana', 'Kenya'].map((n) => country(n, 'AFRICA'))
+    const { discordText } = write([
+      now('Two', '2027-01-12', { countries: places.slice(0, 2) }),
+      now('Four', '2027-01-13', { countries: places }),
+    ])
+    expect(discordText).toContain('Chad, France')
+    expect(discordText).toContain('Chad, France and 2 more')
   })
 
   it('shows what was typed as typed, and pings nobody on Discord', () => {

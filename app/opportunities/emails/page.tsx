@@ -20,7 +20,7 @@ import { formatDateTime } from '@/lib/format-date'
 import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { lastOpportunityList } from '@/lib/hooks/opportunity-filters'
 import { LONGER_FIELDS } from '@/lib/input-limits'
-import { formatDay } from '@/lib/opportunities'
+import { formatDay, todayUtc } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -28,6 +28,7 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 type Current = InferRouterOutputs<AppRouter>['opportunityEmails']['current']
 type Email = Current['emails'][number]
 
+const dayOf = (date: Date) => date.toISOString().slice(0, 10)
 const seen = (email: Email) => ({ id: email.id, basedOn: email.updatedAt })
 
 /** What a change to an email shares: a toast, and the latest version whatever came of it. */
@@ -66,9 +67,9 @@ function EmailForm({ email, onDone }: { email: Email; onDone: () => void }) {
       }}
     >
       <div>
-        <FormLabel htmlFor="email-subject">Subject</FormLabel>
+        <FormLabel htmlFor={`${email.kind}-subject`}>Subject</FormLabel>
         <Input
-          id="email-subject"
+          id={`${email.kind}-subject`}
           required
           maxLength={200}
           value={subject}
@@ -76,9 +77,9 @@ function EmailForm({ email, onDone }: { email: Email; onDone: () => void }) {
         />
       </div>
       <div>
-        <FormLabel htmlFor="email-body">Email</FormLabel>
+        <FormLabel htmlFor={`${email.kind}-body`}>Email</FormLabel>
         <Textarea
-          id="email-body"
+          id={`${email.kind}-body`}
           required
           rows={20}
           maxLength={LONGER_FIELDS.emailBody}
@@ -91,9 +92,9 @@ function EmailForm({ email, onDone }: { email: Email; onDone: () => void }) {
       </div>
       {discordText !== null && (
         <div>
-          <FormLabel htmlFor="email-discord">For Discord</FormLabel>
+          <FormLabel htmlFor={`${email.kind}-discord`}>For Discord</FormLabel>
           <Textarea
-            id="email-discord"
+            id={`${email.kind}-discord`}
             rows={8}
             maxLength={LONGER_FIELDS.discordText}
             value={discordText}
@@ -119,7 +120,11 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
   const preview = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
   // The version on the screen when the dialog opened, which is the one acted on.
-  const [asking, setAsking] = useState<{ to: 'rewrite' | 'send'; email: Email } | null>(null)
+  const [asking, setAsking] = useState<{
+    to: 'rewrite' | 'send'
+    email: Email
+    recipients: Current['recipients']
+  } | null>(null)
   const after = {
     ...change,
     onSettled: () => {
@@ -166,9 +171,21 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
           A global admin needs to say who gets it, and where replies go, in Platform settings.
         </P>
       )}
+      {!email.sentAt && dayOf(email.updatedAt) < todayUtc() && (
+        <P>
+          <strong className="font-semibold">
+            Last changed on {formatDay(dayOf(email.updatedAt))}.
+          </strong>{' '}
+          Opportunities may have changed since. Write again brings it up to date, and loses any
+          edits.
+        </P>
+      )}
       <div className="mb-5 flex flex-wrap gap-2">
         {!email.sentAt && !isLeads && (
-          <Button disabled={!recipients} onClick={() => setAsking({ to: 'send', email })}>
+          <Button
+            disabled={!recipients}
+            onClick={() => setAsking({ to: 'send', email, recipients })}
+          >
             Send
           </Button>
         )}
@@ -186,7 +203,7 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
             <Button variant="secondary" onClick={() => setEditing(true)}>
               Edit
             </Button>
-            <Button variant="ghost" onClick={() => setAsking({ to: 'rewrite', email })}>
+            <Button variant="ghost" onClick={() => setAsking({ to: 'rewrite', email, recipients })}>
               Write again
             </Button>
           </>
@@ -217,10 +234,10 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
       <ConfirmDialog
         isOpen={asking?.to === 'send'}
         title="Send this email?"
-        body={`It goes to ${recipients?.to.join(', ')}. Replies go to ${recipients?.replyTo}. It can be sent only once.`}
+        body={`It goes to ${asking?.recipients?.to.join(', ')}. Replies go to ${asking?.recipients?.replyTo}. It can be sent only once.`}
         confirmLabel="Send"
         busy={send.isPending}
-        onConfirm={() => send.mutate(seen(asking!.email))}
+        onConfirm={() => send.mutate({ ...seen(asking!.email), ...asking!.recipients! })}
         onClose={() => setAsking(null)}
       />
     </>
@@ -236,19 +253,18 @@ export default function OpportunityEmailsPage() {
     enabled: !!user,
   })
   if (loading || !user || (!data && !isError)) return <PageLoading />
-  const email = data?.emails.find((e) => e.kind === kind)
   return (
     <main className="container py-5 pb-15">
       <Link href={lastOpportunityList()} className="mb-4 block text-sm text-primary-text underline">
         ← All opportunities
       </Link>
       <H1>Weekly emails</H1>
-      {!email || !data ? (
+      {!data ? (
         <LoadFailed what="the weekly emails" onRetry={refetch} />
       ) : (
         <>
           <P className="text-text-light">
-            For the week of {formatDay(email.week.toISOString())}. Written by rules each Monday.
+            For the week of {formatDay(dayOf(data.emails[0].week))}. Written by rules each Monday.
           </P>
           <Tabs
             role="tablist"
@@ -260,7 +276,12 @@ export default function OpportunityEmailsPage() {
             onChange={setKind}
           />
           <div className={`${SECTION_CARD} overflow-hidden wrap-break-word`}>
-            <EmailPanel key={email.id} email={email} recipients={data.recipients} />
+            {/* Both stay, so that looking at one keeps what is being typed in the other. */}
+            {data.emails.map((email) => (
+              <div key={email.kind} hidden={email.kind !== kind}>
+                <EmailPanel email={email} recipients={data.recipients} />
+              </div>
+            ))}
           </div>
         </>
       )}

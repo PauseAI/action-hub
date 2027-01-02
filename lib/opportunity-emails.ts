@@ -8,7 +8,7 @@ import {
   lastDay,
   outcomeLine,
   placesOf,
-  soonLabel,
+  shortList,
 } from './opportunities'
 import { findOpportunities, type Findable } from './opportunity-filters'
 import { REGION_LABELS } from './opportunity-labels'
@@ -39,29 +39,40 @@ export function mondayOf(day: string): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** Text someone typed, on one line, with nothing in it read as Markdown or as a mention. */
+/** A web or email address, without a full stop or bracket that ends the sentence around it. */
+const ADDRESS = /(https?:\/\/[^\s<>]*[^\s<>.,;:!?)'"]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/
+
+/** Text someone typed, on one line: addresses are links, and nothing else is read as Markdown. */
 const typed = (text: string) =>
   text
     .replace(/\s+/g, ' ')
     .trim()
+    .split(ADDRESS)
+    .map((part, i) => (i % 2 === 1 ? `<${part}>` : part.replace(/[\\`*_[\]<>#~|]/g, '\\$&')))
+    .join('')
+
+/** A title, which is itself a link, so an address in it is only text. */
+const title = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
     .replace(/[\\`*_[\]<>#~|]/g, '\\$&')
-    .replaceAll('@', '@\u200b')
+
+/** The same where an @ would ping people. */
+const onDiscord = (text: string) => title(text).replaceAll('@', '@\u200b')
 
 const isDoing = (r: { status: string }) => DOING_STATUSES.includes(r.status)
 const isGlobals = (o: EmailEntry) => o.level === 'GLOBAL' || o.allChapters
 
-/** When it counts, and how soon: "Act by 12 Jan 2027, tomorrow". */
-function when(o: EmailEntry, today: string): string {
+/** When it counts: a date alone, as the email may go out days after it is written. */
+const when = (o: EmailEntry): string =>
   // The event's date once its deadline no longer counts.
-  const [date] = dateLines(o.keyDate === o.actionDeadline ? o : { ...o, actionDeadline: null })
-  const soon = soonLabel(o, today)
-  return soon ? `${date}, ${soon[0].toLowerCase()}${soon.slice(1)}` : date
-}
+  dateLines(o.keyDate === o.actionDeadline ? o : { ...o, actionDeadline: null })[0]
 
 /** Who has taken it on, chapters first, and whether PauseAI Global has or might. */
 function who(o: EmailEntry): string {
   const on = o.responses.filter((r) => r.status === 'DONE' || isDoing(r))
-  const chapters = on.filter((r) => r.chapterId !== null).map((r) => typed(r.chapterName))
+  const chapters = on.filter((r) => r.chapterId !== null).map((r) => title(r.chapterName))
   const names = chapters.join(', ') || 'nobody yet'
   if (on.some((r) => r.chapterId === null)) return `${names}. PauseAI Global is on this`
   return isGlobals(o) ? `${names}. PauseAI Global may also act` : names
@@ -69,19 +80,19 @@ function who(o: EmailEntry): string {
 
 const byUrgency = (entries: EmailEntry[]) => entries.toSorted(compareByLabel)
 
-const writer = (today: string, appUrl: string) => {
-  const link = (o: EmailEntry) => `[${typed(o.title)}](${appUrl}/opportunities/${o.id})`
+const writer = (appUrl: string) => {
+  const link = (o: EmailEntry) => `[${title(o.title)}](${appUrl}/opportunities/${o.id})`
   return {
     /** One line. */
     line: (o: EmailEntry, extra = '') =>
-      `- ${link(o)}: ${when(o, today)}. ${placesOf(o).map(typed).join(', ')}${extra && `. ${extra}`}`,
+      `- ${link(o)}: ${when(o)}. ${placesOf(o).map(title).join(', ')}${extra && `. ${extra}`}`,
     /** All someone needs to decide. */
     card: (o: EmailEntry) =>
       [
         `### ${link(o)}`,
         '',
-        `- **Where:** ${placesOf(o).map(typed).join(', ')}`,
-        `- **When:** ${when(o, today)}`,
+        `- **Where:** ${placesOf(o).map(title).join(', ')}`,
+        `- **When:** ${when(o)}`,
         ...(o.suggestedAction ? [`- **What to do:** ${typed(o.suggestedAction)}`] : []),
         `- **Guide:** ${o.hasGuide ? 'yes' : o.noGuideNeeded ? 'not needed' : 'not yet'}`,
         `- **Who's on it:** ${who(o)}`,
@@ -125,15 +136,17 @@ function aroundTheWorld(entries: EmailEntry[], today: string) {
     const chosen = worth.slice(0, Math.min(roomFor(region), room))
     chosen.forEach((o) => taken.add(o))
     room -= chosen.length
-    return { title: region === null ? 'Global' : REGION_LABELS[region], chosen }
+    return { region: region === null ? 'Global' : REGION_LABELS[region], chosen }
   }).filter(({ chosen }) => chosen.length > 0)
 }
 
 /** The email to chapters' leads, with a shorter version for Discord. */
 export function writeLeadsEmail(entries: EmailEntry[], today: string, appUrl: string) {
-  const { card, line } = writer(today, appUrl)
+  const { card, line } = writer(appUrl)
   const open = entries.filter((o) => !o.past && !o.commentMoment)
-  const act = byUrgency(open.filter((o) => o.label === 1)).slice(0, ACT_NOW_LINES)
+  const urgent = byUrgency(open.filter((o) => o.label === 1))
+  const act = urgent.slice(0, ACT_NOW_LINES)
+  const more = urgent.length - act.length
   const world = aroundTheWorld(
     open.filter((o) => !act.includes(o)),
     today,
@@ -141,9 +154,14 @@ export function writeLeadsEmail(entries: EmailEntry[], today: string, appUrl: st
   const body = [
     '## Act now',
     ...(act.length > 0 ? act.map(card) : ['Nothing is both urgent and important this week.']),
+    ...(more > 0
+      ? [
+          `[${more} more ${more === 1 ? 'is' : 'are'} urgent and important](${appUrl}/opportunities?importance=HIGH&urgency=urgent)`,
+        ]
+      : []),
     ...(world.length > 0 ? ['## Around the world'] : []),
-    ...world.map(({ title, chosen }) =>
-      [`**${title}**`, '', ...chosen.map((o) => line(o))].join('\n'),
+    ...world.map(({ region, chosen }) =>
+      [`**${region}**`, '', ...chosen.map((o) => line(o))].join('\n'),
     ),
     '---',
     'Some of these were found and written with the help of AI, so check the source before you act.',
@@ -152,15 +170,17 @@ export function writeLeadsEmail(entries: EmailEntry[], today: string, appUrl: st
   const discordText = [
     '**Opportunities this week**',
     ...(act.length > 0
-      ? act.map((o) => `- **${typed(o.title)}**: ${when(o, today)}. ${placesOf(o)[0]}`)
+      ? act.map(
+          (o) => `- **${onDiscord(o.title)}**: ${when(o)}. ${onDiscord(shortList(placesOf(o)))}`,
+        )
       : ['Nothing is both urgent and important this week.']),
     '',
     `Everything, with guides and who is on what: <${appUrl}/opportunities>`,
   ].join('\n')
   return {
     subject:
-      act.length > 0
-        ? `Opportunities this week: ${act.length} to act on now`
+      urgent.length > 0
+        ? `Opportunities this week: ${urgent.length} to act on now`
         : 'Opportunities this week',
     body,
     discordText,
@@ -174,7 +194,7 @@ export function writeGlobalEmail(
   today: string,
   appUrl: string,
 ) {
-  const { line } = writer(today, appUrl)
+  const { line } = writer(appUrl)
   const ours = entries.filter(
     (o) => !o.commentMoment && (isGlobals(o) || o.countries.some((c) => c.name === 'China')),
   )
@@ -192,8 +212,8 @@ export function writeGlobalEmail(
   )
   const gone = ours.filter((o) => o.past && daysUntil(lastDay(o, today)!, today) >= -GONE_DAYS)
   const withWho = (o: EmailEntry) => line(o, `On it: ${who(o)}`)
-  const part = (title: string, lines: string[]) =>
-    lines.length > 0 ? [`## ${title}\n\n${lines.join('\n')}`] : []
+  const part = (heading: string, lines: string[]) =>
+    lines.length > 0 ? [`## ${heading}\n\n${lines.join('\n')}`] : []
   const current = entries.filter((o) => !o.past)
   return {
     subject: `Opportunities for PauseAI Global${act.length > 0 ? `: ${act.length} to do now` : ''}`,
@@ -211,8 +231,8 @@ export function writeGlobalEmail(
       ),
       ...part('What needs work', [
         ...HEALTH_CHECKS.map(
-          ({ title, filters }) =>
-            `- ${title}: ${findOpportunities(current, { search: '', filters }, today).length}`,
+          (check) =>
+            `- ${check.title}: ${findOpportunities(current, { search: '', filters: check.filters }, today).length}`,
         ),
         `- Suggestions to check: ${suggestionsWaiting}`,
       ]),
