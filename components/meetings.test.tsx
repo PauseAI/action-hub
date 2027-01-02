@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TasksPage from '@/app/tasks/page'
@@ -728,6 +728,29 @@ describe('who came', () => {
     expect(box).toHaveValue('mys')
   })
 
+  it('does not add a member twice, and offers the rest again at a click', async () => {
+    const { box } = await startNew()
+    await userEvent.type(box, 'leag{ArrowDown}{Enter}')
+    await userEvent.type(box, 'col league{Enter}')
+    expect(names()).toEqual(['Col League'])
+    expect(box).toHaveValue('')
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    await userEvent.click(box)
+    expect(screen.getByRole('option', { name: 'Me Myself' })).toBeInTheDocument()
+  })
+
+  it('adds nobody when only the window is left, and keeps the highlight in sight', async () => {
+    const { box } = await startNew()
+    await userEvent.click(box)
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    expect(scrolled.mock.contexts.at(-1)).toBe(screen.getByRole('option', { selected: true }))
+    scrolled.mockRestore()
+    fireEvent.blur(box)
+    expect(screen.queryByRole('list', { name: 'Who came, so far' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { selected: true })).toBeInTheDocument()
+  })
+
   it('tells apart two of one name, and keeps a comma in a name', async () => {
     const { me, team } = await setup()
     for (const name of ['Sam Smith', 'Sam Smith', 'Jane Doe, PhD']) {
@@ -755,6 +778,10 @@ describe('who came', () => {
     await userEvent.click(box)
     await userEvent.paste('Ann\r\nBo\n')
     expect(names()).toEqual(['Ann', 'Bo'])
+    await userEvent.type(box, 'Half')
+    ;(box as HTMLInputElement).setSelectionRange(0, 4)
+    await userEvent.paste('Di\nEd')
+    expect(names()).toEqual(['Ann', 'Bo', 'Di', 'Ed'])
     await userEvent.paste('Cy')
     expect(box).toHaveValue('Cy')
     fireEvent.keyDown(box, { key: 'Enter', isComposing: true })

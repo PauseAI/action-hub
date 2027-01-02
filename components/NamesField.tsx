@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { addNames, namesIn, removeName, withName } from '@/lib/meetings'
 import { textMatches } from '@/lib/text-match'
 import { NAME_TAG } from '@/lib/ui-classes'
@@ -53,6 +53,7 @@ export default function NamesField({
   /** Said to a screen reader, as a tag appears or goes away from where the focus is. */
   const [said, setSaid] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLUListElement>(null)
   const listId = useId()
 
   // Someone else's text can replace the value, and what was in the box with it.
@@ -61,8 +62,9 @@ export default function NamesField({
   const names = namesIn(tags)
   const guest = typed.trim()
   const member = people.find((p) => fold(p.name) === fold(typed))
+  const absent = notYet(people, names)
   const options = [
-    ...notYet(people, names)
+    ...absent
       .filter((p) => textMatches(p.name, guest))
       .map((p) => ({ key: String(p.id), name: p.name, text: p.name })),
     ...(guest && !member
@@ -76,6 +78,11 @@ export default function NamesField({
       : []),
   ]
   const shown = open && options.length > 0
+
+  // The focus stays in the box, so the browser does not follow the highlight by itself.
+  useEffect(() => {
+    if (active >= 0) list.current!.children[active]?.scrollIntoView({ block: 'nearest' })
+  }, [active])
 
   const close = () => {
     setOpen(false)
@@ -95,7 +102,9 @@ export default function NamesField({
     if (name !== null) settle(withName(tags, name), `Added ${name}`)
     else if (guest) {
       const whole = typed === editing ? typed : member?.name
-      settle(whole ? withName(tags, whole) : addNames(tags, typed), `Added ${guest}`)
+      const again = typed !== editing && member && !absent.some((p) => p.name === member.name)
+      if (again) settle(tags, `${member.name} is already there`)
+      else settle(whole ? withName(tags, whole) : addNames(tags, typed), `Added ${guest}`)
     }
   }
   const remove = (index: number) => {
@@ -177,10 +186,17 @@ export default function NamesField({
               const pasted = e.clipboardData.getData('text')
               if (!/\r|\n/.test(pasted.trim())) return
               e.preventDefault()
-              settle(addNames(tags, `${typed}${pasted}`), 'Added the names pasted')
+              const { selectionStart, selectionEnd } = e.currentTarget
+              const before = typed.slice(0, selectionStart!)
+              const after = typed.slice(selectionEnd!)
+              settle(addNames(tags, before + pasted + after), 'Added the names pasted')
             }}
             onFocus={() => setOpen(true)}
-            onBlur={() => {
+            // A choice closes the list and leaves the focus here, for the next one.
+            onClick={() => setOpen(true)}
+            onBlur={(e) => {
+              // Still in the box, in a window someone has looked away from.
+              if (document.activeElement === e.currentTarget) return
               if (shown && options[active]?.name) pick(options[active].name)
               else close()
             }}
@@ -188,6 +204,7 @@ export default function NamesField({
           />
         </div>
         <ul
+          ref={list}
           id={listId}
           role="listbox"
           aria-label={`${label}: suggestions`}
