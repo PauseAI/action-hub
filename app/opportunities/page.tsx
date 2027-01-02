@@ -96,6 +96,16 @@ function Group({
   )
 }
 
+/** The pages beside the list, for whoever runs Opportunities and for a chapter's lead or deputy. */
+const MANAGER_LINKS = [
+  { href: '/opportunities/health', label: 'What needs work' },
+  { href: '/opportunities/emails', label: 'Weekly emails' },
+  { href: '/opportunities/countries', label: 'Countries' },
+  { href: '/opportunities/connect-claude', label: 'Connect Claude' },
+  { href: '/opportunities/import', label: 'Import' },
+]
+const CHAPTER_LINKS = [{ href: '/opportunities/countries', label: "Your country's profile" }]
+
 const SORTED_TITLES = {
   '': 'Most urgent and important first',
   date: 'Soonest first',
@@ -148,46 +158,28 @@ function Opportunities({ user }: { user: User }) {
   return (
     <main className="container py-5 pb-15">
       {canManageOpportunities(user) && <ClaudeEndingNotice />}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <H1>Opportunities</H1>
-        {!manages && (
-          <div className="flex flex-wrap gap-2">
-            <Button href="/opportunities/countries" variant="secondary">
-              Your country&apos;s profile
-            </Button>
-            <Button href="/opportunities/suggest">Suggest an opportunity</Button>
-          </div>
-        )}
-        {manages && (
-          <div className="flex flex-wrap gap-2">
-            <Button href="/opportunities/countries" variant="secondary">
-              Countries
-            </Button>
-            <Button href="/opportunities/connect-claude" variant="secondary">
-              Connect Claude
-            </Button>
-            <Button href="/opportunities/import" variant="secondary">
-              Import
-            </Button>
-            <Button href="/opportunities/new">Add an opportunity</Button>
-          </div>
-        )}
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <H1 className="m-0">Opportunities</H1>
+        {/* Short on a phone, where it shares a line with the title. */}
+        <Button
+          href={manages ? '/opportunities/new' : '/opportunities/suggest'}
+          aria-label={manages ? 'Add an opportunity' : 'Suggest an opportunity'}
+        >
+          {manages ? 'Add' : 'Suggest'}
+          <span className="hidden sm:inline">an opportunity</span>
+        </Button>
       </div>
-      <P className="text-text-light">
+      <P className="hidden text-text-light sm:block">
         Consultations, elections, conferences and other moments a chapter can act on. Say which you
         are doing, so others can see who is on what.
       </P>
-      {manages && (
-        <P>
-          <Link href="/opportunities/health" className="text-primary-text underline">
-            See what needs work
+      <nav aria-label="More about opportunities" className="mb-3 flex flex-wrap gap-x-4">
+        {(manages ? MANAGER_LINKS : CHAPTER_LINKS).map(({ href, label }) => (
+          <Link key={href} href={href} className="py-1 text-sm text-primary-text underline">
+            {label}
           </Link>
-          {' · '}
-          <Link href="/opportunities/emails" className="text-primary-text underline">
-            Weekly emails
-          </Link>
-        </P>
-      )}
+        ))}
+      </nav>
       {runs && manages && (
         <div className="mb-4">
           <Toggle checked={!chapter} onChange={(e) => setSeenAs(e.target.checked ? 'global' : '')}>
