@@ -4,3 +4,7 @@
 export const BLEED = '-mx-4 sm:mx-0 rounded-none sm:rounded-xl'
 
 export const SECTION_CARD = `bg-surface shadow p-4 sm:p-6 ${BLEED}`
+
+/** A person's name as a tag, wrapping where it holds a longer phrase. */
+export const NAME_TAG =
+  'inline-flex max-w-full items-center rounded-2xl bg-chip px-3 py-1 text-sm text-chip-text'

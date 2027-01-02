@@ -27,6 +27,31 @@ export function toLocalInput(at: Date): string {
   return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+/**
+ * Who came is text, one name to a line. A line may hold several names in someone's own words, and is
+ * never taken apart or reworded except by whoever edits it.
+ */
+export const namesIn = (attendees: string) => attendees.split('\n').filter((n) => n.trim())
+
+/** Adds what someone typed, commas between names, leaving out any already there. */
+export function addNames(attendees: string, typed: string): string {
+  const here = new Set(namesIn(attendees).map((n) => n.trim().toLowerCase()))
+  const added = typed
+    .split(/[,\n]/)
+    .map((n) => n.trim())
+    .filter((n) => n && !here.has(n.toLowerCase()) && here.add(n.toLowerCase()))
+  return [...(attendees ? [attendees] : []), ...added].join('\n')
+}
+
+/** Takes one of `namesIn` away by its place there, and leaves every other line as it is. */
+export function removeName(attendees: string, index: number): string {
+  let seen = -1
+  return attendees
+    .split('\n')
+    .filter((line) => !line.trim() || ++seen !== index)
+    .join('\n')
+}
+
 /** What a new meeting's notes start with, in a team that has not written its own. */
 export const DEFAULT_TEMPLATE = '## Agenda\n\n\n\n## Notes\n\n'
 

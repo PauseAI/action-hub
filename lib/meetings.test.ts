@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { meetingInput, meetingValues, mergeMeeting, nextStart, toLocalInput } from './meetings'
+import {
+  addNames,
+  meetingInput,
+  meetingValues,
+  mergeMeeting,
+  namesIn,
+  nextStart,
+  removeName,
+  toLocalInput,
+} from './meetings'
 
 const base = {
   title: 'General meeting',
@@ -78,5 +87,24 @@ describe('nextStart', () => {
     expect(nextStart(new Date('2027-03-25T19:00:00Z'), now)).toEqual(
       new Date('2027-04-01T18:00:00Z'),
     )
+  })
+})
+
+describe('who came, as text', () => {
+  it('reads one name to a line, and leaves text from before whole', () => {
+    expect(namesIn('Ann\nBo\n')).toEqual(['Ann', 'Bo'])
+    expect(namesIn('Sam, Alex, and a guest from another group')).toHaveLength(1)
+    expect(namesIn('')).toEqual([])
+  })
+
+  it('adds names typed with commas, once each, after what is there', () => {
+    expect(addNames('', ' Ann , Bo,,ann ')).toBe('Ann\nBo')
+    expect(addNames('Sam, Alex\n\nBo', 'bo, Cy')).toBe('Sam, Alex\n\nBo\nCy')
+    expect(addNames(' Ann ', ' ')).toBe(' Ann ')
+  })
+
+  it('takes one away, and leaves every other line as it was', () => {
+    expect(removeName('Ann \n\n Bo, Cy\nAnn ', 1)).toBe('Ann \n\nAnn ')
+    expect(removeName('Ann', 0)).toBe('')
   })
 })

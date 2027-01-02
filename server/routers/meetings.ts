@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { LONGER_FIELDS } from '@/lib/input-limits'
 import { DEFAULT_TEMPLATE } from '@/lib/meetings'
-import { meetingFor, teamFor } from '@/lib/meetings-server'
+import { activeMembers, meetingFor, teamFor } from '@/lib/meetings-server'
 import { prisma } from '@/lib/prisma'
 import { importMeetings } from '@/lib/meetings-import'
 import { adminProcedure, approvedProcedure } from '../procedures'
@@ -43,18 +43,21 @@ const pick = ({ title, startsAt, place, attendees, notes }: ReturnType<typeof to
 
 /** A team's meetings and their notes, for those canSeeTeamMeetings admits (lib/team-access.ts). */
 export const meetingsRouter = {
-  /** Newest first. */
+  /** Newest first, with the team's members, to pick who came from. */
   list: approvedProcedure
     .input(z.object({ teamId: z.number().int() }))
     .handler(async ({ input, context }) => {
       const team = await teamFor(input.teamId, context)
-      const meetings = await prisma.meeting.findMany({
-        where: { teamId: team.id },
-        orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, title: true, startsAt: true },
-      })
+      const [meetings, people] = await Promise.all([
+        prisma.meeting.findMany({
+          where: { teamId: team.id },
+          orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, title: true, startsAt: true },
+        }),
+        activeMembers(team.id),
+      ])
       const { meetingTemplate } = team
-      return { team: { id: team.id, name: team.name, meetingTemplate }, meetings }
+      return { team: { id: team.id, name: team.name, meetingTemplate }, meetings, people }
     }),
 
   /**

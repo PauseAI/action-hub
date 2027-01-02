@@ -134,7 +134,7 @@ describe('a new meeting', () => {
     await openNew(team.id, me, `?from=${meeting.id}`)
     expect(await screen.findByLabelText('Title')).toHaveValue('General meeting 1')
     expect(screen.getByLabelText('Call link or place')).toHaveValue('https://meet.example.org/abc')
-    expect(screen.getByLabelText('Who came')).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Who came, so far' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Notes')).toHaveValue(DEFAULT_TEMPLATE)
     await retype('Title', 'General meeting 2')
     failNextFetch('meetings/create')
@@ -216,7 +216,7 @@ describe('a meeting', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     expect(screen.getByLabelText('Notes')).toHaveValue('First and second')
     await userEvent.clear(screen.getByLabelText('Call link or place'))
-    await userEvent.clear(screen.getByLabelText('Who came'))
+    await click('Remove Ann, a guest')
     await saveAndClose()
     expect(screen.getByText('First and second')).toBeInTheDocument()
     expect(screen.getByText(/Last changed by Me Myself/)).toBeInTheDocument()
@@ -242,7 +242,7 @@ describe('a meeting', () => {
     await save()
     const notice = await screen.findByText(/Not saved yet: Col League saved this meeting/)
     expect(notice.closest('[role=alert]')).toHaveTextContent('Their changes are in the form')
-    expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo')
+    expect(screen.getByRole('button', { name: 'Remove Ann, Bo' })).toBeInTheDocument()
     await saveAndClose()
     expect(screen.getByText('Mine')).toBeInTheDocument()
     expect(await prisma.meeting.findUnique({ where: { id: meeting.id } })).toMatchObject({
@@ -256,7 +256,7 @@ describe('a meeting', () => {
     await openMeeting(team.id, meeting.id, me)
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     await retype('Notes', 'Mine')
-    await userEvent.type(screen.getByLabelText('Who came'), ', Cy')
+    await userEvent.type(screen.getByLabelText('Who came'), 'Cy{Enter}')
     await userEvent.clear(screen.getByLabelText('Date and time'))
     await userEvent.type(screen.getByLabelText('Date and time'), '2027-01-06T10:00')
     await savedElsewhere(meeting.id, colleague, {
@@ -297,7 +297,7 @@ describe('a meeting', () => {
     await screen.findByRole('region', { name: 'Their Notes' })
     await savedElsewhere(meeting.id, colleague, { attendees: 'Ann, Bo' })
     await save()
-    await waitFor(() => expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo'))
+    await screen.findByRole('button', { name: 'Remove Ann, Bo' })
     expect(screen.getByRole('region', { name: 'Their Notes' })).toHaveTextContent('Theirs')
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
   })
@@ -671,5 +671,81 @@ describe('the notes template', () => {
     expect(screen.queryByText('Team not found')).not.toBeInTheDocument()
     release()
     expect(await screen.findByLabelText('Template')).toBeInTheDocument()
+  })
+})
+
+describe('who came', () => {
+  const names = () =>
+    within(screen.getByRole('list', { name: 'Who came, so far' }))
+      .getAllByRole('listitem')
+      .map((li) => li.firstChild!.textContent)
+  const startNew = async () => {
+    const { me, team } = await setup()
+    await openNew(team.id, me)
+    await userEvent.type(await screen.findByLabelText('Title'), 'Named')
+    return { team, box: screen.getByLabelText('Who came') }
+  }
+  const attendees = async () =>
+    (await prisma.meeting.findFirstOrThrow({ where: { title: 'Named' } })).attendees
+
+  it('offers the team, takes anyone else as a guest, and keeps one name to a line', async () => {
+    const { box } = await startNew()
+    await userEvent.type(box, 'leag')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Col League',
+      'Add \u201cleag\u201d as a guest',
+    ])
+    await userEvent.keyboard('{ArrowUp}{ArrowDown}{ArrowUp}{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('Added Col League')
+    await userEvent.type(box, 'Gus Guest{Enter}')
+    await userEvent.type(box, 'Sam, col league{Enter}')
+    expect(names()).toEqual(['Col League', 'Gus Guest', 'Sam'])
+    await click('Remove Gus Guest')
+    expect(box).toHaveFocus()
+    // By touch, and a name already there is not offered again.
+    await userEvent.click(screen.getByRole('option', { name: 'Me Myself' }))
+    await userEvent.type(box, 'col{Escape}')
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Left typed')
+    await save()
+    await screen.findByText('Meeting added')
+    expect(await attendees()).toBe('Col League\nSam\nMe Myself\nLeft typed')
+  })
+
+  it('leaves text from before exactly as it was, unless it is edited', async () => {
+    const { me, team, meeting } = await setup()
+    const before = 'Sam, Alex, and a guest from another group\n\n Robin '
+    await prisma.meeting.update({ where: { id: meeting.id }, data: { attendees: before } })
+    await openMeeting(team.id, meeting.id, me)
+    const shown = await screen.findByRole('list', { name: 'Who came' })
+    expect(within(shown).getAllByRole('listitem')).toHaveLength(2)
+    await click('Edit')
+    await retype('Notes', 'Only the notes')
+    await saveAndClose()
+    const stored = async () =>
+      (await prisma.meeting.findUniqueOrThrow({ where: { id: meeting.id } })).attendees
+    expect(await stored()).toBe(before.trim())
+
+    await click('Edit')
+    await click('Remove Robin')
+    const box = screen.getByLabelText('Who came')
+    await userEvent.keyboard('{Backspace}')
+    expect(box).toHaveValue('Sam, Alex, and a guest from another group')
+    await userEvent.tab()
+    expect(names()).toEqual(['Sam, Alex, and a guest from another group'])
+    await userEvent.type(box, '{Backspace}')
+    await userEvent.type(box, '{Backspace}{Enter}')
+    expect(names()).toEqual(['Sam', 'Alex', 'and a guest from another grou'])
+  })
+
+  it('says when there is no room, and keeps what was typed', async () => {
+    const { box } = await startNew()
+    await userEvent.click(box)
+    await userEvent.paste('x'.repeat(1999))
+    await userEvent.keyboard('{Enter}')
+    await userEvent.type(box, 'Ann{Enter}')
+    expect(screen.getByRole('status')).toHaveTextContent('There is no room for more names')
+    expect(box).toHaveValue('Ann')
   })
 })

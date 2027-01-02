@@ -45,7 +45,13 @@ test.describe('Team meetings', () => {
     await page.getByLabel('Title').fill('General meeting 1')
     await page.getByLabel('Date and time').fill('2027-01-05T19:00')
     await page.getByLabel('Call link or place').fill('https://meet.example.org/abc-defg')
-    await page.getByLabel('Who came').fill('Sam, Alex and a guest')
+    const who = page.getByRole('combobox', { name: 'Who came' })
+    await who.fill(team.bo.name.slice(0, 5))
+    await snap(page, 'picking who came')
+    await page.getByRole('option', { name: team.bo.name }).click()
+    await who.fill('Sam, a guest')
+    await who.press('Enter')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(3)
     await page
       .getByLabel('Notes', { exact: true })
       .fill('## Agenda\n\n1. Plan the stall\n2. Flyers\n\n**Agreed:** print 500.')
@@ -62,7 +68,7 @@ test.describe('Team meetings', () => {
     await expect(page.getByLabel('Call link or place')).toHaveValue(
       'https://meet.example.org/abc-defg',
     )
-    await expect(page.getByLabel('Who came')).toHaveValue('')
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0)
     await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(/^## Agenda\n+## Notes\n+$/)
     await page.getByLabel('Title').fill('General meeting 2')
     await page.getByLabel('Date and time').fill('2027-01-12T19:00')

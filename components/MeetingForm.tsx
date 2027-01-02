@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import Button from '@/components/Button'
 import FormLabel from '@/components/FormLabel'
+import NamesField from '@/components/NamesField'
 import { P } from '@/components/Text'
 import { useLeaveGuard } from '@/components/LeaveGuard'
 import Input from '@/components/ui/Input'
@@ -17,6 +18,7 @@ const STAY = 'stay'
 export default function MeetingForm({
   values,
   onChange,
+  people,
   unsaved,
   draftAs,
   keepsDraft = true,
@@ -30,6 +32,8 @@ export default function MeetingForm({
 }: {
   values: MeetingValues
   onChange: (values: MeetingValues) => void
+  /** Offered by name for who came. */
+  people: { id: number; name: string }[]
   /** Whether leaving the page would lose something. */
   unsaved: boolean
   /** Where unsaved writing is kept, and what it started from (lib/meeting-draft.ts). */
@@ -90,7 +94,14 @@ export default function MeetingForm({
           </div>
           <div>
             {label('attendees')}
-            <Textarea {...field('attendees')} rows={2} maxLength={2000} className="min-h-0" />
+            <NamesField
+              id="meeting-attendees"
+              label={MEETING_FIELDS.attendees}
+              value={values.attendees}
+              onChange={(attendees) => onChange({ ...values, attendees })}
+              people={people}
+              maxLength={2000}
+            />
           </div>
           <div>
             {label('notes')}
