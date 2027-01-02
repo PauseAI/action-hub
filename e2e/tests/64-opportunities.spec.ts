@@ -185,6 +185,11 @@ test.describe('Opportunities', () => {
 
     await adminPage.setViewportSize({ width: 390, height: 844 })
     await expect(adminPage.getByRole('button', { name: /^Country or region/ })).toBeHidden()
+    // The list comes soon after the top of a phone's screen, whatever else the page offers.
+    const searchTop = await adminPage
+      .getByRole('searchbox', { name: 'Search' })
+      .evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+    expect(searchTop).toBeLessThan(330)
     await adminPage.getByRole('button', { name: 'Show filters (1)' }).click()
     const sheet = adminPage.getByRole('dialog', { name: 'Filters' })
     await expect(sheet.getByRole('button', { name: 'Type' })).toContainText('Election')
