@@ -14,18 +14,13 @@ import {
   DOING_STATUSES,
   outcomeLine,
   placesOf,
+  shortList,
   soonLabel,
   todayUtc,
 } from '@/lib/opportunities'
 import { LABEL_BADGES, TYPE_LABELS } from '@/lib/opportunity-labels'
 
 type Opportunity = InferRouterOutputs<AppRouter>['opportunities']['list'][number]
-
-/** "Ghana, Kenya and 3 more": names as a column has room for. */
-const shortList = (names: string[]) =>
-  names.length > 3
-    ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
-    : names.join(', ')
 
 function whoLine(o: Opportunity): string {
   if (o.past) return outcomeLine(o.responses)

@@ -1,12 +1,15 @@
+import type { PlatformSettings } from '@/generated/prisma/client'
 import { prisma } from '@/lib/prisma'
 import { PlatformSettingsSchema } from '@/lib/schemas'
 import { adminProcedure } from '../../procedures'
 
 const SINGLETON_ID = 1
 
-const pick = (s: { requireApplicationApproval: boolean; maintenanceMode: boolean }) => ({
+const pick = (s: PlatformSettings) => ({
   requireApplicationApproval: s.requireApplicationApproval,
   maintenanceMode: s.maintenanceMode,
+  opportunityEmailTo: s.opportunityEmailTo,
+  opportunityEmailReplyTo: s.opportunityEmailReplyTo,
 })
 
 export const adminPlatformSettingsRouter = {

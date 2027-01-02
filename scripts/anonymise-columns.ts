@@ -123,8 +123,11 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     shared_draft_url: 'null',
   },
   opportunity_countries: { country_code: 'keep' },
+  // Quotes what chapters suggested, which is blanked above.
+  opportunity_emails: { subject: 'redact', body: 'redact', discord_text: 'redact' },
   opportunity_responses: { note: 'redact', link: 'null' },
   password_reset_tokens: { token: 'token' },
+  platform_settings: { opportunity_email_to: 'null', opportunity_email_reply_to: 'null' },
   // Real people's faces.
   profile_pictures: { public_id: 'rows-deleted' },
   project_review_requests: { message: 'redact' },

@@ -62,6 +62,8 @@ describe('procedure gates', () => {
     expect(await clientAs(await createSuperAdmin()).admin.platformSettings.get()).toEqual({
       requireApplicationApproval: true,
       maintenanceMode: false,
+      opportunityEmailTo: null,
+      opportunityEmailReplyTo: null,
     })
   })
 

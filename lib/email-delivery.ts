@@ -47,6 +47,7 @@ const ERROR_NAMES: Partial<Record<DeliveryFailure, string[]>> = {
   throttled: ['LimitExceededException', 'TooManyRequestsException'],
   paused: ['AccountSuspendedException', 'SendingPausedException'],
   unavailable: [
+    'AbortError',
     'EAI_AGAIN',
     'ECONNREFUSED',
     'ECONNRESET',
@@ -80,3 +81,7 @@ export function failureFrom(err: unknown): DeliveryFailure {
   if (status === 429) return 'throttled'
   return status >= 500 ? 'unavailable' : 'unknown'
 }
+
+/** Whether an email refused for `reason` may have gone all the same, its answer lost or late. */
+export const mayHaveGone = (reason: DeliveryFailure) =>
+  reason === 'unavailable' || reason === 'unknown'

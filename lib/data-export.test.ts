@@ -422,6 +422,16 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
       data: { volunteerId: who.id, type: 'mention', delivery: 'email' },
     }),
   'Opportunity.createdBy': (who) => createOpportunity({ createdById: who.id }),
+  'OpportunityEmail.sentBy': (who) =>
+    prisma.opportunityEmail.create({
+      data: {
+        kind: 'GLOBAL',
+        week: new Date(nextSeq() * 7 * 864e5),
+        subject: 'Weekly',
+        body: 'Text',
+        sentById: who.id,
+      },
+    }),
   'OpportunityResponse.respondedBy': async (who, other) => {
     const { id: opportunityId } = await createOpportunity({ createdById: other.id })
     return prisma.opportunityResponse.create({

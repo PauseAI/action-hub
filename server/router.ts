@@ -60,6 +60,7 @@ import { maintenanceRouter } from './routers/maintenance'
 import { callsRouter } from './routers/calls'
 import { claudeRouter } from './routers/claude'
 import { countryProfilesRouter } from './routers/countryProfiles'
+import { opportunityEmailsRouter } from './routers/opportunityEmails'
 import { opportunitiesRouter } from './routers/opportunities'
 import { adminOpportunitiesRouter } from './routers/admin/opportunities'
 import { onboardingRouter } from './routers/onboarding'
@@ -103,6 +104,7 @@ export const appRouter = {
   claude: claudeRouter,
   onboarding: onboardingRouter,
   opportunities: opportunitiesRouter,
+  opportunityEmails: opportunityEmailsRouter,
   countryProfiles: countryProfilesRouter,
   admin: {
     coordinators: adminCoordinatorsRouter,

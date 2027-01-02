@@ -33,6 +33,7 @@ import { DailySummaryEmail, type SummaryEmailSection } from './emails/DailySumma
 import { NotificationDigestEmail } from './emails/NotificationDigestEmail'
 import { OnboardingCallEmail } from './emails/OnboardingCallEmail'
 import { TestEmail } from './emails/TestEmail'
+import { OpportunityEmail } from './emails/OpportunityEmail'
 import type { FooterButton } from './emails/components/Footer'
 import type { DigestSection } from './notification-digest'
 import { formatLocalDay } from './time-zone'
@@ -1105,4 +1106,23 @@ export async function sendOnboardingCallEmail({
     ...(essential && { essential }),
     ...(email.attachments?.length && { attachments: email.attachments }),
   })
+}
+
+/**
+ * A weekly email about opportunities (lib/opportunity-emails.ts), its `body` in Markdown. It goes at
+ * most once, and the answer says what became of it.
+ */
+export async function sendOpportunityEmail({
+  to,
+  replyTo,
+  subject,
+  body,
+}: {
+  to: string
+  replyTo: string
+  subject: string
+  body: string
+}): Promise<Delivery> {
+  const html = await render(<OpportunityEmail body={body} />)
+  return emailTransport().deliver({ to, subject, html, replyTo, once: true })
 }

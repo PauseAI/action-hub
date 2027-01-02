@@ -1,5 +1,5 @@
 import { DOING_STATUSES, type OpportunityLabel } from './opportunities'
-import type { Findable } from './opportunity-filters'
+import type { Filters, Findable } from './opportunity-filters'
 import { LABEL_BADGES, REGION_LABELS } from './opportunity-labels'
 
 type Group<T> = { key: string; title: string; opportunities: T[] }
@@ -127,4 +127,11 @@ export const VIEWS = [
   { value: 'who=nudge', label: 'Chapters to nudge' },
   { value: 'show=all&group=outcome', label: 'Outcomes' },
   { value: 'show=all&material=yes&sort=newest', label: 'Library' },
+]
+
+/** What should be looked at, each as filters of the list, so that a count is what its link opens. */
+export const HEALTH_CHECKS: { title: string; filters: Filters }[] = [
+  { title: 'Urgent, with no guide', filters: { urgency: 'urgent', guide: 'needs' } },
+  { title: 'Urgent, with nobody on it', filters: { urgency: 'urgent', who: 'nobody' } },
+  { title: 'High importance, with no date', filters: { importance: 'HIGH', when: 'none' } },
 ]

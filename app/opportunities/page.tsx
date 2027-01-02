@@ -182,6 +182,10 @@ function Opportunities({ user }: { user: User }) {
           <Link href="/opportunities/health" className="text-primary-text underline">
             See what needs work
           </Link>
+          {' · '}
+          <Link href="/opportunities/emails" className="text-primary-text underline">
+            Weekly emails
+          </Link>
         </P>
       )}
       {runs && manages && (

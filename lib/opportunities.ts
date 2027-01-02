@@ -53,6 +53,12 @@ export const placesOf = (o: {
   return places.length > 0 ? places : ['PauseAI Global']
 }
 
+/** "Ghana, Kenya and 3 more": names where there is little room. */
+export const shortList = (names: string[]) =>
+  names.length > 3
+    ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+    : names.join(', ')
+
 /** Whether only the event still counts: a comment can be made once the pitch date has gone. */
 const pitchGone = (o: Ruled, today: string) =>
   isCommentMoment(o) &&

@@ -1446,6 +1446,7 @@ model Volunteer {
   onboardingMember                        OnboardingMember?
   onboardingCallsHosted                   OnboardingCall[]         @relation("OnboardingCallHost")
   opportunitiesCreated                    Opportunity[]
+  opportunityEmailsSent                   OpportunityEmail[]
   opportunityResponses                    OpportunityResponse[]
 
   @@index([country], map: "idx_volunteers_country")
@@ -1592,6 +1593,9 @@ model PlatformSettings {
   maintenanceMode            Boolean   @default(false) @map("maintenance_mode")
   cspViolationCount          Int       @default(0) @map("csp_violation_count")
   cspSummaryLastSentAt       DateTime? @map("csp_summary_last_sent_at")
+  /// The group that gets PauseAI Global's weekly email about opportunities: one address.
+  opportunityEmailTo         String?   @map("opportunity_email_to")
+  opportunityEmailReplyTo    String?   @map("opportunity_email_reply_to")
 
   @@map("platform_settings")
 }
@@ -2173,6 +2177,37 @@ model CountryProfile {
   country Country @relation(fields: [countryCode], references: [code], onDelete: Restrict, onUpdate: NoAction)
 
   @@map("country_profiles")
+}
+
+/// Who a weekly email about opportunities is for.
+enum OpportunityEmailKind {
+  LEADS
+  GLOBAL
+}
+
+/// A weekly email about opportunities, written by rules (lib/opportunity-emails.ts) each Monday for
+/// someone to check. Nothing sends one but a person.
+model OpportunityEmail {
+  id          Int                  @id @default(autoincrement())
+  kind        OpportunityEmailKind
+  /// The Monday its week begins.
+  week        DateTime             @db.Date
+  subject     String
+  /// In Markdown.
+  body        String
+  /// The shorter version to paste into Discord, of the leads' email only.
+  discordText String?              @map("discord_text")
+  /// Null until it is sent, after which it never changes.
+  sentAt      DateTime?            @map("sent_at")
+  sentById    Int?                 @map("sent_by_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @default(now()) @updatedAt @map("updated_at")
+
+  sentBy Volunteer? @relation(fields: [sentById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([kind, week])
+  @@index([sentById], map: "idx_opportunity_emails_sent_by")
+  @@map("opportunity_emails")
 }
 
 /// A country an opportunity affects, which may have no chapter.

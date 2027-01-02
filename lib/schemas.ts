@@ -499,11 +499,18 @@ export const InviteChapterStaffSchema = AdminInviteSchema.pick({ email: true }).
 
 // ─── Admin: platform settings ─────────────────────────────────────────────────
 
+const optionalAddress = z
+  .union([z.literal(''), z.email('Give one email address')], 'Give one email address')
+  .transform((address) => address || null)
+  .optional()
+
 export const PlatformSettingsSchema = z.object({
   requireApplicationApproval: z
     .boolean({ message: 'requireApplicationApproval must be a boolean' })
     .optional(),
   maintenanceMode: z.boolean({ message: 'maintenanceMode must be a boolean' }).optional(),
+  opportunityEmailTo: optionalAddress,
+  opportunityEmailReplyTo: optionalAddress,
 })
 
 // ─── Handing in and reviewing work ─────────────────────────────────────────────
