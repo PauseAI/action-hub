@@ -59,7 +59,10 @@ test.describe('Team meetings', () => {
     await snap(page, 'meeting with notes')
 
     await page.getByRole('link', { name: 'Start the next one' }).click()
-    await expect(page.getByLabel('Who came')).toHaveValue('Sam, Alex and a guest')
+    await expect(page.getByLabel('Call link or place')).toHaveValue(
+      'https://meet.example.org/abc-defg',
+    )
+    await expect(page.getByLabel('Who came')).toHaveValue('')
     await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(/^## Agenda\n+## Notes\n+$/)
     await page.getByLabel('Title').fill('General meeting 2')
     await page.getByLabel('Date and time').fill('2027-01-12T19:00')
@@ -178,6 +181,45 @@ test.describe('Team meetings', () => {
     await list.getByText('Book the hall').click()
     await expect(list.getByText('Done', { exact: true })).toBeVisible()
     await bo.context().close()
+  })
+
+  test("a global admin imports a team's past meetings, once the file is right", async ({
+    adminPage,
+    baseUrl,
+    snap,
+  }) => {
+    const team = await makeTeam(baseUrl)
+    const notes = [
+      '- Stall',
+      '  - Table and two chairs',
+      '',
+      '| Shift | Who |',
+      '| --- | --- |',
+      '| 10 to 12 | Sam |',
+      '',
+      '- [x] Print flyers',
+      '- [ ] Book the hall',
+    ].join('\n')
+    const meeting = (title: string) => ({ title, startsAt: '2026-12-15T12:00:00Z', notes })
+    const choose = (...meetings: object[]) =>
+      adminPage.getByLabel('Meetings file (JSON)').setInputFiles({
+        name: 'meetings.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify({ version: 1, meetings })),
+      })
+    await adminPage.goto(`${baseUrl}/teams/${team.id}?tab=meetings`)
+    await adminPage.getByRole('link', { name: 'Import' }).click()
+    await choose(meeting('Planning'), meeting('Planning'))
+    await expect(adminPage.getByText(/has the same title and start time/)).toBeVisible()
+    await snap(adminPage, 'two meetings clash')
+    await choose(meeting('Planning'), meeting('Review'))
+    await adminPage.getByRole('button', { name: `Import 2 into ${team.name}` }).click()
+    await expect(adminPage.getByRole('heading', { name: 'Added (2)' })).toBeVisible()
+    await adminPage.getByRole('link', { name: `← ${team.name} meetings` }).click()
+    await adminPage.getByRole('link', { name: 'Planning' }).click()
+    await expect(adminPage.getByRole('cell', { name: 'Sam' })).toBeVisible()
+    await expect(adminPage.getByRole('checkbox').first()).toBeChecked()
+    await snap(adminPage, 'an imported meeting')
   })
 
   test('someone outside the team sees no meetings, on its page or by a link', async ({

@@ -5,7 +5,13 @@ import { LONGER_FIELDS } from '@/lib/input-limits'
 import { DEFAULT_TEMPLATE } from '@/lib/meetings'
 import { meetingFor, teamFor } from '@/lib/meetings-server'
 import { prisma } from '@/lib/prisma'
-import { approvedProcedure } from '../procedures'
+import { importMeetings } from '@/lib/meetings-import'
+import { adminProcedure, approvedProcedure } from '../procedures'
+
+const ImportInput = z.object({
+  teamId: z.number().int(),
+  file: z.string().max(LONGER_FIELDS.file),
+})
 
 const MeetingBody = z.object({
   title: z.string().trim().min(1, 'Give it a title').max(200),
@@ -140,4 +146,17 @@ export const meetingsRouter = {
       await prisma.meeting.deleteMany({ where: { id: input.id } })
       return { message: 'Meeting deleted' }
     }),
+
+  /** What importing a file of past meetings (lib/meetings-import.ts) would do, writing nothing. */
+  previewImport: adminProcedure
+    .input(ImportInput)
+    .handler(({ input, context }) =>
+      importMeetings(input.teamId, input.file, context.volunteer.id, true),
+    ),
+
+  runImport: adminProcedure
+    .input(ImportInput)
+    .handler(({ input, context }) =>
+      importMeetings(input.teamId, input.file, context.volunteer.id, false),
+    ),
 }

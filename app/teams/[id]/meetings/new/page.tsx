@@ -37,7 +37,7 @@ function NewMeetingForm({
   /** What the notes start with. */
   template: string
   /** The meeting this one follows. */
-  last?: { title: string; startsAt: Date; place: string | null; attendees: string | null }
+  last?: { title: string; startsAt: Date; place: string | null }
 }) {
   const router = useRouter()
   const showToast = useToast()
@@ -46,7 +46,8 @@ function NewMeetingForm({
     title: last?.title ?? '',
     startsAt: toLocalInput(nextStart(last?.startsAt)),
     place: last?.place ?? '',
-    attendees: last?.attendees ?? '',
+    // Nobody has come yet.
+    attendees: '',
     notes: template,
   }))
   const [values, setValues] = useState(opened)
