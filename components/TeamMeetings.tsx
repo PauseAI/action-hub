@@ -6,12 +6,14 @@ import Button from '@/components/Button'
 import EmptyState from '@/components/EmptyState'
 import LoadFailed from '@/components/LoadFailed'
 import { P } from '@/components/Text'
+import { useAuth } from '@/lib/auth-context'
 import { formatDateTime } from '@/lib/format-date'
 import { orpc } from '@/lib/orpc'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
 /** A team's meetings, newest first, on its page's Meetings tab. */
 export default function TeamMeetings({ teamId }: { teamId: number }) {
+  const { user } = useAuth()
   const { data, isError, refetch } = useQuery(
     orpc.meetings.list.queryOptions({ input: { teamId } }),
   )
@@ -19,10 +21,17 @@ export default function TeamMeetings({ teamId }: { teamId: number }) {
   if (!data) return <P className="text-text-light">Loading…</P>
   const path = `/teams/${teamId}/meetings`
   const [last] = data.meetings
-  const editTemplate = (
-    <Button href={`${path}/template`} variant="ghost">
-      Edit template
-    </Button>
+  const more = (
+    <>
+      <Button href={`${path}/template`} variant="ghost">
+        Edit template
+      </Button>
+      {user?.access.globalAdmin && (
+        <Button href={`${path}/import`} variant="ghost">
+          Import
+        </Button>
+      )}
+    </>
   )
   if (!last) {
     return (
@@ -32,7 +41,7 @@ export default function TeamMeetings({ teamId }: { teamId: number }) {
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button href={`${path}/new`}>Add a meeting</Button>
-            {editTemplate}
+            {more}
           </div>
         }
       />
@@ -45,7 +54,7 @@ export default function TeamMeetings({ teamId }: { teamId: number }) {
         <Button href={`${path}/new`} variant="secondary">
           Add a meeting
         </Button>
-        {editTemplate}
+        {more}
       </div>
       <ul
         aria-label="Meetings"
