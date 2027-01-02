@@ -73,8 +73,9 @@ const when = (o: EmailEntry): string =>
 function who(o: EmailEntry): string {
   const on = o.responses.filter((r) => r.status === 'DONE' || isDoing(r))
   const chapters = on.filter((r) => r.chapterId !== null).map((r) => title(r.chapterName))
-  const names = chapters.join(', ') || 'nobody yet'
-  if (on.some((r) => r.chapterId === null)) return `${names}. PauseAI Global is on this`
+  const globals = on.find((r) => r.chapterId === null)
+  const names = chapters.join(', ') || (globals ? 'no chapter yet' : 'nobody yet')
+  if (globals) return `${names}. PauseAI Global ${isDoing(globals) ? 'is on' : 'has done'} this`
   return isGlobals(o) ? `${names}. PauseAI Global may also act` : names
 }
 

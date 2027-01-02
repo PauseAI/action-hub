@@ -103,7 +103,11 @@ describe("the leads' email", () => {
       }),
       now('Global may', '2027-01-13', { allChapters: true }),
       now('Not Global', '2027-01-14'),
+      now('Global alone', '2027-01-15', { responses: [answer('PauseAI Global', 'DOING')] }),
+      now('Global did', '2027-01-16', { responses: [answer('PauseAI Global', 'DONE')] }),
     ])
+    expect(body).toContain('no chapter yet. PauseAI Global is on this')
+    expect(body).toContain('no chapter yet. PauseAI Global has done this')
     expect(body).toContain('Kenya. PauseAI Global is on this')
     expect(body).toContain('nobody yet. PauseAI Global may also act')
     expect(body.match(/PauseAI Global may/g)).toHaveLength(1)
