@@ -8,7 +8,6 @@ import { todayUtc } from './opportunities'
 import { loadOpportunities } from './opportunities-list'
 import { mondayOf, writeGlobalEmail, writeLeadsEmail } from './opportunity-emails'
 import { prisma } from './prisma'
-import { addressesIn } from './schemas'
 
 const KINDS = Object.values(OpportunityEmailKind)
 const SETTINGS = { where: { id: 1 } }
@@ -73,12 +72,11 @@ export async function rewriteEmail(seen: Seen) {
   await change(seen, await write(kind))
 }
 
-/** Who PauseAI Global's email goes to, and where replies do; null until both are set. */
+/** The group PauseAI Global's email goes to, and where replies do; null until both are set. */
 export async function globalRecipients() {
-  const settings = await prisma.platformSettings.findUniqueOrThrow(SETTINGS)
-  const to = addressesIn(settings.opportunityEmailTo ?? '')
-  const replyTo = settings.opportunityEmailReplyTo
-  return to.length > 0 && replyTo ? { to, replyTo } : null
+  const { opportunityEmailTo: to, opportunityEmailReplyTo: replyTo } =
+    await prisma.platformSettings.findUniqueOrThrow(SETTINGS)
+  return to && replyTo ? { to, replyTo } : null
 }
 
 type Recipients = NonNullable<Awaited<ReturnType<typeof globalRecipients>>>
@@ -91,7 +89,7 @@ async function whileHeld<T>(id: number, work: (tx: Prisma.TransactionClient) => 
         await tx.$queryRaw`SELECT id FROM opportunity_emails WHERE id = ${id} FOR UPDATE NOWAIT`
         return work(tx)
       },
-      { timeout: 120_000 },
+      { timeout: 60_000 },
     )
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.meta?.code === LOCKED) {
@@ -104,8 +102,8 @@ async function whileHeld<T>(id: number, work: (tx: Prisma.TransactionClient) => 
 const LOCKED = '55P03'
 
 /**
- * Sends PauseAI Global's email, once, to those the sender was shown. Says who it did not reach, if
- * anyone. It is marked as sent only once it has been, so one cut short can be sent again.
+ * Sends PauseAI Global's email, once, to the address the sender was shown. It is marked as sent only
+ * once it has been, so one that failed or was cut short can be sent again.
  */
 export async function sendGlobalEmail(
   { to, replyTo, ...seen }: Seen & Recipients,
@@ -126,21 +124,12 @@ export async function sendGlobalEmail(
       throw new ORPCError('BAD_REQUEST', { message: 'Only the Global email can be sent from here' })
     }
     await change(seen, { sentAt: new Date(), sentById }, tx)
-    const missed: string[] = []
-    for (const address of to) {
-      const { subject, body } = email
-      const sent = await sendOpportunityEmail({ to: address, replyTo, subject, body }).catch(
-        () => false,
-      )
-      if (!sent) missed.push(address)
-    }
-    const reached = to.length - missed.length
-    if (reached === 0) {
+    const { subject, body } = email
+    if (!(await sendOpportunityEmail({ to, replyTo, subject, body }).catch(() => false))) {
       throw new ORPCError('INTERNAL_SERVER_ERROR', {
-        message: 'The email could not be sent to anyone. Try again in a few minutes.',
+        message: 'The email could not be sent. Try again in a few minutes.',
       })
     }
-    const summary = `Sent to ${reached} ${reached === 1 ? 'address' : 'addresses'}`
-    return missed.length > 0 ? `${summary}, but not to ${missed.join(', ')}` : summary
+    return `Sent to ${to}`
   })
 }

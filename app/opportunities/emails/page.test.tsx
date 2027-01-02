@@ -15,7 +15,7 @@ import {
 import { emails } from '@/test/fakes/email'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch } from '@/test/rpc-fetch'
+import { failNextFetch, requestsTo } from '@/test/rpc-fetch'
 import OpportunityEmailsPage from './page'
 
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
@@ -103,11 +103,13 @@ describe('the weekly emails', () => {
     queryClient.clear()
     const settings = await renderApp(<PlatformSettingsPage />, { as: await createAdmin() })
     const to = await screen.findByLabelText('Who gets it')
-    await userEvent.type(to, 'a@example.org, nobody')
-    await click('Save addresses')
-    expect(await screen.findByText(/Give email addresses with commas/)).toBeInTheDocument()
-    await userEvent.clear(to)
     await userEvent.type(to, 'a@example.org, b@example.org')
+    await click('Save addresses')
+    // The browser says so, and nothing is saved.
+    expect(to).toBeInvalid()
+    expect(requestsTo('admin/platformSettings/update')).toHaveLength(0)
+    await userEvent.clear(to)
+    await userEvent.type(to, 'group@example.org')
     await userEvent.type(screen.getByLabelText('Where replies go'), 'team@example.org')
     await click('Save addresses')
     await screen.findByText('Settings saved')
@@ -118,16 +120,16 @@ describe('the weekly emails', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'PauseAI Global' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled())
     await click('Send')
-    expect(await screen.findByRole('dialog')).toHaveTextContent('a@example.org, b@example.org')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('It goes to group@example.org')
     await inDialog('Cancel')
     await click('Send')
     await inDialog('Send')
-    expect(await screen.findByText('Sent to 2 addresses')).toBeInTheDocument()
+    expect(await screen.findByText('Sent to group@example.org')).toBeInTheDocument()
     expect(await screen.findByText(/^Sent by Olu Organiser/)).toBeInTheDocument()
     for (const name of ['Edit', 'Write again', 'Send']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
-    expect(emails.sent).toHaveLength(2)
+    expect(emails.sent).toHaveLength(1)
   })
 
   it('says when it was written on an earlier day', async () => {

@@ -44,13 +44,14 @@ function WeeklyEmailAddresses({
         Weekly email about opportunities
       </H2>
       <P className="text-text-light text-sm">
-        PauseAI Global&apos;s, which someone who runs Opportunities checks and sends. It can&apos;t
-        be sent until both are filled in.
+        PauseAI Global&apos;s, which someone who runs Opportunities checks and sends. Give the
+        address of a group, such as a Google Group, and add or remove people there. The email
+        can&apos;t be sent until both are filled in.
       </P>
       <FormLabel htmlFor="weekly-email-to">Who gets it</FormLabel>
       <Input
         id="weekly-email-to"
-        placeholder="Addresses, with commas between them"
+        type="email"
         value={values.opportunityEmailTo}
         onChange={(e) => setTyped((v) => ({ ...v, opportunityEmailTo: e.target.value }))}
       />

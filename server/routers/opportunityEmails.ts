@@ -48,9 +48,9 @@ export const opportunityEmailsRouter = {
     return { message: 'Written again from the latest opportunities' }
   }),
 
-  /** Sends PauseAI Global's to those the caller was shown. Who gets the leads' is not settled, so that one is copied by hand. */
+  /** Sends PauseAI Global's to the address the caller was shown. Who gets the leads' is not settled, so that one is copied by hand. */
   send: opportunityManagerProcedure
-    .input(Seen.extend({ to: z.array(z.string()), replyTo: z.string() }))
+    .input(Seen.extend({ to: z.string(), replyTo: z.string() }))
     .handler(async ({ input, context }) => ({
       message: await sendGlobalEmail(input, context.volunteer.id),
     })),

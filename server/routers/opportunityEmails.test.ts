@@ -19,7 +19,7 @@ const settings = (opportunityEmailTo: string | null, opportunityEmailReplyTo: st
 
 beforeEach(async () => {
   await prisma.opportunityEmail.deleteMany()
-  await settings('a@example.org, b@example.org', 'team@example.org')
+  await settings('group@example.org', 'team@example.org')
 })
 
 const mine = async () => {
@@ -30,7 +30,7 @@ const mine = async () => {
   const of = (kind: 'LEADS' | 'GLOBAL') => all.find((e) => e.kind === kind)!
   return { api, leads: of('LEADS'), global: of('GLOBAL') }
 }
-const TO = { to: ['a@example.org', 'b@example.org'], replyTo: 'team@example.org' }
+const TO = { to: 'group@example.org', replyTo: 'team@example.org' }
 /** What pressing Send says: the version on the screen, and who the dialog named. */
 const go = (e: { id: number; updatedAt: Date }, recipients = TO) => ({ ...seen(e), ...recipients })
 const seen = (e: { id: number; updatedAt: Date }) => ({ id: e.id, basedOn: e.updatedAt })
@@ -76,7 +76,7 @@ describe('checking an email', () => {
 })
 
 describe("sending PauseAI Global's", () => {
-  it('goes to each address, as it was checked, once', async () => {
+  it('goes to its one address, as it was checked, once', async () => {
     const { api, global } = await mine()
     await api.save({
       ...seen(global),
@@ -88,7 +88,7 @@ describe("sending PauseAI Global's", () => {
     const checked = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
     const results = await Promise.allSettled([api.send(go(checked)), api.send(go(checked))])
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    expect(emails.sent.map((e) => e.to)).toEqual(['a@example.org', 'b@example.org'])
+    expect(emails.sent.map((e) => e.to)).toEqual(['group@example.org'])
     expect(emails.last).toMatchObject({ subject: 'This week', replyTo: 'team@example.org' })
     expect(emails.last!.html).toContain('<strong>One</strong>')
     expect(emails.last!.html).not.toContain('bad.test')
@@ -105,26 +105,22 @@ describe("sending PauseAI Global's", () => {
     }
   })
 
-  it('says who it missed, and can be tried again when it reached nobody', async () => {
+  it('can be tried again when it could not be sent', async () => {
     const { api, global } = await mine()
-    emails.failAll()
-    await expect(api.send(go(global))).rejects.toMatchObject({
-      message: expect.stringContaining('could not be sent to anyone'),
-    })
-    emails.reset()
     emails.failNext()
+    await expect(api.send(go(global))).rejects.toMatchObject({
+      message: expect.stringContaining('could not be sent'),
+    })
     const retry = (await api.current()).emails.find((e) => e.kind === 'GLOBAL')!
     expect(retry.sentAt).toBeNull()
-    expect(await api.send(go(retry))).toEqual({
-      message: 'Sent to 1 address, but not to a@example.org',
-    })
+    expect(await api.send(go(retry))).toEqual({ message: 'Sent to group@example.org' })
   })
 
   it('is refused when who gets it has changed since the dialog named them', async () => {
     const { api, global } = await mine()
-    await settings('a@example.org, b@example.org, all@example.org', 'team@example.org')
+    await settings('all@example.org', 'team@example.org')
     await expect(api.send(go(global))).rejects.toMatchObject({ code: 'CONFLICT' })
-    await settings('a@example.org, b@example.org', 'other@example.org')
+    await settings('group@example.org', 'other@example.org')
     await expect(api.send(go(global))).rejects.toMatchObject({ code: 'CONFLICT' })
     expect(emails.sent).toHaveLength(0)
   })
@@ -138,7 +134,7 @@ describe("sending PauseAI Global's", () => {
       return { accepted: true } as never
     })
     await api.send(go(global))
-    expect(deliver).toHaveBeenCalledTimes(2)
+    expect(deliver).toHaveBeenCalledTimes(1)
     deliver.mockRestore()
   })
 
@@ -156,16 +152,18 @@ describe("sending PauseAI Global's", () => {
     expect(emails.sent).toHaveLength(0)
   })
 
-  it('takes only addresses for its settings, from a global admin', async () => {
+  it('takes one address for each setting, from a global admin', async () => {
     const admin = clientAs(await createAdmin()).admin.platformSettings
     expect(
       await admin.update({
-        opportunityEmailTo: 'a@example.org; b@example.org\na@example.org',
+        opportunityEmailTo: 'group@example.org',
         opportunityEmailReplyTo: 'c@example.org',
       }),
-    ).toMatchObject({ opportunityEmailTo: 'a@example.org, b@example.org' })
-    await expect(admin.update({ opportunityEmailTo: 'a@example.org, nobody' })).rejects.toThrow()
-    await expect(admin.update({ opportunityEmailReplyTo: 'nobody' })).rejects.toThrow()
+    ).toMatchObject({ opportunityEmailTo: 'group@example.org' })
+    for (const bad of ['nobody', 'a@example.org, b@example.org']) {
+      await expect(admin.update({ opportunityEmailTo: bad })).rejects.toThrow()
+      await expect(admin.update({ opportunityEmailReplyTo: bad })).rejects.toThrow()
+    }
     expect(
       await admin.update({ opportunityEmailTo: '', opportunityEmailReplyTo: '' }),
     ).toMatchObject({ opportunityEmailTo: null, opportunityEmailReplyTo: null })

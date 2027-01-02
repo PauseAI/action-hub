@@ -234,7 +234,7 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
       <ConfirmDialog
         isOpen={asking?.to === 'send'}
         title="Send this email?"
-        body={`It goes to ${asking?.recipients?.to.join(', ')}. Replies go to ${asking?.recipients?.replyTo}. It can be sent only once.`}
+        body={`It goes to ${asking?.recipients?.to}. Replies go to ${asking?.recipients?.replyTo}. It can be sent only once.`}
         confirmLabel="Send"
         busy={send.isPending}
         onConfirm={() => send.mutate({ ...seen(asking!.email), ...asking!.recipients! })}
