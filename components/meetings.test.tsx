@@ -200,6 +200,7 @@ describe('a meeting', () => {
     await retype('Notes', 'First')
     await click('Save and keep writing')
     await screen.findByText('Saved')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     await userEvent.type(screen.getByLabelText('Notes'), ' and second')
     failNextFetch('meetings/save')
     await click('Save')
