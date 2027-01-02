@@ -20,6 +20,7 @@ export default function MeetingForm({
   onChange,
   unsaved,
   draftAs,
+  keepsDraft = true,
   draftBase,
   busy,
   locked,
@@ -34,6 +35,8 @@ export default function MeetingForm({
   unsaved: boolean
   /** Where unsaved writing is kept, and what it started from (lib/meeting-draft.ts). */
   draftAs: string
+  /** False once there is no meeting left to offer a draft on. */
+  keepsDraft?: boolean
   draftBase?: MeetingDraft['base']
   busy: boolean
   /** Holds the fields still while a save that closes the form is under way. */
@@ -46,9 +49,9 @@ export default function MeetingForm({
 }) {
   const router = useRouter()
   useEffect(() => {
-    if (unsaved) keepDraft(draftAs, { values, base: draftBase })
+    if (unsaved && keepsDraft) keepDraft(draftAs, { values, base: draftBase })
     else dropDraft(draftAs)
-  }, [unsaved, draftAs, values, draftBase])
+  }, [unsaved, keepsDraft, draftAs, values, draftBase])
   /** What leaving would do, while the writer is asked whether to lose what they typed. */
   const [leave, setLeave] = useState<(() => void) | null>(null)
   useEffect(() => {

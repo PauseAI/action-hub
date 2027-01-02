@@ -113,6 +113,7 @@ function EditMeeting({
       onChange={setValues}
       unsaved={!sameMeeting(values, base.values)}
       draftAs={draftAs}
+      keepsDraft={!isGone(save.error)}
       draftBase={settled}
       busy={save.isPending}
       locked={save.isPending && !save.variables.stay}
@@ -154,7 +155,16 @@ function EditMeeting({
   )
 }
 
-function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => void }) {
+function MeetingDetails({
+  meeting,
+  onEdit,
+  onDeleted,
+}: {
+  meeting: Meeting
+  /** Left out while unsaved changes wait to be carried on with or discarded. */
+  onEdit?: () => void
+  onDeleted: () => void
+}) {
   const router = useRouter()
   const showToast = useToast()
   const queryClient = useQueryClient()
@@ -163,6 +173,7 @@ function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => v
   const remove = useMutation({
     ...orpc.meetings.remove.mutationOptions(),
     onSuccess: (r) => {
+      onDeleted()
       showToast(r.message, 'success')
       router.replace(list)
       void queryClient.invalidateQueries({ queryKey: orpc.meetings.list.key() })
@@ -196,7 +207,7 @@ function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => v
         )}
       </dl>
       <div className="mb-5 flex flex-wrap gap-2">
-        <Button onClick={onEdit}>Edit</Button>
+        {onEdit && <Button onClick={onEdit}>Edit</Button>}
         <Button
           variant="secondary"
           href={`/teams/${meeting.team.id}/meetings/new?from=${meeting.id}`}
@@ -272,7 +283,11 @@ function ReadOrEdit({ meeting, userId }: { meeting: Meeting; userId: number }) {
           }}
         />
       )}
-      <MeetingDetails meeting={meeting} onEdit={() => setEditing(true)} />
+      <MeetingDetails
+        meeting={meeting}
+        onEdit={draft ? undefined : () => setEditing(true)}
+        onDeleted={() => dropDraft(draftAs)}
+      />
     </>
   )
 }

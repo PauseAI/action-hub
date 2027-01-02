@@ -6,6 +6,7 @@ import TeamDetailPage from '@/app/teams/[id]/page'
 import MeetingPage from '@/app/teams/[id]/meetings/[meetingId]/page'
 import NewMeetingPage from '@/app/teams/[id]/meetings/new/page'
 import type { Volunteer } from '@/generated/prisma/client'
+import { draftKey, keepDraft, readDraft } from '@/lib/meeting-draft'
 import { toLocalInput } from '@/lib/meetings'
 import { orpc } from '@/lib/orpc'
 import { prisma } from '@/lib/prisma'
@@ -135,6 +136,7 @@ describe('a new meeting', () => {
     await screen.findByRole('alert')
     await click('Save')
     await screen.findByText('Meeting added')
+    expect(readDraft(draftKey(me.id, `team-${team.id}`))).toBeNull()
     const added = await prisma.meeting.findFirstOrThrow({ where: { title: 'General meeting 2' } })
     expect(added).toMatchObject({ teamId: team.id, notes: '', createdById: me.id })
     expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}/meetings/${added.id}`)
@@ -316,6 +318,7 @@ describe('a meeting', () => {
     await saveAndClose()
     expect(screen.getByText('Mine')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+    expect(readDraft(draftKey(me.id, String(meeting.id)))).toBeNull()
   })
 
   it('lets go of unsaved changes when told to', async () => {
@@ -325,7 +328,9 @@ describe('a meeting', () => {
     await retype('Notes', 'Mine')
     page.unmount()
     const again = await openMeeting(team.id, meeting.id, me)
-    await userEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
+    const discard = await screen.findByRole('button', { name: 'Discard them' })
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    await userEvent.click(discard)
     await click('Edit')
     expect(screen.getByLabelText('Notes')).toHaveValue('We **agreed**')
     again.unmount()
@@ -351,6 +356,7 @@ describe('a meeting', () => {
     await click('Save')
     expect(await screen.findByText(/this meeting has gone/)).toBeInTheDocument()
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+    expect(readDraft(draftKey(me.id, String(meeting.id)))).toBeNull()
   })
 
   it('is deleted by someone who runs the team, once they confirm', async () => {
@@ -359,6 +365,8 @@ describe('a meeting', () => {
       where: { id: meeting.id },
       data: { notes: '', updatedById: null },
     })
+    const key = draftKey(me.id, String(meeting.id))
+    keepDraft(key, { values: { title: 't', startsAt: '', place: '', attendees: '', notes: 'n' } })
     await openMeeting(team.id, meeting.id, me)
     expect(await screen.findByText(/No notes yet/)).toBeInTheDocument()
     expect(screen.queryByText(/Last changed/)).not.toBeInTheDocument()
@@ -374,6 +382,7 @@ describe('a meeting', () => {
     await confirm('Delete meeting')
     await screen.findByText('Meeting deleted')
     expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}?tab=meetings`)
+    expect(readDraft(key)).toBeNull()
     expect(await prisma.meeting.count({ where: { id: meeting.id } })).toBe(0)
   })
 
