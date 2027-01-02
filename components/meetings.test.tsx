@@ -24,6 +24,14 @@ const saveAndClose = async () => {
   await screen.findByRole('button', { name: 'Edit' })
 }
 
+const answer = async (name: string) =>
+  userEvent.click(
+    within(await screen.findByRole('dialog', { name: 'Leave without saving?' })).getByRole(
+      'button',
+      { name },
+    ),
+  )
+
 async function setup(role: 'member' | 'leader' = 'member') {
   const me = await createVolunteer({ name: 'Me Myself' })
   const colleague = await createVolunteer({ name: 'Col League' })
@@ -140,8 +148,21 @@ describe('a new meeting', () => {
     expect(leave()).toBe(false)
     await userEvent.type(title, 'x')
     expect(leave()).toBe(true)
+    // A link in the app asks first, and so does Cancel.
+    const back = screen.getByRole('link', { name: '← Core Team meetings' })
+    await userEvent.click(back)
+    await answer('Keep writing')
+    expect(title).toHaveValue('x')
+    expect(navigation.push).not.toHaveBeenCalled()
+    await userEvent.click(back)
+    await answer('Leave without saving')
     await click('Cancel')
-    expect(navigation.push).toHaveBeenCalledWith(`/teams/${team.id}?tab=meetings`)
+    await answer('Leave without saving')
+    expect(navigation.push.mock.calls).toEqual([
+      [`/teams/${team.id}?tab=meetings`],
+      [`/teams/${team.id}?tab=meetings`],
+    ])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('is only for those who see them, and can be retried', async () => {
@@ -186,7 +207,12 @@ describe('a meeting', () => {
     await click('Edit')
     await userEvent.type(screen.getByLabelText('Notes'), ' not kept')
     await click('Cancel')
+    await answer('Leave without saving')
     expect(screen.getByText('First and second')).toBeInTheDocument()
+    await click('Edit')
+    expect(screen.getByLabelText('Notes')).toHaveValue('First and second')
+    await click('Cancel')
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
 
   it("brings in a colleague's change to another field before saving again", async () => {

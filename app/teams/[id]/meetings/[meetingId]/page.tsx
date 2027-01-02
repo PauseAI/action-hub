@@ -167,7 +167,10 @@ function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => v
           </Button>
         )}
       </div>
-      <section aria-labelledby="meeting-notes" className={`${SECTION_CARD} overflow-hidden`}>
+      <section
+        aria-labelledby="meeting-notes"
+        className={`${SECTION_CARD} overflow-hidden [&_strong]:font-semibold`}
+      >
         <H2 id="meeting-notes">Notes</H2>
         {meeting.notes ? (
           <Markdown text={meeting.notes} />
