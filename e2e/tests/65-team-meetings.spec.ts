@@ -117,6 +117,51 @@ test.describe('Team meetings', () => {
     for (const page of pages) await page.context().close()
   })
 
+  test('an action point is agreed, done by its owner, and carried over until then', async ({
+    browser,
+    baseUrl,
+    snap,
+  }) => {
+    const team = await makeTeam(baseUrl)
+    const created = await createApiClient(baseUrl, team.ann.token).meetings.create({
+      body: {
+        teamId: team.id,
+        title: 'General meeting 1',
+        startsAt: new Date('2027-01-05T19:00:00Z'),
+        place: null,
+        attendees: null,
+        meetingNotes: 'Agenda',
+      },
+    } as never)
+    const { id } = (created as unknown as { body: { id: number } }).body
+    const ann = await signedInPage(browser, team.ann.token)
+    await ann.goto(`${baseUrl}/teams/${team.id}/meetings/${id}`)
+    for (const [title, owner] of [
+      ['Book the hall', team.bo.name],
+      ['Find a printer', 'No owner yet'],
+    ]) {
+      await ann.getByLabel('What needs doing').fill(title)
+      await ann.getByLabel('Owner').selectOption({ label: owner })
+      await ann.getByRole('button', { name: 'Add action point' }).click()
+      await expect(ann.getByRole('button', { name: `Change ${title}` })).toBeVisible()
+      await expect(ann.getByLabel('What needs doing')).toHaveValue('')
+    }
+    await snap(ann, 'action points on a meeting')
+    await ann.getByRole('link', { name: 'Start the next one' }).click()
+    await expect(ann.getByRole('list', { name: 'Still open' })).toContainText('Book the hall')
+    await snap(ann, 'still open while starting the next meeting')
+    await ann.context().close()
+
+    const bo = await signedInPage(browser, team.bo.token)
+    await bo.goto(`${baseUrl}/tasks`)
+    await snap(bo, 'action point in My tasks')
+    await bo.getByRole('link', { name: 'Book the hall' }).click()
+    const list = bo.getByRole('list', { name: 'Action points' })
+    await list.getByText('Book the hall').click()
+    await expect(list.getByText('Done', { exact: true })).toBeVisible()
+    await bo.context().close()
+  })
+
   test('someone outside the team sees no meetings, on its page or by a link', async ({
     browser,
     baseUrl,
