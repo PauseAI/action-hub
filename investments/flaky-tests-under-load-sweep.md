@@ -13,3 +13,4 @@ A script that runs the unit suite several times under load and lists every test 
 ## Hits
 
 - 2026-10-17: three unrelated flakes (an unawaited notification in `quickTasks.submit`, a scratch-database drop timing out in `disposable-db.test.ts`, a `ProjectEditor` test clicking before its task saved) on three successive runs, each passing alone; with half the cores busy, more of `ProjectEditor` failed on waits that assume a round trip within the default second
+- 2027-01-02: e2e `52`'s offline page test never went offline in one full run, then passed nine separate runs, eight of them with five cores busy; cause not found, ~15 min
