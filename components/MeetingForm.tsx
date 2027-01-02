@@ -9,14 +9,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
 import { LONGER_FIELDS } from '@/lib/input-limits'
+import { dropDraft, keepDraft, type MeetingDraft } from '@/lib/meeting-draft'
 import { MEETING_FIELDS, type MeetingField, type MeetingValues } from '@/lib/meetings'
-
-/** What the meeting procedures take for the values in the form. */
-export const meetingInput = ({ startsAt, notes, ...rest }: MeetingValues) => ({
-  ...rest,
-  startsAt: new Date(startsAt),
-  meetingNotes: notes,
-})
 
 const STAY = 'stay'
 
@@ -25,6 +19,8 @@ export default function MeetingForm({
   values,
   onChange,
   unsaved,
+  draftAs,
+  draftBase,
   busy,
   locked,
   onSave,
@@ -36,6 +32,9 @@ export default function MeetingForm({
   onChange: (values: MeetingValues) => void
   /** Whether leaving the page would lose something. */
   unsaved: boolean
+  /** Where unsaved writing is kept, and what it started from (lib/meeting-draft.ts). */
+  draftAs: string
+  draftBase?: MeetingDraft['base']
   busy: boolean
   /** Holds the fields still while a save that closes the form is under way. */
   locked: boolean
@@ -46,6 +45,10 @@ export default function MeetingForm({
   children?: React.ReactNode
 }) {
   const router = useRouter()
+  useEffect(() => {
+    if (unsaved) keepDraft(draftAs, { values, base: draftBase })
+    else dropDraft(draftAs)
+  }, [unsaved, draftAs, values, draftBase])
   /** What leaving would do, while the writer is asked whether to lose what they typed. */
   const [leave, setLeave] = useState<(() => void) | null>(null)
   useEffect(() => {
@@ -146,6 +149,7 @@ export default function MeetingForm({
         danger
         onConfirm={() => {
           setLeave(null)
+          dropDraft(draftAs)
           leave!()
         }}
         onClose={() => setLeave(null)}

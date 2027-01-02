@@ -6,11 +6,13 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { H1 } from '@/components/Heading'
 import LoadFailed from '@/components/LoadFailed'
-import MeetingForm, { meetingInput } from '@/components/MeetingForm'
+import MeetingForm from '@/components/MeetingForm'
 import NotFoundCard from '@/components/NotFoundCard'
 import PageLoading from '@/components/PageLoading'
+import UnsavedMeeting from '@/components/UnsavedMeeting'
 import { useRequireApproved } from '@/lib/hooks/auth'
-import { toLocalInput, type MeetingValues } from '@/lib/meetings'
+import { draftKey, dropDraft, readDraft } from '@/lib/meeting-draft'
+import { meetingInput, sameMeeting, toLocalInput, type MeetingValues } from '@/lib/meetings'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
@@ -18,9 +20,11 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 
 function NewMeetingForm({
   teamId,
+  userId,
   last,
 }: {
   teamId: number
+  userId: number
   /** The meeting this one follows. */
   last?: { title: string; place: string | null; attendees: string | null }
 }) {
@@ -35,20 +39,38 @@ function NewMeetingForm({
     notes: '',
   }))
   const [values, setValues] = useState(opened)
+  const draftAs = draftKey(userId, `team-${teamId}`)
+  const [left, setLeft] = useState(() => readDraft(draftAs))
   const create = useMutation({
     ...orpc.meetings.create.mutationOptions(),
     onSuccess: ({ id }) => {
+      dropDraft(draftAs)
       showToast('Meeting added', 'success')
       void queryClient.invalidateQueries({ queryKey: orpc.meetings.key() })
       router.replace(`/teams/${teamId}/meetings/${id}`)
     },
     onError: (err: unknown) => showToast((err as Error).message, 'error'),
   })
+  if (left) {
+    return (
+      <UnsavedMeeting
+        onResume={() => {
+          setValues(left.values)
+          setLeft(null)
+        }}
+        onDiscard={() => {
+          dropDraft(draftAs)
+          setLeft(null)
+        }}
+      />
+    )
+  }
   return (
     <MeetingForm
       values={values}
       onChange={setValues}
-      unsaved={values !== opened && !create.isSuccess}
+      unsaved={!sameMeeting(values, opened) && !create.isSuccess}
+      draftAs={draftAs}
       busy={create.isPending || create.isSuccess}
       locked={create.isPending || create.isSuccess}
       onSave={() => create.mutate({ teamId, ...meetingInput(values) })}
@@ -97,7 +119,7 @@ export default function NewMeetingPage({ params }: { params: Promise<{ id: strin
       </Link>
       <H1>New meeting</H1>
       <div className={SECTION_CARD}>
-        <NewMeetingForm teamId={teamId} last={last.data} />
+        <NewMeetingForm teamId={teamId} userId={user.id} last={last.data} />
       </div>
     </main>
   )

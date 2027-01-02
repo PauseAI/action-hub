@@ -12,14 +12,25 @@ import { H1, H2 } from '@/components/Heading'
 import Linkify from '@/components/Linkify'
 import LoadFailed from '@/components/LoadFailed'
 import Markdown from '@/components/Markdown'
-import MeetingForm, { meetingInput } from '@/components/MeetingForm'
+import MeetingForm from '@/components/MeetingForm'
 import NotFoundCard from '@/components/NotFoundCard'
 import PageLoading from '@/components/PageLoading'
 import { P } from '@/components/Text'
+import UnsavedMeeting from '@/components/UnsavedMeeting'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { formatDateTime } from '@/lib/format-date'
 import { useRequireApproved } from '@/lib/hooks/auth'
-import { MEETING_FIELDS, meetingValues, mergeMeeting, type MeetingField } from '@/lib/meetings'
+import { draftKey, dropDraft, readDraft, type MeetingDraft } from '@/lib/meeting-draft'
+import {
+  baseOf,
+  MEETING_FIELDS,
+  meetingInput,
+  meetingValues,
+  mergeMeeting,
+  sameMeeting,
+  type MeetingBase,
+  type MeetingField,
+} from '@/lib/meetings'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
@@ -27,29 +38,42 @@ import { SECTION_CARD } from '@/lib/ui-classes'
 
 type Meeting = InferRouterOutputs<AppRouter>['meetings']['getById']
 
-function EditMeeting({ meeting, onDone }: { meeting: Meeting; onDone: () => void }) {
+const isGone = (err: unknown) => err instanceof ORPCError && err.code === 'NOT_FOUND'
+
+function EditMeeting({
+  meeting,
+  draft,
+  draftAs,
+  onDone,
+}: {
+  meeting: Meeting
+  /** Unsaved writing to carry on with. */
+  draft: MeetingDraft | null
+  draftAs: string
+  onDone: () => void
+}) {
   const showToast = useToast()
   const queryClient = useQueryClient()
   // The version the writer has seen, which a save is checked against.
-  const [base, setBase] = useState({
-    values: meetingValues(meeting),
-    updatedAt: meeting.updatedAt,
-  })
-  const [values, setValues] = useState(base.values)
+  const [base, setBase] = useState<MeetingBase>(() => draft?.base ?? baseOf(meeting))
+  // What a draft starts from: short of any version that clashed, so that carrying on with the
+  // draft meets the clash again.
+  const [settled, setSettled] = useState(base)
+  const [values, setValues] = useState(draft?.values ?? base.values)
   /** Someone else's save that came first, and the fields both changed. */
   const [theirs, setTheirs] = useState<{ meeting: Meeting; clashes: MeetingField[] } | null>(null)
   const query = orpc.meetings.getById.queryOptions({ input: { id: meeting.id } })
 
   const save = useMutation({
     mutationFn: async ({ stay }: { stay: boolean }) => {
-      const sent = values
+      const input = meetingInput(values, base.startsAt)
       try {
         const { updatedAt } = await orpc.meetings.save.call({
           id: meeting.id,
           basedOn: base.updatedAt,
-          ...meetingInput(sent),
+          ...input,
         })
-        return { saved: { values: sent, updatedAt }, stay }
+        return { saved: { values, startsAt: input.startsAt, updatedAt }, stay }
       } catch (err) {
         if (!(err instanceof ORPCError) || err.code !== 'CONFLICT') throw err
         return { latest: await queryClient.fetchQuery({ ...query, staleTime: 0 }) }
@@ -58,33 +82,50 @@ function EditMeeting({ meeting, onDone }: { meeting: Meeting; onDone: () => void
     onSuccess: async (result) => {
       if (result.latest) {
         const { latest } = result
-        const latestValues = meetingValues(latest)
-        const merged = mergeMeeting(base.values, values, latestValues)
+        const merged = mergeMeeting(base.values, values, meetingValues(latest))
+        const next = { ...baseOf(latest), values: merged.base }
         setValues(merged.values)
         setTheirs({ meeting: latest, clashes: merged.clashes })
-        setBase({ values: latestValues, updatedAt: latest.updatedAt })
+        setBase(next)
+        if (!merged.clashes.length) setSettled(next)
         return
       }
       setBase(result.saved)
+      setSettled(result.saved)
       setTheirs(null)
       showToast('Saved', 'success')
       await queryClient.invalidateQueries({ queryKey: orpc.meetings.key() })
-      if (!result.stay) onDone()
+      if (!result.stay) {
+        dropDraft(draftAs)
+        onDone()
+      }
     },
-    onError: (err: unknown) => showToast((err as Error).message, 'error'),
+    // A meeting that has gone is said in the form, for as long as it takes to copy the text.
+    onError: (err: unknown) => {
+      if (!isGone(err)) showToast((err as Error).message, 'error')
+    },
   })
 
   return (
     <MeetingForm
       values={values}
       onChange={setValues}
-      unsaved={values !== base.values}
+      unsaved={!sameMeeting(values, base.values)}
+      draftAs={draftAs}
+      draftBase={settled}
       busy={save.isPending}
       locked={save.isPending && !save.variables.stay}
       onSave={() => save.mutate({ stay: false })}
       onSaveAndStay={() => save.mutate({ stay: true })}
       onCancel={onDone}
     >
+      {isGone(save.error) && (
+        <P role="alert" className="m-0 rounded-lg border-2 border-error p-4">
+          <strong className="font-semibold">Not saved: this meeting has gone.</strong> Someone has
+          deleted it, or you can no longer see it. What you wrote is still here, so copy anything
+          you want to keep before you leave.
+        </P>
+      )}
       {theirs && (
         <div role="alert" className="rounded-lg border-2 border-error p-4">
           <P>
@@ -197,6 +238,44 @@ function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => v
   )
 }
 
+function ReadOrEdit({ meeting, userId }: { meeting: Meeting; userId: number }) {
+  const draftAs = draftKey(userId, String(meeting.id))
+  const [draft, setDraft] = useState(() => readDraft(draftAs))
+  const [editing, setEditing] = useState(false)
+  if (editing) {
+    return (
+      <>
+        <H1>Edit meeting</H1>
+        <div className={SECTION_CARD}>
+          <EditMeeting
+            meeting={meeting}
+            draft={draft}
+            draftAs={draftAs}
+            onDone={() => {
+              setDraft(null)
+              setEditing(false)
+            }}
+          />
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      {draft && (
+        <UnsavedMeeting
+          onResume={() => setEditing(true)}
+          onDiscard={() => {
+            dropDraft(draftAs)
+            setDraft(null)
+          }}
+        />
+      )}
+      <MeetingDetails meeting={meeting} onEdit={() => setEditing(true)} />
+    </>
+  )
+}
+
 /** One meeting of a team, with its notes, to read and edit. */
 export default function MeetingPage({
   params,
@@ -205,7 +284,6 @@ export default function MeetingPage({
 }) {
   const id = Number(use(params).meetingId)
   const { user, loading } = useRequireApproved()
-  const [editing, setEditing] = useState(false)
   const {
     data: meeting,
     isLoading,
@@ -239,16 +317,7 @@ export default function MeetingPage({
       >
         ← {meeting.team.name} meetings
       </Link>
-      {editing ? (
-        <>
-          <H1>Edit meeting</H1>
-          <div className={SECTION_CARD}>
-            <EditMeeting meeting={meeting} onDone={() => setEditing(false)} />
-          </div>
-        </>
-      ) : (
-        <MeetingDetails meeting={meeting} onEdit={() => setEditing(true)} />
-      )}
+      <ReadOrEdit key={meeting.id} meeting={meeting} userId={user.id} />
     </main>
   )
 }

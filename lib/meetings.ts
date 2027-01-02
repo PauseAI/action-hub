@@ -38,18 +38,49 @@ export const meetingValues = (m: {
   notes: m.notes,
 })
 
+const FIELDS = Object.keys(MEETING_FIELDS) as MeetingField[]
+
+export const sameMeeting = (a: MeetingValues, b: MeetingValues) =>
+  FIELDS.every((field) => a[field] === b[field])
+
 /**
  * Brings an edit made from `base` up to date with `theirs`, which someone else saved meanwhile.
  * A field only they changed takes their text. One both changed keeps mine and is listed in
  * `clashes`, for the writer to settle by hand.
+ *
+ * `base` comes back moved on to their version, except where there is a clash: that field is still
+ * compared with what both started from, so it clashes again after any later save of theirs.
  */
 export function mergeMeeting(base: MeetingValues, mine: MeetingValues, theirs: MeetingValues) {
   const values = { ...mine }
+  const settled = { ...theirs }
   const clashes: MeetingField[] = []
-  for (const field of Object.keys(MEETING_FIELDS) as MeetingField[]) {
+  for (const field of FIELDS) {
     if (theirs[field] === base[field] || theirs[field] === mine[field]) continue
     if (mine[field] === base[field]) values[field] = theirs[field]
-    else clashes.push(field)
+    else {
+      clashes.push(field)
+      settled[field] = base[field]
+    }
   }
-  return { values, clashes }
+  return { values, clashes, base: settled }
 }
+
+/** The version of a meeting an edit started from. */
+export type MeetingBase = { values: MeetingValues; startsAt: Date; updatedAt: Date }
+
+export const baseOf = (m: Parameters<typeof meetingValues>[0] & { updatedAt: Date }) => ({
+  values: meetingValues(m),
+  startsAt: m.startsAt,
+  updatedAt: m.updatedAt,
+})
+
+/**
+ * What the meeting procedures take for the values in the form. An untouched time is sent as it
+ * was, since an hour the clocks repeat reads the same twice.
+ */
+export const meetingInput = ({ startsAt, notes, ...rest }: MeetingValues, was?: Date) => ({
+  ...rest,
+  startsAt: was && toLocalInput(was) === startsAt ? was : new Date(startsAt),
+  meetingNotes: notes,
+})

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Volunteer } from '@/generated/prisma/client'
 import { mergeAccounts } from '@/lib/account-merge'
+import { createSession, getCurrentVolunteer } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { withoutAdminRights } from '@/lib/view-as'
 import { outcome } from '@/test/access-matrix'
@@ -135,6 +136,45 @@ describe("who may see a team's meetings", () => {
     expect(removals).toEqual({ ...expected, member: 'FORBIDDEN', memberElsewhere: 'FORBIDDEN' })
   })
 
+  it('leaves a team with no chapter to its members and global admins', async () => {
+    const uk = await chapterFor('UK')
+    const team = await createTeam({ nationalChapterId: null })
+    const { id } = await prisma.meeting.create({
+      data: { teamId: team.id, title: 'Pool', startsAt: new Date() },
+    })
+    const member = await createMember(uk)
+    await join(team.id, member)
+    const read = (who: Volunteer) => outcome(() => clientAs(who).meetings.getById({ id }))
+    expect(await read(member)).toBe('ok')
+    expect(await read(await createAdmin())).toBe('ok')
+    expect(await read(await createChapterLead(uk))).toBe('NOT_FOUND')
+    expect(await read(await createVolunteer({ nationalChapterId: null }))).toBe('NOT_FOUND')
+  })
+
+  it('stops a lead who has changed chapter, and a suspended member', async () => {
+    const { uk, team, member, id } = await setup()
+    const lead = await createChapterLead(uk)
+    const read = (who: Volunteer) => outcome(() => clientAs(who).meetings.getById({ id }))
+    expect(await read(lead)).toBe('ok')
+    await prisma.nationalChapter.update({ where: { id: uk.id }, data: { leadId: null } })
+    const france = await chapterFor('France')
+    await prisma.nationalChapter.update({ where: { id: france.id }, data: { leadId: lead.id } })
+    const moved = await prisma.volunteer.update({
+      where: { id: lead.id },
+      data: { nationalChapterId: france.id, country: 'France' },
+    })
+    expect(await read(moved)).toBe('NOT_FOUND')
+
+    const token = await createSession(member.id)
+    expect((await getCurrentVolunteer(`Bearer ${token}`))?.id).toBe(member.id)
+    await prisma.volunteer.update({ where: { id: member.id }, data: { suspendedAt: new Date() } })
+    const signedIn = await getCurrentVolunteer(`Bearer ${token}`)
+    expect(signedIn).toBeNull()
+    expect(await outcome(() => clientAs(signedIn).meetings.list({ teamId: team.id }))).toBe(
+      'UNAUTHORIZED',
+    )
+  })
+
   it('says the same of a meeting that is not there as of one not theirs', async () => {
     const { api, id } = await setup()
     const stranger = clientAs(await createVolunteer()).meetings
@@ -145,8 +185,11 @@ describe("who may see a team's meetings", () => {
   })
 
   it('tells nobody of a meeting, by notification or email', async () => {
-    const { api, meeting } = await setup()
+    const { api, team, uk, meeting } = await setup()
+    await join(team.id, await createMember(uk))
+    await join(team.id, await createMember(uk), 'leader')
     const before = await prisma.notification.count()
+    await api.create({ teamId: team.id, ...body })
     await api.save({ id: meeting.id, basedOn: meeting.updatedAt, ...body, title: 'Changed' })
     await api.remove({ id: meeting.id })
     expect(await prisma.notification.count()).toBe(before)
@@ -193,6 +236,14 @@ describe("a team's meetings", () => {
       notes: 'Both',
       updatedBy: 'Mem Ber',
     })
+  })
+
+  it('writes nothing when nothing changed, so an open edit is not made out of date', async () => {
+    const { api, meeting } = await setup()
+    const same = { ...body, id: meeting.id, basedOn: meeting.updatedAt }
+    expect(await api.save(same)).toEqual({ updatedAt: meeting.updatedAt })
+    expect(await api.getById({ id: meeting.id })).toEqual(meeting)
+    await api.save({ ...same, meetingNotes: 'Changed' })
   })
 
   it('lets one of two saves made at once through', async () => {

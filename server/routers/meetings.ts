@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import type { ChapterAccess } from '@/lib/chapter-access'
@@ -25,6 +26,14 @@ const toRow = ({
   ...rest,
   place: place || null,
   attendees: attendees || null,
+  notes,
+})
+
+const pick = ({ title, startsAt, place, attendees, notes }: ReturnType<typeof toRow>) => ({
+  title,
+  startsAt,
+  place,
+  attendees,
   notes,
 })
 
@@ -115,10 +124,13 @@ export const meetingsRouter = {
   save: approvedProcedure
     .input(MeetingBody.extend({ id: z.number().int(), basedOn: z.date() }))
     .handler(async ({ input: { id, basedOn, ...body }, context }) => {
-      await meetingFor(id, context)
+      const { meeting } = await meetingFor(id, context)
+      const data = toRow(body)
+      // Nothing to write, so nobody else's edit is made to look out of date.
+      if (isDeepStrictEqual(data, pick(meeting))) return { updatedAt: meeting.updatedAt }
       const [saved] = await prisma.meeting.updateManyAndReturn({
         where: { id, updatedAt: basedOn },
-        data: { ...toRow(body), updatedById: context.volunteer.id },
+        data: { ...data, updatedById: context.volunteer.id },
         select: { updatedAt: true },
       })
       if (!saved) {
