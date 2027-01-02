@@ -6,6 +6,7 @@ const PARENTS: [RegExp, string][] = [
   [/^\/opportunities\/[^/]+$/, '/opportunities'],
   [/^\/quick-tasks\/[^/]+$/, '/tasks'],
   [/^\/volunteers\/[^/]+$/, '/volunteers'],
+  [/^\/teams\/([^/]+)\/meetings\/[^/]+$/, '/teams/$1?tab=meetings'],
   [/^\/teams\/[^/]+$/, '/teams'],
   [/^\/inbox\/messages\/[^/]+$/, '/inbox'],
   [/^\/bugs\/[^/]+$/, '/settings?tab=bug-reports'],

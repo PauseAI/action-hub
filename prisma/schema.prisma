@@ -1036,9 +1036,38 @@ model Team {
   workItems            WorkItem[]
   templatesSourcedFrom Template[]        @relation("TemplateSourceTeam")
   invites              TeamInvite[]
+  meetings             Meeting[]
 
   @@index([nationalChapterId], map: "idx_teams_chapter")
   @@map("teams")
+}
+
+/// One meeting of a team. Who may read it is canSeeTeamMeetings (lib/team-access.ts).
+model Meeting {
+  id          Int      @id @default(autoincrement())
+  teamId      Int      @map("team_id")
+  title       String
+  startsAt    DateTime @map("starts_at")
+  /// A call link, or where it is held.
+  place       String?
+  /// Who came, as typed: guests have no account.
+  attendees   String?
+  /// In Markdown.
+  notes       String   @default("")
+  createdById Int?     @map("created_by_id")
+  updatedById Int?     @map("updated_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  /// The version an edit says it is based on.
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  team      Team       @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy Volunteer? @relation("MeetingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  updatedBy Volunteer? @relation("MeetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([teamId, startsAt], map: "idx_meetings_team_starts_at")
+  @@index([createdById], map: "idx_meetings_created_by")
+  @@index([updatedById], map: "idx_meetings_updated_by")
+  @@map("meetings")
 }
 
 model TeamMembership {
@@ -1447,6 +1476,8 @@ model Volunteer {
   onboardingCallsHosted                   OnboardingCall[]         @relation("OnboardingCallHost")
   opportunitiesCreated                    Opportunity[]
   opportunityEmailsSent                   OpportunityEmail[]
+  meetingsCreated                         Meeting[]                    @relation("MeetingCreatedBy")
+  meetingsUpdated                         Meeting[]                    @relation("MeetingUpdatedBy")
   opportunityResponses                    OpportunityResponse[]
 
   @@index([country], map: "idx_volunteers_country")

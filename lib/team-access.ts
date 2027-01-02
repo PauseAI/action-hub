@@ -30,6 +30,13 @@ export function canManageTeam(access: ChapterAccess, team: Team, role: TeamRole 
   return canAdminChapter(access, team.nationalChapterId) || runsTeam(role)
 }
 
+/**
+ * Read and write the team's meetings: its members, and whoever manages it. Never its whole
+ * chapter, whose members are everyone who signed up in the country.
+ */
+export const canSeeTeamMeetings = (access: ChapterAccess, team: Team, role: TeamRole | null) =>
+  role !== null || canManageTeam(access, team, role)
+
 export function canAppointTeamDeputies(access: ChapterAccess, team: Team, role: TeamRole | null) {
   return canAdminChapter(access, team.nationalChapterId) || role === 'leader'
 }

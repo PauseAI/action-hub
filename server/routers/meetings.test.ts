@@ -1,0 +1,262 @@
+import { describe, expect, it } from 'vitest'
+import type { Volunteer } from '@/generated/prisma/client'
+import { mergeAccounts } from '@/lib/account-merge'
+import { prisma } from '@/lib/prisma'
+import { withoutAdminRights } from '@/lib/view-as'
+import { outcome } from '@/test/access-matrix'
+import {
+  chapterFor,
+  createAdmin,
+  createChapterDeputy,
+  createChapterLead,
+  createCoordinator,
+  createMember,
+  createOrganiser,
+  createTeam,
+  createVolunteer,
+} from '@/test/factories'
+import { emails } from '@/test/fakes/email'
+import { anon, clientAs } from '@/test/rpc'
+
+const join = (teamId: number, person: Volunteer, role: 'leader' | 'deputy' | 'member' = 'member') =>
+  prisma.teamMembership.create({ data: { teamId, volunteerId: person.id, role } })
+
+const body = {
+  title: 'General meeting 1',
+  startsAt: new Date('2027-01-05T19:00:00Z'),
+  place: 'https://meet.example.org/abc',
+  attendees: 'Ann, a guest',
+  meetingNotes: '## Agenda',
+}
+
+/** A UK team with a meeting its member added. */
+async function setup() {
+  const uk = await chapterFor('UK')
+  const team = await createTeam({ nationalChapterId: uk.id })
+  const member = await createMember(uk, { name: 'Mem Ber' })
+  await join(team.id, member)
+  const api = clientAs(member).meetings
+  const { id } = await api.create({ teamId: team.id, ...body })
+  return { uk, team, member, api, id, meeting: await api.getById({ id }) }
+}
+
+describe("who may see a team's meetings", () => {
+  it('answers each kind of person, for every procedure', async () => {
+    const { uk, team, member } = await setup()
+    const france = await chapterFor('France')
+    const leader = await createMember(uk)
+    await join(team.id, leader, 'leader')
+    const deputy = await createMember(uk)
+    await join(team.id, deputy, 'deputy')
+    const memberElsewhere = await createMember(france)
+    await join(team.id, memberElsewhere)
+    const otherTeam = await createTeam({ nationalChapterId: uk.id })
+    const leadsOtherTeam = await createMember(uk)
+    await join(otherTeam.id, leadsOtherTeam, 'leader')
+    const applicant = await createMember(uk)
+    await prisma.teamJoinRequest.create({ data: { teamId: team.id, volunteerId: applicant.id } })
+    const invited = await createMember(uk)
+    await prisma.teamInvite.create({
+      data: {
+        teamId: team.id,
+        email: invited.email!,
+        invitedById: leader.id,
+        expiresAt: new Date(Date.now() + 864e5),
+      },
+    })
+    const left = await createMember(uk)
+    await join(team.id, left)
+    await clientAs(left).teams.leave({ id: team.id })
+    const unapproved = await createMember(uk, { approvalStatus: 'pending' })
+    await join(team.id, unapproved)
+    const admin = await createAdmin()
+
+    const see = {
+      member: clientAs(member),
+      memberElsewhere: clientAs(memberElsewhere),
+      leader: clientAs(leader),
+      deputy: clientAs(deputy),
+      chapterLead: clientAs(await createChapterLead(uk)),
+      chapterDeputy: clientAs(await createChapterDeputy(uk)),
+      globalAdmin: clientAs(admin),
+    }
+    const refused = {
+      chapterMember: clientAs(await createMember(uk)),
+      leadsOtherTeam: clientAs(leadsOtherTeam),
+      applicant: clientAs(applicant),
+      invited: clientAs(invited),
+      left: clientAs(left),
+      otherChapterLead: clientAs(await createChapterLead(france)),
+      coordinator: clientAs(await createCoordinator()),
+      organiser: clientAs(await createOrganiser()),
+      adminViewingAsVolunteer: clientAs(withoutAdminRights(admin), { viewingAsVolunteer: true }),
+      unapproved: clientAs(unapproved),
+      signedOut: anon(),
+    }
+    const expected: Record<string, string> = {
+      ...Object.fromEntries(Object.keys(see).map((k) => [k, 'ok'])),
+      ...Object.fromEntries(Object.keys(refused).map((k) => [k, 'NOT_FOUND'])),
+      unapproved: 'FORBIDDEN',
+      signedOut: 'UNAUTHORIZED',
+    }
+
+    const attempts: Record<
+      string,
+      (c: ReturnType<typeof clientAs>, id: number) => Promise<unknown>
+    > = {
+      list: (c) => c.meetings.list({ teamId: team.id }),
+      getById: (c, id) => c.meetings.getById({ id }),
+      create: (c) => c.meetings.create({ teamId: team.id, ...body }),
+      save: async (c, id) => {
+        const { updatedAt } = await prisma.meeting.findUniqueOrThrow({ where: { id } })
+        return c.meetings.save({ id, basedOn: updatedAt, ...body })
+      },
+    }
+    for (const [name, attempt] of Object.entries(attempts)) {
+      const answers: Record<string, string> = {}
+      for (const [who, client] of Object.entries({ ...see, ...refused })) {
+        const { id } = await prisma.meeting.create({
+          data: { teamId: team.id, title: 'Private', startsAt: new Date() },
+        })
+        answers[who] = await outcome(() => attempt(client, id))
+      }
+      expect(answers, name).toEqual(expected)
+    }
+
+    // A plain member may delete only what they added.
+    const removals: Record<string, string> = {}
+    for (const [who, client] of Object.entries({ ...see, ...refused })) {
+      const { id } = await prisma.meeting.create({
+        data: { teamId: team.id, title: 'Private', startsAt: new Date() },
+      })
+      removals[who] = await outcome(() => client.meetings.remove({ id }))
+      expect(await prisma.meeting.count({ where: { id } })).toBe(removals[who] === 'ok' ? 0 : 1)
+    }
+    expect(removals).toEqual({ ...expected, member: 'FORBIDDEN', memberElsewhere: 'FORBIDDEN' })
+  })
+
+  it('says the same of a meeting that is not there as of one not theirs', async () => {
+    const { api, id } = await setup()
+    const stranger = clientAs(await createVolunteer()).meetings
+    const message = 'Meeting not found'
+    await expect(stranger.getById({ id })).rejects.toMatchObject({ message })
+    await expect(api.getById({ id: 999_999 })).rejects.toMatchObject({ message })
+    await expect(api.list({ teamId: 999_999 })).rejects.toMatchObject({ message: 'Team not found' })
+  })
+
+  it('tells nobody of a meeting, by notification or email', async () => {
+    const { api, meeting } = await setup()
+    const before = await prisma.notification.count()
+    await api.save({ id: meeting.id, basedOn: meeting.updatedAt, ...body, title: 'Changed' })
+    await api.remove({ id: meeting.id })
+    expect(await prisma.notification.count()).toBe(before)
+    expect(emails.sent).toHaveLength(0)
+  })
+})
+
+describe("a team's meetings", () => {
+  it('lists them newest first, without their notes', async () => {
+    const { api, team, id } = await setup()
+    const later = await api.create({
+      teamId: team.id,
+      ...body,
+      title: 'General meeting 2',
+      startsAt: new Date('2027-01-12T19:00:00Z'),
+      place: ' ',
+      attendees: null,
+    })
+    const list = await api.list({ teamId: team.id })
+    expect(list).toEqual({
+      team: { id: team.id, name: team.name },
+      meetings: [
+        { id: later.id, title: 'General meeting 2', startsAt: new Date('2027-01-12T19:00:00Z') },
+        { id, title: 'General meeting 1', startsAt: body.startsAt },
+      ],
+    })
+    expect(await api.getById({ id: later.id })).toMatchObject({ place: null, attendees: null })
+  })
+
+  it('refuses an edit based on an older version, and keeps the one that came first', async () => {
+    const { api, team, meeting, uk } = await setup()
+    const colleague = await createMember(uk, { name: 'Col League' })
+    await join(team.id, colleague)
+    const edit = { ...body, id: meeting.id, basedOn: meeting.updatedAt }
+    const theirs = clientAs(colleague).meetings
+    const saved = await theirs.save({ ...edit, meetingNotes: 'Theirs' })
+    await expect(api.save({ ...edit, meetingNotes: 'Mine' })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    })
+    const latest = await api.getById({ id: meeting.id })
+    expect(latest).toMatchObject({ notes: 'Theirs', updatedBy: 'Col League', ...saved })
+    await api.save({ ...edit, basedOn: saved.updatedAt, meetingNotes: 'Both' })
+    expect(await api.getById({ id: meeting.id })).toMatchObject({
+      notes: 'Both',
+      updatedBy: 'Mem Ber',
+    })
+  })
+
+  it('lets one of two saves made at once through', async () => {
+    const { api, meeting } = await setup()
+    const edit = { ...body, id: meeting.id, basedOn: meeting.updatedAt }
+    const results = await Promise.all(
+      ['One', 'Two'].map((meetingNotes) => outcome(() => api.save({ ...edit, meetingNotes }))),
+    )
+    expect(results.sort()).toEqual(['CONFLICT', 'ok'])
+  })
+})
+
+describe('what deleting leaves behind', () => {
+  it('a team takes its meetings with it', async () => {
+    const { team, id } = await setup()
+    await clientAs(await createAdmin()).admin.teams.delete({ id: team.id })
+    expect(await prisma.meeting.findUnique({ where: { id } })).toBeNull()
+  })
+
+  it('an account leaves the meeting to its team, without its name', async () => {
+    const { uk, team, member, id } = await setup()
+    await prisma.volunteer.update({ where: { id: member.id }, data: { passwordHash: null } })
+    await clientAs(member).auth.deleteAccount({})
+    const colleague = await createMember(uk)
+    await join(team.id, colleague)
+    const meeting = await clientAs(colleague).meetings.getById({ id })
+    expect(meeting).toMatchObject({ notes: '## Agenda', updatedBy: '[Deleted User]' })
+  })
+
+  it('a row deleted outright leaves no reference to it', async () => {
+    const { team } = await setup()
+    const gone = await createVolunteer()
+    const { id } = await prisma.meeting.create({
+      data: {
+        teamId: team.id,
+        title: 't',
+        startsAt: new Date(),
+        createdById: gone.id,
+        updatedById: gone.id,
+      },
+    })
+    await prisma.volunteer.delete({ where: { id: gone.id } })
+    const api = clientAs(await createAdmin()).meetings
+    expect((await api.getById({ id })).updatedBy).toBeNull()
+  })
+
+  it('a merged account hands its meetings to the one kept', async () => {
+    const { member, id } = await setup()
+    const kept = await createVolunteer()
+    await mergeAccounts(kept.id, member.id, kept.id)
+    expect(await prisma.meeting.findUnique({ where: { id } })).toMatchObject({
+      createdById: kept.id,
+      updatedById: kept.id,
+    })
+  })
+
+  it("an export says when, and leaves out the team's notes", async () => {
+    const { member, id } = await setup()
+    const { records } = await clientAs(member).privacy.export()
+    expect(records.Meeting.createdBy).toEqual([
+      { id, createdById: member.id, createdAt: expect.any(Date) },
+    ])
+    expect(records.Meeting.updatedBy).toEqual([
+      { id, updatedById: member.id, updatedAt: expect.any(Date) },
+    ])
+  })
+})

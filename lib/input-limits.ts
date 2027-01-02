@@ -18,6 +18,8 @@ export const LONGER_FIELDS = {
   // A weekly email about opportunities, and its version for Discord.
   emailBody: 50_000,
   discordText: 10_000,
+  // A team meeting's.
+  meetingNotes: 100_000,
   applicationMessage: 5000,
   // A Google ID token, whose length grows with the claims in it.
   credential: 8192,
