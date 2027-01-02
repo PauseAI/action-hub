@@ -669,7 +669,8 @@ export default function AdminTeamsPage() {
             <div className="p-6">
               <P>
                 Delete <strong>{deleteTarget.name}</strong>?{' '}
-                {deleteTarget.kind === 'team' && 'Its meetings and their notes go too. '}
+                {deleteTarget.kind === 'team' &&
+                  'Its meetings, with their notes and action points, go too. '}
                 This cannot be undone.
               </P>
               <div className="pt-4 border-t border-brand-border flex gap-3 justify-end mt-4">

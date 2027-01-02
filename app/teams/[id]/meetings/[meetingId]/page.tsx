@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ORPCError } from '@orpc/client'
 import type { InferRouterOutputs } from '@orpc/server'
 import type { AppRouter } from '@/server/router'
+import ActionPoints from '@/components/ActionPoints'
 import Button from '@/components/Button'
 import { H1, H2 } from '@/components/Heading'
 import Linkify from '@/components/Linkify'
@@ -227,7 +228,7 @@ function MeetingDetails({ meeting, onEdit }: { meeting: Meeting; onEdit: () => v
       <ConfirmDialog
         isOpen={confirming}
         title="Delete this meeting?"
-        body="Its notes go too. This cannot be undone."
+        body="Its notes and action points go too. This cannot be undone."
         confirmLabel="Delete meeting"
         danger
         busy={remove.isPending}
@@ -318,6 +319,7 @@ export default function MeetingPage({
         ← {meeting.team.name} meetings
       </Link>
       <ReadOrEdit key={meeting.id} meeting={meeting} userId={user.id} />
+      <ActionPoints meetingId={meeting.id} />
     </main>
   )
 }

@@ -4,6 +4,7 @@ import { use, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { OpenActionPoints } from '@/components/ActionPoints'
 import { H1 } from '@/components/Heading'
 import LoadFailed from '@/components/LoadFailed'
 import MeetingForm from '@/components/MeetingForm'
@@ -121,6 +122,7 @@ export default function NewMeetingPage({ params }: { params: Promise<{ id: strin
       <div className={SECTION_CARD}>
         <NewMeetingForm teamId={teamId} userId={user.id} last={last.data} />
       </div>
+      {last.data && <OpenActionPoints meetingId={last.data.id} />}
     </main>
   )
 }

@@ -42,6 +42,8 @@ export async function runNudgesJob(): Promise<Record<string, unknown>> {
   const assignedTasks = await prisma.workItem.findMany({
     where: {
       type: WorkItemType.TASK,
+      // A meeting's action points have no project, and are the team's to chase.
+      parentId: { not: null },
       // Held, started or not: claiming stamps `updatedAt` as well as `claimedAt`.
       status: { in: [TaskStatus.not_started, TaskStatus.in_progress] },
       assigneeId: { not: null },

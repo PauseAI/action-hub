@@ -1,6 +1,8 @@
 import { NOT_STANDING, openRequests } from '@/lib/requests'
 import { openHelperPlaces } from '@/lib/open-helper-places'
 import { askingFor, offeredSummary } from '@/lib/helper-summary'
+import { meetingHref } from '@/lib/meetings'
+import { listedAsTheirs, MEETING_REF } from '@/lib/meetings-server'
 import { prisma } from '@/lib/prisma'
 import { isStaff, type ChapterAccess } from '@/lib/chapter-access'
 import { loadTaskStatusViews, projectScopeWhere, type ProjectViewer } from '@/lib/work-item'
@@ -170,6 +172,7 @@ async function attentionFor(viewer: Viewer): Promise<AttentionItem[]> {
           assigneeId: viewer.id,
           changesRequestedNote: null,
           type: WorkItemType.TASK,
+          parentId: { not: null },
           status: { in: HELD_TASK_STATUSES },
         },
         select: { id: true, type: true, title: true, parentId: true, updatedAt: true },
@@ -452,6 +455,7 @@ async function workFor(viewer: Viewer): Promise<WorkRow[]> {
     }),
     prisma.workItem.findMany({
       where: {
+        AND: [listedAsTheirs(viewer.id)],
         OR: [
           {
             assigneeId: viewer.id,
@@ -468,6 +472,7 @@ async function workFor(viewer: Viewer): Promise<WorkRow[]> {
       },
       include: {
         parent: { select: { title: true } },
+        meeting: MEETING_REF,
         assignee: { select: { name: true } },
         ...HELPER_COUNT,
       },
@@ -551,12 +556,12 @@ async function workFor(viewer: Viewer): Promise<WorkRow[]> {
       key: `task-${t.id}`,
       kind: 'task',
       title: t.title,
-      href: taskHref(t),
+      href: t.meeting ? meetingHref(t.meeting) : taskHref(t),
       role: t.assigneeId === viewer.id ? 'Task' : 'Helper',
       status: TASK_STATUS_LABELS[view.displayStatus],
       displayStatus: view.displayStatus,
       blockedBy: view.blockedBy,
-      context: t.parent?.title ?? null,
+      context: (t.parent ?? t.meeting)?.title ?? null,
       done: false,
       deadline: t.deadline,
       pastPlanDays: pastPlan.get(t.id),

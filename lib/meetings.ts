@@ -7,6 +7,9 @@ export type MeetingValues = {
   attendees: string
   notes: string
 }
+export const meetingHref = (m: { id: number; teamId: number }) =>
+  `/teams/${m.teamId}/meetings/${m.id}`
+
 export type MeetingField = keyof MeetingValues
 
 export const MEETING_FIELDS: Record<MeetingField, string> = {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import TasksPage from '@/app/tasks/page'
 import TeamDetailPage from '@/app/teams/[id]/page'
 import MeetingPage from '@/app/teams/[id]/meetings/[meetingId]/page'
 import NewMeetingPage from '@/app/teams/[id]/meetings/new/page'
@@ -8,7 +9,7 @@ import type { Volunteer } from '@/generated/prisma/client'
 import { toLocalInput } from '@/lib/meetings'
 import { prisma } from '@/lib/prisma'
 import { queryClient } from '@/lib/query-client'
-import { createTeam, createVolunteer } from '@/test/factories'
+import { createMeeting, createTeam, createVolunteer } from '@/test/factories'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
 import { failNextFetch } from '@/test/rpc-fetch'
@@ -384,5 +385,105 @@ describe('a meeting', () => {
     await openMeeting(team.id, meeting.id, me)
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('agreed')).toBeInTheDocument()
+  })
+})
+
+describe('action points', () => {
+  it('are added, ticked off, changed and deleted on the meeting', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    const add = await screen.findByRole('form', { name: 'Add an action point' })
+    await userEvent.type(within(add).getByLabelText('What needs doing'), 'Book the hall')
+    await userEvent.selectOptions(within(add).getByLabelText('Owner'), 'Me Myself')
+    await userEvent.type(within(add).getByLabelText('By when'), '2099-01-20')
+    await click('Add action point')
+    const list = await screen.findByRole('list', { name: 'Action points' })
+    expect(list).toHaveTextContent('Me Myself')
+    expect(list).toHaveTextContent('20 Jan 2099')
+    await waitFor(() => expect(within(add).getByLabelText('What needs doing')).toHaveValue(''))
+
+    await userEvent.click(screen.getByLabelText('Book the hall'))
+    await waitFor(() => expect(list).toHaveTextContent('Done'))
+    expect(screen.getByLabelText('Book the hall')).toBeChecked()
+
+    await click('Change Book the hall')
+    await click('Close')
+    await click('Change Book the hall')
+    const change = screen.getByRole('form', { name: 'Change Book the hall' })
+    await userEvent.clear(within(change).getByLabelText('What needs doing'))
+    await userEvent.type(within(change).getByLabelText('What needs doing'), 'Book a hall')
+    await userEvent.selectOptions(within(change).getByLabelText('Owner'), 'No owner yet')
+    await userEvent.clear(within(change).getByLabelText('By when'))
+    failNextFetch('actionPoints/update')
+    await click('Save action point')
+    await screen.findByRole('alert')
+    await click('Save action point')
+    await screen.findByRole('button', { name: 'Change Book a hall' })
+    expect(list).toHaveTextContent('No owner yet')
+    expect(await prisma.workItem.findFirst({ where: { meetingId: meeting.id } })).toMatchObject({
+      title: 'Book a hall',
+      assigneeId: null,
+      deadline: null,
+      status: 'completed',
+    })
+
+    await click('Change Book a hall')
+    await click('Delete action point')
+    await waitFor(() => expect(list).not.toBeInTheDocument())
+  })
+
+  it('carry over from earlier meetings, and name an owner who has left', async () => {
+    const { me, team, meeting } = await setup()
+    const gone = await createVolunteer({ name: 'Gone Away' })
+    await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Left over',
+        meetingId: meeting.id,
+        assigneeId: gone.id,
+      },
+    })
+    await prisma.workItem.create({
+      data: { type: 'TASK', status: 'not_started', title: 'Unowned', meetingId: meeting.id },
+    })
+    const next = await openNew(team.id, me, `?from=${meeting.id}`)
+    const open = await screen.findByRole('list', { name: 'Still open' })
+    expect(open).toHaveTextContent('Left over · Gone Away')
+    expect(open).toHaveTextContent('Unowned · No owner yet')
+    next.unmount()
+
+    const later = await createMeeting(team.id, { startsAt: new Date('2027-01-12T19:00:00Z') })
+    failNextFetch('actionPoints/list')
+    await openMeeting(team.id, later.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    const list = await screen.findByRole('list', { name: 'Still open from earlier meetings' })
+    expect(within(list).getAllByRole('link', { name: 'General meeting 1' })[0]).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/${meeting.id}`,
+    )
+    await click('Change Left over')
+    expect(screen.getByRole('option', { name: 'Gone Away (not in the team)' })).toBeInTheDocument()
+  })
+
+  it("are among their owner's tasks, linked to the meeting", async () => {
+    const { me, team, meeting } = await setup()
+    await prisma.workItem.create({
+      data: {
+        type: 'TASK',
+        status: 'not_started',
+        title: 'Book the hall',
+        meetingId: meeting.id,
+        assigneeId: me.id,
+        deadline: new Date('2099-01-20'),
+      },
+    })
+    await renderApp(<TasksPage />, { as: me, url: '/tasks' })
+    expect(await screen.findByRole('link', { name: 'Book the hall' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/${meeting.id}`,
+    )
+    expect(screen.getByText('Action point · General meeting 1')).toBeInTheDocument()
+    expect(screen.getByText(/Due 20 Jan/)).toBeInTheDocument()
   })
 })

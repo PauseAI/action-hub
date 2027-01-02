@@ -116,6 +116,16 @@ export async function createTeam(overrides: Partial<Prisma.TeamUncheckedCreateIn
   return prisma.team.create({ data: { name: `Team ${n}`, ...overrides } })
 }
 
+export function createMeeting(
+  teamId: number,
+  overrides: Partial<Prisma.MeetingUncheckedCreateInput> = {},
+) {
+  const n = nextSeq()
+  return prisma.meeting.create({
+    data: { teamId, title: `Meeting ${n}`, startsAt: new Date(), ...overrides },
+  })
+}
+
 /** A local group, by default in the UK chapter, which is made if it does not exist. */
 export async function createLocalGroup(
   overrides: Partial<Prisma.LocalGroupUncheckedCreateInput> = {},
