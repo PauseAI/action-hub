@@ -73,6 +73,8 @@ export const MERGE_REFERENCES = {
   'finish_by_reminders.recipient_id': 'move',
   'local_group_suggestions.reviewed_by_id': 'move',
   'local_group_suggestions.suggested_by_id': 'move',
+  'meetings.created_by_id': 'move',
+  'meetings.updated_by_id': 'move',
   'national_chapters.lead_id': 'refuse',
   'notifications.volunteer_id': 'move',
   'notification_digests.volunteer_id': 'move',

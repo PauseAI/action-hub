@@ -166,7 +166,7 @@ export function soonLabel(o: Ruled, today: string): string | null {
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `${days} days left`
 }
 
-/** Whether a fetch failed for any reason but there being no such opportunity. */
+/** Whether a fetch failed for any reason but there being no such thing. */
 export const failedToLoad = (error: unknown) =>
   Boolean(error) && !(error instanceof ORPCError && error.code === 'NOT_FOUND')
 

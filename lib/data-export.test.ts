@@ -404,6 +404,24 @@ const rowFor: Record<string, (who: Person, other: Person) => Promise<Row>> = {
     prisma.localGroupSuggestion.create({
       data: { name: `G${nextSeq()}`, country: 'UK', suggestedById: who.id },
     }),
+  'Meeting.createdBy': async (who) =>
+    prisma.meeting.create({
+      data: {
+        teamId: (await createTeam()).id,
+        title: 'm',
+        startsAt: new Date(),
+        createdById: who.id,
+      },
+    }),
+  'Meeting.updatedBy': async (who) =>
+    prisma.meeting.create({
+      data: {
+        teamId: (await createTeam()).id,
+        title: 'm',
+        startsAt: new Date(),
+        updatedById: who.id,
+      },
+    }),
   'Message.from': (who, other) =>
     prisma.message.create({
       data: { fromVolunteerId: who.id, toVolunteerId: other.id, subject: 's', message: 'm' },

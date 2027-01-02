@@ -57,6 +57,8 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
     renewal_salt: 'rows-deleted',
   },
   coordinators: { remit: 'keep' },
+  // Attendees and notes name people, guests included.
+  meetings: { title: 'redact', place: 'null', attendees: 'redact', notes: 'redact' },
   onboarding_members: {
     luma_email: 'null',
     pending_luma_email: 'null',

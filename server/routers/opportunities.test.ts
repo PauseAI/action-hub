@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   OPPORTUNITIES_OPEN_TO_CHAPTERS,
   setOpportunitiesOpenToChapters,
@@ -13,6 +13,7 @@ import {
   createMember,
   nextSeq,
 } from '@/test/factories'
+import { outcome } from '@/test/access-matrix'
 import { globalAdminEmail } from '@/test/admin-emails'
 import { clientAs } from '@/test/rpc'
 
@@ -555,6 +556,37 @@ describe('saving from a scan', () => {
     const results = await Promise.all([save(found), save(found), save(found)])
     expect(new Set(results.map((r) => r.id)).size).toBe(1)
     expect(await prisma.opportunity.count({ where: { externalRef: found.externalRef } })).toBe(1)
+  })
+
+  it('finds the entry another scan adds while this one is being added', async () => {
+    const found = scanned()
+    const { saving, id } = await prisma.$transaction(async (tx) => {
+      const other = await tx.opportunity.create({
+        data: {
+          externalRef: found.externalRef,
+          title: 'Added first',
+          summary: 's',
+          type: 'CONSULTATION',
+          importance: 'HIGH',
+          level: 'COUNTRY',
+          source: 'SCAN',
+        },
+      })
+      // Not listed yet to anyone else, so this one goes to add it, and waits on the reference.
+      // Asked outside the transaction, which would see the same activity every time.
+      const saving = outcome(() => save(found))
+      await vi.waitFor(async () => {
+        const waiting = await prisma.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`
+        expect(waiting).toHaveLength(1)
+      })
+      return { saving, id: other.id }
+    })
+    expect(await saving).toBe('CONFLICT')
+    expect(
+      await prisma.opportunity.findMany({ where: { externalRef: found.externalRef } }),
+    ).toMatchObject([{ id, title: 'Added first' }])
   })
 
   it('refuses a new one from a source already listed, unless told it is another', async () => {

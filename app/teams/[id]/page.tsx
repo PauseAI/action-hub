@@ -12,10 +12,13 @@ import { useRouter } from 'next/navigation'
 import { useToast } from '@/lib/toast'
 import { teamApplicationSentMessage } from '@/lib/action-messages'
 import { useCooldown } from '@/lib/hooks/useCooldown'
+import { useUrlParam } from '@/lib/hooks/url-filters'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import NotFoundCard from '@/components/NotFoundCard'
 import ContactButton from '@/components/ContactButton'
 import PersonName from '@/components/PersonName'
+import Tabs from '@/components/Tabs'
+import TeamMeetings from '@/components/TeamMeetings'
 import { runsTeam, TEAM_ROLE_NAMES, type TeamRole } from '@/lib/team-access'
 
 export default function TeamDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -25,6 +28,7 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   const showToast = useToast()
   const queryClient = useQueryClient()
   const router = useRouter()
+  const [tab, setTab] = useUrlParam('tab')
 
   const { data: team, isLoading } = useQuery({
     ...orpc.teams.getById.queryOptions({ input: { id: teamId } }),
@@ -106,6 +110,8 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
   }
 
   const isMember = team.viewerRole !== null
+  const seesMeetings = isMember || team.viewerCanAdmin
+  const onMeetings = seesMeetings && tab === 'meetings'
   const invite = team.viewerInvite
   const leader = team.runners.find((r) => r.role === 'leader')
 
@@ -185,105 +191,126 @@ export default function TeamDetailPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
-      {team.description && <P className="text-text-light mb-4">{team.description}</P>}
-
-      <P className="text-sm text-text-light mb-4">
-        {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
-        {leader && ` · Led by ${leader.name}`}
-      </P>
-      {team.runners.some((r) => r.id !== user.id) && (
-        <ul aria-label="Leader and deputies" className="list-none p-0 m-0 mb-4 flex flex-col gap-2">
-          {team.runners
-            .filter((l) => l.id !== user.id)
-            .map((l) => (
-              <li key={l.id} className="flex items-center gap-3 flex-wrap">
-                <PersonName id={l.id} name={l.name} />
-                <span className="text-sm text-text-light">{TEAM_ROLE_NAMES[l.role]}</span>
-                <ContactButton
-                  volunteerId={l.id}
-                  name={l.name}
-                  canMessage={l.canMessage}
-                  canRequestContact={l.canRequestContact}
-                  contactRequested={l.contactRequested}
-                />
-              </li>
-            ))}
-        </ul>
+      {seesMeetings && (
+        <Tabs
+          role="tablist"
+          tabs={[
+            { key: 'about', label: 'About' },
+            { key: 'meetings', label: 'Meetings' },
+          ]}
+          activeTab={onMeetings ? 'meetings' : 'about'}
+          onChange={(key) => setTab(key === 'about' ? '' : key)}
+        />
       )}
 
-      {team.members.length > 0 && (
-        <section aria-labelledby="team-members" className="mb-4">
-          <H2 id="team-members" className="text-lg">
-            Members
-          </H2>
-          <ul className="list-none p-0 m-0 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {team.members.map((m) => (
-              <li key={m.id}>
-                <PersonName id={m.id} name={m.name} />
-                {runsTeam(m.role) && (
-                  <span className="text-text-light">
-                    {' '}
-                    ({TEAM_ROLE_NAMES[m.role].toLowerCase()})
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {onMeetings ? (
+        <TeamMeetings teamId={team.id} />
+      ) : (
+        <>
+          {team.description && <P className="text-text-light mb-4">{team.description}</P>}
 
-      {(team.viewerCanAdmin ||
-        (runsTeam(team.viewerRole) && team.nationalChapterId === user.access.chapterId)) && (
-        <div className="mb-4">
-          <Button
-            size="sm"
-            href={`${team.viewerCanAdmin ? '/admin/projects/new' : '/suggest/new'}?team=${team.id}`}
-          >
-            New project for this team
-          </Button>
-        </div>
-      )}
-
-      {team.projects.length > 0 && (
-        <section aria-labelledby="team-projects" className="mb-4">
-          <H2 id="team-projects" className="text-lg">
-            Projects
-          </H2>
-          <ul className="list-none p-0 m-0 flex flex-col gap-1 text-sm">
-            {team.projects.map((p) => (
-              <li key={p.id}>
-                <Link className="text-primary-text underline" href={`/projects/${p.id}`}>
-                  {p.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {(team.lumaUrl || team.docUrl) && (
-        <div className="flex gap-4 text-sm bg-surface rounded-xl shadow px-5 py-4">
-          {team.lumaUrl && (
-            <a
-              href={team.lumaUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-brand-text no-underline hover:text-primary"
+          <P className="text-sm text-text-light mb-4">
+            {team.memberCount} member{team.memberCount === 1 ? '' : 's'}
+            {leader && ` · Led by ${leader.name}`}
+          </P>
+          {team.runners.some((r) => r.id !== user.id) && (
+            <ul
+              aria-label="Leader and deputies"
+              className="list-none p-0 m-0 mb-4 flex flex-col gap-2"
             >
-              Meeting calendar
-            </a>
+              {team.runners
+                .filter((l) => l.id !== user.id)
+                .map((l) => (
+                  <li key={l.id} className="flex items-center gap-3 flex-wrap">
+                    <PersonName id={l.id} name={l.name} />
+                    <span className="text-sm text-text-light">{TEAM_ROLE_NAMES[l.role]}</span>
+                    <ContactButton
+                      volunteerId={l.id}
+                      name={l.name}
+                      canMessage={l.canMessage}
+                      canRequestContact={l.canRequestContact}
+                      contactRequested={l.contactRequested}
+                    />
+                  </li>
+                ))}
+            </ul>
           )}
-          {team.docUrl && (
-            <a
-              href={team.docUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-brand-text no-underline hover:text-primary"
-            >
-              Team doc
-            </a>
+
+          {team.members.length > 0 && (
+            <section aria-labelledby="team-members" className="mb-4">
+              <H2 id="team-members" className="text-lg">
+                Members
+              </H2>
+              <ul className="list-none p-0 m-0 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {team.members.map((m) => (
+                  <li key={m.id}>
+                    <PersonName id={m.id} name={m.name} />
+                    {runsTeam(m.role) && (
+                      <span className="text-text-light">
+                        {' '}
+                        ({TEAM_ROLE_NAMES[m.role].toLowerCase()})
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-        </div>
+
+          {(team.viewerCanAdmin ||
+            (runsTeam(team.viewerRole) && team.nationalChapterId === user.access.chapterId)) && (
+            <div className="mb-4">
+              <Button
+                size="sm"
+                href={`${team.viewerCanAdmin ? '/admin/projects/new' : '/suggest/new'}?team=${team.id}`}
+              >
+                New project for this team
+              </Button>
+            </div>
+          )}
+
+          {team.projects.length > 0 && (
+            <section aria-labelledby="team-projects" className="mb-4">
+              <H2 id="team-projects" className="text-lg">
+                Projects
+              </H2>
+              <ul className="list-none p-0 m-0 flex flex-col gap-1 text-sm">
+                {team.projects.map((p) => (
+                  <li key={p.id}>
+                    <Link className="text-primary-text underline" href={`/projects/${p.id}`}>
+                      {p.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {(team.lumaUrl || team.docUrl) && (
+            <div className="flex gap-4 text-sm bg-surface rounded-xl shadow px-5 py-4">
+              {team.lumaUrl && (
+                <a
+                  href={team.lumaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-brand-text no-underline hover:text-primary"
+                >
+                  Meeting calendar
+                </a>
+              )}
+              {team.docUrl && (
+                <a
+                  href={team.docUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-brand-text no-underline hover:text-primary"
+                >
+                  Team doc
+                </a>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {confirmingLeave && (

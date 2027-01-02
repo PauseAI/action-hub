@@ -32,3 +32,4 @@ Size: S. Kind: small fix.
 - 2027-01-01: the country profiles migration carried the `schema_migrations` line
 - 2027-01-01: the suggestions migration carried the `schema_migrations` line
 - 2027-01-02: the weekly emails migration carried the `schema_migrations` line
+- 2027-01-02: the team meetings migration carried the `schema_migrations` line

@@ -12,6 +12,7 @@ import { countriesRouter } from './routers/countries'
 import { chapterTransfersRouter } from './routers/chapterTransfers'
 import { localGroupsRouter } from './routers/localGroups'
 import { localGroupSuggestionsRouter } from './routers/localGroupSuggestions'
+import { meetingsRouter } from './routers/meetings'
 import { teamsRouter } from './routers/teams'
 import { teamSuggestionsRouter } from './routers/teamSuggestions'
 import { requestsRouter } from './routers/requests'
@@ -85,6 +86,7 @@ export const appRouter = {
   localGroups: localGroupsRouter,
   localGroupSuggestions: localGroupSuggestionsRouter,
   teams: teamsRouter,
+  meetings: meetingsRouter,
   teamSuggestions: teamSuggestionsRouter,
   requests: requestsRouter,
   dependencies: dependenciesRouter,

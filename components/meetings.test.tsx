@@ -1,0 +1,388 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import TeamDetailPage from '@/app/teams/[id]/page'
+import MeetingPage from '@/app/teams/[id]/meetings/[meetingId]/page'
+import NewMeetingPage from '@/app/teams/[id]/meetings/new/page'
+import type { Volunteer } from '@/generated/prisma/client'
+import { toLocalInput } from '@/lib/meetings'
+import { prisma } from '@/lib/prisma'
+import { queryClient } from '@/lib/query-client'
+import { createTeam, createVolunteer } from '@/test/factories'
+import { navigation } from '@/test/next-navigation'
+import { renderApp } from '@/test/render'
+import { failNextFetch } from '@/test/rpc-fetch'
+
+const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+const retype = async (label: string, text: string) => {
+  await userEvent.clear(screen.getByLabelText(label))
+  await userEvent.type(screen.getByLabelText(label), text)
+}
+
+/** Saves, and waits for the form to close. */
+const saveAndClose = async () => {
+  await click('Save')
+  await screen.findByRole('button', { name: 'Edit' })
+}
+
+const answer = async (name: string) =>
+  userEvent.click(
+    within(await screen.findByRole('dialog', { name: 'Leave without saving?' })).getByRole(
+      'button',
+      { name },
+    ),
+  )
+
+async function setup(role: 'member' | 'leader' = 'member') {
+  const me = await createVolunteer({ name: 'Me Myself' })
+  const colleague = await createVolunteer({ name: 'Col League' })
+  const team = await createTeam({ name: 'Core Team' })
+  await prisma.teamMembership.createMany({
+    data: [
+      { teamId: team.id, volunteerId: me.id, role },
+      { teamId: team.id, volunteerId: colleague.id },
+    ],
+  })
+  const meeting = await prisma.meeting.create({
+    data: {
+      teamId: team.id,
+      title: 'General meeting 1',
+      startsAt: new Date('2027-01-05T19:00:00Z'),
+      place: 'https://meet.example.org/abc',
+      attendees: 'Ann, a guest',
+      notes: 'We **agreed**',
+      createdById: colleague.id,
+      updatedById: colleague.id,
+    },
+  })
+  return { me, colleague, team, meeting }
+}
+const inParams = <T,>(value: T) => Promise.resolve(value)
+const openTeam = (teamId: number, as: Volunteer, url = `/teams/${teamId}`) =>
+  renderApp(<TeamDetailPage params={inParams({ id: String(teamId) })} />, { as, url })
+const openNew = (teamId: number, as: Volunteer, query = '') =>
+  renderApp(<NewMeetingPage params={inParams({ id: String(teamId) })} />, {
+    as,
+    url: `/teams/${teamId}/meetings/new${query}`,
+  })
+const openMeeting = (teamId: number, id: number | string, as: Volunteer) =>
+  renderApp(<MeetingPage params={inParams({ id: String(teamId), meetingId: String(id) })} />, {
+    as,
+    url: `/teams/${teamId}/meetings/${id}`,
+  })
+/** What a colleague saves from their own screen meanwhile. */
+const savedElsewhere = (id: number, by: Volunteer, data: object) =>
+  prisma.meeting.update({ where: { id }, data: { ...data, updatedById: by.id } })
+
+beforeEach(() => sessionStorage.clear())
+
+describe('the Meetings tab', () => {
+  it("lists a member's team's meetings, and is kept in the address", async () => {
+    const { me, team, meeting } = await setup()
+    await openTeam(team.id, me)
+    await userEvent.click(await screen.findByRole('tab', { name: 'Meetings' }))
+    expect(await screen.findByRole('link', { name: 'General meeting 1' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/${meeting.id}`,
+    )
+    expect(window.location.search).toBe('?tab=meetings')
+    expect(screen.getByRole('link', { name: 'Start the next one' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/new?from=${meeting.id}`,
+    )
+    expect(screen.queryByRole('heading', { name: 'Members' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'About' }))
+    expect(await screen.findByRole('heading', { name: 'Members' })).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+  })
+
+  it('is not shown to anyone else, even by its address', async () => {
+    const { team } = await setup()
+    await openTeam(team.id, await createVolunteer(), `/teams/${team.id}?tab=meetings`)
+    expect(await screen.findByText(/2 members/)).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.queryByText('General meeting 1')).not.toBeInTheDocument()
+  })
+
+  it('says when there are none, and when they could not be loaded', async () => {
+    const { me, team } = await setup()
+    await prisma.meeting.deleteMany({ where: { teamId: team.id } })
+    failNextFetch('meetings/list')
+    await openTeam(team.id, me, `/teams/${team.id}?tab=meetings`)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    await userEvent.click(retry)
+    expect(await screen.findByText('No meetings yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add a meeting' })).toHaveAttribute(
+      'href',
+      `/teams/${team.id}/meetings/new`,
+    )
+  })
+})
+
+describe('a new meeting', () => {
+  it('starts from the last one, with no notes, and opens once added', async () => {
+    const { me, team, meeting } = await setup()
+    await openNew(team.id, me, `?from=${meeting.id}`)
+    expect(await screen.findByLabelText('Title')).toHaveValue('General meeting 1')
+    expect(screen.getByLabelText('Call link or place')).toHaveValue('https://meet.example.org/abc')
+    expect(screen.getByLabelText('Who came')).toHaveValue('Ann, a guest')
+    expect(screen.getByLabelText('Notes')).toHaveValue('')
+    await retype('Title', 'General meeting 2')
+    failNextFetch('meetings/create')
+    await click('Save')
+    await screen.findByRole('alert')
+    await click('Save')
+    await screen.findByText('Meeting added')
+    const added = await prisma.meeting.findFirstOrThrow({ where: { title: 'General meeting 2' } })
+    expect(added).toMatchObject({ teamId: team.id, notes: '', createdById: me.id })
+    expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}/meetings/${added.id}`)
+  })
+
+  it('starts blank, warns before it is lost, and can be given up', async () => {
+    const { me, team } = await setup()
+    await openNew(team.id, me)
+    const title = await screen.findByLabelText('Title')
+    const leave = () => {
+      const unload = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(unload)
+      return unload.defaultPrevented
+    }
+    expect(title).toHaveValue('')
+    expect(leave()).toBe(false)
+    await userEvent.type(title, 'x')
+    expect(leave()).toBe(true)
+    // A link in the app asks first, and so does Cancel.
+    const back = screen.getByRole('link', { name: '← Core Team meetings' })
+    await userEvent.click(back)
+    await answer('Keep writing')
+    expect(title).toHaveValue('x')
+    expect(navigation.push).not.toHaveBeenCalled()
+    await userEvent.click(back)
+    await answer('Leave without saving')
+    await click('Cancel')
+    await answer('Leave without saving')
+    expect(navigation.push.mock.calls).toEqual([
+      [`/teams/${team.id}?tab=meetings`],
+      [`/teams/${team.id}?tab=meetings`],
+    ])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('is only for those who see them, and can be retried', async () => {
+    const { me, team } = await setup()
+    const stranger = await createVolunteer()
+    const page = await openNew(team.id, stranger)
+    expect(await screen.findByText('Team not found')).toBeInTheDocument()
+    page.unmount()
+    failNextFetch('meetings/list')
+    await openNew(team.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByLabelText('Title')).toBeInTheDocument()
+  })
+})
+
+describe('a meeting', () => {
+  it('shows its details and notes, and saves an edit', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    expect(await screen.findByText('agreed')).toHaveProperty('tagName', 'STRONG')
+    expect(screen.getByRole('link', { name: 'https://meet.example.org/abc' })).toBeInTheDocument()
+    expect(screen.getByText(/Last changed by Col League/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+
+    await click('Edit')
+    expect(screen.getByLabelText('Date and time')).toHaveValue(toLocalInput(meeting.startsAt))
+    await retype('Notes', 'First')
+    await click('Save and keep writing')
+    await screen.findByText('Saved')
+    await userEvent.type(screen.getByLabelText('Notes'), ' and second')
+    failNextFetch('meetings/save')
+    await click('Save')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    expect(screen.getByLabelText('Notes')).toHaveValue('First and second')
+    await userEvent.clear(screen.getByLabelText('Call link or place'))
+    await userEvent.clear(screen.getByLabelText('Who came'))
+    await saveAndClose()
+    expect(screen.getByText('First and second')).toBeInTheDocument()
+    expect(screen.getByText(/Last changed by Me Myself/)).toBeInTheDocument()
+    expect(screen.queryByText('Who came')).not.toBeInTheDocument()
+
+    await click('Edit')
+    await userEvent.type(screen.getByLabelText('Notes'), ' not kept')
+    await click('Cancel')
+    await answer('Leave without saving')
+    expect(screen.getByText('First and second')).toBeInTheDocument()
+    await click('Edit')
+    expect(screen.getByLabelText('Notes')).toHaveValue('First and second')
+    await click('Cancel')
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  })
+
+  it("brings in a colleague's change to another field before saving again", async () => {
+    const { me, colleague, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    await savedElsewhere(meeting.id, colleague, { attendees: 'Ann, Bo' })
+    await click('Save')
+    const notice = await screen.findByText(/Not saved yet: Col League saved this meeting/)
+    expect(notice.closest('[role=alert]')).toHaveTextContent('Their changes are in the form')
+    expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo')
+    await saveAndClose()
+    expect(screen.getByText('Mine')).toBeInTheDocument()
+    expect(await prisma.meeting.findUnique({ where: { id: meeting.id } })).toMatchObject({
+      attendees: 'Ann, Bo',
+      notes: 'Mine',
+    })
+  })
+
+  it('shows what a colleague wrote in the same field, and replaces it only when told to', async () => {
+    const { me, colleague, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    await userEvent.type(screen.getByLabelText('Who came'), ', Cy')
+    await userEvent.clear(screen.getByLabelText('Date and time'))
+    await userEvent.type(screen.getByLabelText('Date and time'), '2027-01-06T10:00')
+    await savedElsewhere(meeting.id, colleague, {
+      notes: 'Theirs',
+      attendees: null,
+      startsAt: new Date(2027, 0, 7, 11, 30),
+    })
+    await click('Save')
+    const their = async (field: string) => screen.findByRole('region', { name: `Their ${field}` })
+    expect(within(await their('Notes')).getByText('Theirs')).toBeInTheDocument()
+    expect(await their('Who came')).toHaveTextContent('(left empty)')
+    expect(await their('Date and time')).toHaveTextContent('7 January 2027')
+    expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+    const stored = () => prisma.meeting.findUniqueOrThrow({ where: { id: meeting.id } })
+    expect((await stored()).notes).toBe('Theirs')
+
+    // Another save meanwhile is caught as well, by someone whose account has since gone.
+    await prisma.meeting.update({
+      where: { id: meeting.id },
+      data: { notes: 'Theirs again', updatedById: null },
+    })
+    await click('Save')
+    expect(await screen.findByText(/Not saved yet: someone else saved/)).toBeInTheDocument()
+    expect(within(await their('Notes')).getByText('Theirs again')).toBeInTheDocument()
+    await retype('Notes', 'Mine, and theirs')
+    await saveAndClose()
+    expect(screen.getByText('Mine, and theirs')).toBeInTheDocument()
+    expect((await stored()).notes).toBe('Mine, and theirs')
+  })
+
+  it('still shows their notes when they save again without changing them', async () => {
+    const { me, colleague, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    await savedElsewhere(meeting.id, colleague, { notes: 'Theirs' })
+    await click('Save')
+    await screen.findByRole('region', { name: 'Their Notes' })
+    await savedElsewhere(meeting.id, colleague, { attendees: 'Ann, Bo' })
+    await click('Save')
+    await waitFor(() => expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo'))
+    expect(screen.getByRole('region', { name: 'Their Notes' })).toHaveTextContent('Theirs')
+    expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+  })
+
+  it('keeps what was typed when they are signed out, and a clash with it', async () => {
+    const { me, colleague, team, meeting } = await setup()
+    const page = await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    await savedElsewhere(meeting.id, colleague, { notes: 'Theirs' })
+    await click('Save')
+    await screen.findByRole('region', { name: 'Their Notes' })
+    await prisma.session.deleteMany({ where: { volunteerId: me.id } })
+    await click('Save')
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login'))
+    page.unmount()
+
+    const other = await openMeeting(team.id, meeting.id, colleague)
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+    other.unmount()
+    queryClient.clear()
+
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Carry on writing' }))
+    expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+    await click('Save')
+    expect(await screen.findByRole('region', { name: 'Their Notes' })).toHaveTextContent('Theirs')
+    await saveAndClose()
+    expect(screen.getByText('Mine')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+  })
+
+  it('lets go of unsaved changes when told to', async () => {
+    const { me, team, meeting } = await setup()
+    const page = await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    page.unmount()
+    const again = await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
+    await click('Edit')
+    expect(screen.getByLabelText('Notes')).toHaveValue('We **agreed**')
+    again.unmount()
+
+    const draft = await openNew(team.id, me)
+    await userEvent.type(await screen.findByLabelText('Title'), 'Half done')
+    draft.unmount()
+    const resumed = await openNew(team.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Carry on writing' }))
+    expect(screen.getByLabelText('Title')).toHaveValue('Half done')
+    resumed.unmount()
+    await openNew(team.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
+    expect(screen.getByLabelText('Title')).toHaveValue('')
+  })
+
+  it('says when it was deleted under someone writing, and keeps their text', async () => {
+    const { me, team, meeting } = await setup()
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await retype('Notes', 'Mine')
+    await prisma.meeting.delete({ where: { id: meeting.id } })
+    await click('Save')
+    expect(await screen.findByText(/this meeting has gone/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
+  })
+
+  it('is deleted by someone who runs the team, once they confirm', async () => {
+    const { me, team, meeting } = await setup('leader')
+    await prisma.meeting.update({
+      where: { id: meeting.id },
+      data: { notes: '', updatedById: null },
+    })
+    await openMeeting(team.id, meeting.id, me)
+    expect(await screen.findByText(/No notes yet/)).toBeInTheDocument()
+    expect(screen.queryByText(/Last changed/)).not.toBeInTheDocument()
+    const confirm = async (name: string) =>
+      userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }))
+    await click('Delete')
+    await confirm('Cancel')
+    await click('Delete')
+    failNextFetch('meetings/remove')
+    await confirm('Delete meeting')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await click('Delete')
+    await confirm('Delete meeting')
+    await screen.findByText('Meeting deleted')
+    expect(navigation.replace).toHaveBeenCalledWith(`/teams/${team.id}?tab=meetings`)
+    expect(await prisma.meeting.count({ where: { id: meeting.id } })).toBe(0)
+  })
+
+  it('reads as not there to anyone else, and can be retried when it fails to load', async () => {
+    const { me, team, meeting } = await setup()
+    const page = await openMeeting(team.id, meeting.id, await createVolunteer())
+    expect(await screen.findByText('Meeting not found')).toBeInTheDocument()
+    page.unmount()
+    failNextFetch('meetings/getById')
+    await openMeeting(team.id, meeting.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('agreed')).toBeInTheDocument()
+  })
+})

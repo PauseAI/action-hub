@@ -80,6 +80,8 @@ export const EXPORTED_LINKS: readonly string[] = [
   'ExperimentalOutreachSession.participant',
   'FinishByReminder.recipient',
   'LocalGroupSuggestion.suggestedBy',
+  'Meeting.createdBy',
+  'Meeting.updatedBy',
   'Message.from',
   'Message.to',
   'NationalChapter.lead',
@@ -113,11 +115,14 @@ export const EXPORTED_LINKS: readonly string[] = [
 
 /**
  * Links whose rows are someone else's record, exported as only the columns about this person.
- * A journalist's name, address and notes are the journalist's data.
+ * A journalist's name, address and notes are the journalist's data. A meeting's notes are its
+ * team's, which the person may have left.
  */
 export const EXPORTED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   'ExperimentalJournalist.claimedBy': ['id', 'claimedById', 'claimedAt'],
   'ExperimentalJournalist.contactedBy': ['id', 'contactedById', 'contactedAt', 'sentLeaning'],
+  'Meeting.createdBy': ['id', 'createdById', 'createdAt'],
+  'Meeting.updatedBy': ['id', 'updatedById', 'updatedAt'],
 }
 
 const STAFF_ACTION = "a decision taken about someone else; it is that person's data"
