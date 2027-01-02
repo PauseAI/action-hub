@@ -15,7 +15,7 @@ import {
 import { emails } from '@/test/fakes/email'
 import { navigation } from '@/test/next-navigation'
 import { renderApp } from '@/test/render'
-import { failNextFetch, requestsTo } from '@/test/rpc-fetch'
+import { answerNextFetch, failNextFetch, requestsTo } from '@/test/rpc-fetch'
 import OpportunityEmailsPage from './page'
 
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
@@ -126,7 +126,36 @@ describe('the weekly emails', () => {
     failNextFetch('opportunityEmails/send')
     await inDialog('Send')
     // It stays on the page, as a toast would be gone before someone had checked.
-    expect(await screen.findByText(/No answer came, so it may have gone/)).toBeInTheDocument()
+    const unclear = /It may have gone\. Check the group/
+    expect(await screen.findByText(unclear)).toBeInTheDocument()
+    // So does what a host says for a server that stopped, or one that failed after sending.
+    for (const [i, [status, code]] of (
+      [
+        [502, 'BAD_GATEWAY'],
+        [500, 'INTERNAL_SERVER_ERROR'],
+      ] as const
+    ).entries()) {
+      const body = JSON.stringify({ json: { defined: false, code, status, message: code } })
+      answerNextFetch(
+        'opportunityEmails/send',
+        new Response(body, { status, headers: { 'content-type': 'application/json' } }),
+      )
+      await click('Send')
+      await inDialog('Send')
+      await waitFor(() => expect(requestsTo('opportunityEmails/send')).toHaveLength(i + 2))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(await screen.findByText(unclear)).toBeInTheDocument()
+      expect(screen.queryByText(code)).not.toBeInTheDocument()
+    }
+    // A refusal is no send at all, and says why.
+    const refused = vi
+      .spyOn(emails, 'deliver')
+      .mockResolvedValueOnce({ accepted: false, provider: 'ses', reason: 'hourly_cap' })
+    await click('Send')
+    await inDialog('Send')
+    expect(await screen.findByText(/^Nothing was sent\./)).toBeInTheDocument()
+    expect(screen.queryByText(unclear)).not.toBeInTheDocument()
+    refused.mockRestore()
     await click('Send')
     await inDialog('Send')
     expect(await screen.findByText('Sent to group@example.org')).toBeInTheDocument()

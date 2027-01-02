@@ -32,6 +32,10 @@ const WORLD_LINES = 15
 const SOON_DAYS = 8 * 7
 const GONE_DAYS = 14
 
+/** What to say when nothing shows whether an email went. */
+export const UNCLEAR_SEND =
+  'No clear answer came back. It may have gone. Check the group before sending it again.'
+
 /** The Monday of the week `day` is in, both as `yyyy-mm-dd`. */
 export function mondayOf(day: string): string {
   const date = new Date(day)

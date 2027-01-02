@@ -22,6 +22,7 @@ import { useRequireOpportunityManager } from '@/lib/hooks/auth'
 import { lastOpportunityList } from '@/lib/hooks/opportunity-filters'
 import { LONGER_FIELDS } from '@/lib/input-limits'
 import { formatDay, todayUtc } from '@/lib/opportunities'
+import { UNCLEAR_SEND } from '@/lib/opportunity-emails'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
@@ -31,6 +32,19 @@ type Email = Current['emails'][number]
 
 const dayOf = (date: Date) => date.toISOString().slice(0, 10)
 const seen = (email: Email) => ({ id: email.id, basedOn: email.updatedAt })
+
+/** The codes Action Hub refuses a send with, before anything has gone. */
+const REFUSALS = [
+  'BAD_REQUEST',
+  'CONFLICT',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'UNAUTHORIZED',
+  'UNPROCESSABLE_CONTENT',
+]
+/** Any other error, such as a host's for a server that stopped, leaves it unclear. */
+const wasRefused = (err: unknown): err is ORPCError<string, unknown> =>
+  err instanceof ORPCError && REFUSALS.includes(err.code)
 
 /** What a change to an email shares: a toast, and the latest version whatever came of it. */
 function useEmailChange() {
@@ -188,9 +202,7 @@ function EmailPanel({ email, recipients }: { email: Email; recipients: Current['
       )}
       {send.isError && (
         <P role="alert" className="text-error">
-          {send.error instanceof ORPCError
-            ? send.error.message
-            : 'No answer came, so it may have gone. Check the group before sending it again.'}
+          {wasRefused(send.error) ? send.error.message : UNCLEAR_SEND}
         </P>
       )}
       <div className="mb-5 flex flex-wrap gap-2">

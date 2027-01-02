@@ -8,7 +8,7 @@ import { env } from './env'
 import { logger } from './logger'
 import { todayUtc } from './opportunities'
 import { loadOpportunities } from './opportunities-list'
-import { mondayOf, writeGlobalEmail, writeLeadsEmail } from './opportunity-emails'
+import { mondayOf, UNCLEAR_SEND, writeGlobalEmail, writeLeadsEmail } from './opportunity-emails'
 import { prisma } from './prisma'
 
 const KINDS = Object.values(OpportunityEmailKind)
@@ -135,11 +135,11 @@ export async function sendGlobalEmail(
       },
     )
     if (!delivery.accepted) {
-      throw new ORPCError('INTERNAL_SERVER_ERROR', {
-        message: mayHaveGone(delivery.reason)
-          ? 'No clear answer came back. It may have gone. Check the group before sending it again.'
-          : `Nothing was sent. ${DELIVERY_FAILURES[delivery.reason]}`,
-      })
+      throw mayHaveGone(delivery.reason)
+        ? new ORPCError('INTERNAL_SERVER_ERROR', { message: UNCLEAR_SEND })
+        : new ORPCError('UNPROCESSABLE_CONTENT', {
+            message: `Nothing was sent. ${DELIVERY_FAILURES[delivery.reason]}`,
+          })
     }
     return `Sent to ${to}`
   })
