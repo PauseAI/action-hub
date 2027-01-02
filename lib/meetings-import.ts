@@ -3,16 +3,23 @@ import { z } from 'zod'
 import { LONGER_FIELDS } from './input-limits'
 import { prisma } from './prisma'
 
+/** Text Postgres can store: it refuses a NUL, which another tool's export can hold. */
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((t) => !t.includes('\0'), 'Holds a character that cannot be stored (NUL). Remove it')
+
 /** One meeting in the file. A field left out is blank. */
 const EntrySchema = z.strictObject({
-  title: z.string().trim().min(1, 'Give it a title').max(200),
+  title: text(200).trim().min(1, 'Give it a title'),
   startsAt: z.iso.datetime({
     offset: true,
     error: 'Give the date and time with its time zone, such as 2026-12-15T19:00:00+01:00',
   }),
-  place: z.string().trim().max(500).nullish(),
-  attendees: z.string().trim().max(2000).nullish(),
-  notes: z.string().max(LONGER_FIELDS.meetingNotes).default(''),
+  place: text(500).trim().nullish(),
+  attendees: text(2000).trim().nullish(),
+  notes: text(LONGER_FIELDS.meetingNotes).default(''),
 })
 
 const FileSchema = z.object({ version: z.literal(1), meetings: z.array(z.unknown()).min(1) })

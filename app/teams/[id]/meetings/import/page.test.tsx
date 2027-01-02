@@ -59,6 +59,7 @@ describe('the import page', () => {
     expect(problems).toHaveTextContent('2. Weekly')
     expect(problems).toHaveTextContent('Meeting 1 in this file has the same title and start time')
     expect(problems).toHaveTextContent('3. A meeting with no title')
+    expect(await section('Ready, once the problems are fixed (1)')).toHaveTextContent('1. Weekly')
     expect(screen.getByText(/Nothing can be imported until every meeting/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /mport/ })).not.toBeInTheDocument()
   })

@@ -59,7 +59,10 @@ test.describe('Team meetings', () => {
     await snap(page, 'meeting with notes')
 
     await page.getByRole('link', { name: 'Start the next one' }).click()
-    await expect(page.getByLabel('Who came')).toHaveValue('Sam, Alex and a guest')
+    await expect(page.getByLabel('Call link or place')).toHaveValue(
+      'https://meet.example.org/abc-defg',
+    )
+    await expect(page.getByLabel('Who came')).toHaveValue('')
     await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(/^## Agenda\n+## Notes\n+$/)
     await page.getByLabel('Title').fill('General meeting 2')
     await page.getByLabel('Date and time').fill('2027-01-12T19:00')

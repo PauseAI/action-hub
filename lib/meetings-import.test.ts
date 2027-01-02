@@ -104,6 +104,8 @@ describe('importing meetings', () => {
     [entry('No such day', { startsAt: '2026-02-31T12:00:00Z' }), 'No such day', /^startsAt: /],
     [entry('Extra', { recording: 'x' }), 'Extra', /recording/],
     [entry('Long', { notes: 'x'.repeat(100_001) }), 'Long', /^notes: /],
+    [entry('Odd', { notes: 'a\0b' }), 'Odd', /^notes: .*cannot be stored/],
+    [entry('O\0dd'), 'O\0dd', /^title: .*cannot be stored/],
     [{ startsAt: '2026-12-15T12:00:00Z' }, null, /^title: /],
     [null, null, /./],
   ])('names a bad entry and why, and imports nothing (%#)', async (bad, title, reason) => {

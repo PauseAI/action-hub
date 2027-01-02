@@ -134,7 +134,7 @@ describe('a new meeting', () => {
     await openNew(team.id, me, `?from=${meeting.id}`)
     expect(await screen.findByLabelText('Title')).toHaveValue('General meeting 1')
     expect(screen.getByLabelText('Call link or place')).toHaveValue('https://meet.example.org/abc')
-    expect(screen.getByLabelText('Who came')).toHaveValue('Ann, a guest')
+    expect(screen.getByLabelText('Who came')).toHaveValue('')
     expect(screen.getByLabelText('Notes')).toHaveValue(DEFAULT_TEMPLATE)
     await retype('Title', 'General meeting 2')
     failNextFetch('meetings/create')

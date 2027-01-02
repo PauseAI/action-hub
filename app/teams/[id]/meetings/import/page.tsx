@@ -131,7 +131,13 @@ function ImportForm({ teamId }: { teamId: number }) {
             <Entries
               key={result}
               id={`import-${result}`}
-              title={run.data ? after : before}
+              title={
+                count('problem') && result === 'added'
+                  ? 'Ready, once the problems are fixed'
+                  : run.data
+                    ? after
+                    : before
+              }
               entries={report.filter((e) => e.result === result)}
             />
           ))}
