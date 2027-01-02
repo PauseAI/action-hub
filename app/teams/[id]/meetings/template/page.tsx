@@ -1,6 +1,6 @@
 'use client'
 
-import { use, useState } from 'react'
+import { use, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,23 +12,34 @@ import { useLeaveGuard } from '@/components/LeaveGuard'
 import LoadFailed from '@/components/LoadFailed'
 import NotFoundCard from '@/components/NotFoundCard'
 import PageLoading from '@/components/PageLoading'
+import UnsavedMeeting from '@/components/UnsavedMeeting'
 import { P } from '@/components/Text'
 import Textarea from '@/components/ui/Textarea'
 import { useRequireApproved } from '@/lib/hooks/auth'
 import { LONGER_FIELDS } from '@/lib/input-limits'
+import { draftKey, dropDraft, keepDraft, readKept, type TemplateDraft } from '@/lib/meeting-draft'
 import { DEFAULT_TEMPLATE } from '@/lib/meetings'
 import { failedToLoad } from '@/lib/opportunities'
 import { orpc } from '@/lib/orpc'
 import { useToast } from '@/lib/toast'
 import { SECTION_CARD } from '@/lib/ui-classes'
 
-function TemplateForm({ teamId, stored }: { teamId: number; stored: string | null }) {
+function TemplateForm({
+  teamId,
+  draft,
+  draftAs,
+}: {
+  teamId: number
+  /** The template to edit, or unsaved writing to carry on with and what that started from. */
+  draft: TemplateDraft
+  draftAs: string
+}) {
   const router = useRouter()
   const showToast = useToast()
   const queryClient = useQueryClient()
   // The template the writer has seen, which a save is checked against.
-  const [base, setBase] = useState(stored)
-  const [text, setText] = useState(stored ?? DEFAULT_TEMPLATE)
+  const [base, setBase] = useState(draft.base)
+  const [text, setText] = useState(draft.text)
   /** What someone else saved first. */
   const [theirs, setTheirs] = useState<string | null>(null)
   const back = () => router.push(`/teams/${teamId}?tab=meetings`)
@@ -53,6 +64,7 @@ function TemplateForm({ teamId, stored }: { teamId: number; stored: string | nul
         setTheirs(result.latest ?? DEFAULT_TEMPLATE)
         return
       }
+      dropDraft(draftAs)
       showToast(result.message, 'success')
       await queryClient.invalidateQueries({ queryKey: orpc.meetings.list.key() })
       back()
@@ -60,7 +72,13 @@ function TemplateForm({ teamId, stored }: { teamId: number; stored: string | nul
     onError: (err: unknown) => showToast((err as Error).message, 'error'),
   })
   const saved = save.isSuccess && !('latest' in save.data)
-  const guard = useLeaveGuard(text !== (base ?? DEFAULT_TEMPLATE) && !saved)
+  const unsaved = text !== (base ?? DEFAULT_TEMPLATE) && !saved
+  // Kept with what it first started from, so that carrying on meets any clash again.
+  useEffect(() => {
+    if (unsaved) keepDraft(draftAs, { text, base: draft.base })
+    else dropDraft(draftAs)
+  }, [unsaved, draftAs, text, draft.base])
+  const guard = useLeaveGuard(unsaved, () => dropDraft(draftAs))
   return (
     <>
       <form
@@ -127,15 +145,54 @@ function TemplateForm({ teamId, stored }: { teamId: number; stored: string | nul
   )
 }
 
+/** The form, once any unsaved writing is carried on with or discarded. */
+function EditTemplate({
+  teamId,
+  userId,
+  stored,
+}: {
+  teamId: number
+  userId: number
+  stored: string | null
+}) {
+  const draftAs = draftKey(userId, `template-${teamId}`)
+  const [left, setLeft] = useState(() => readKept<TemplateDraft>(draftAs))
+  const [draft, setDraft] = useState<TemplateDraft>({
+    text: stored ?? DEFAULT_TEMPLATE,
+    base: stored,
+  })
+  if (left) {
+    return (
+      <UnsavedMeeting
+        what="the template"
+        onResume={() => {
+          setDraft(left)
+          setLeft(null)
+        }}
+        onDiscard={() => {
+          dropDraft(draftAs)
+          setLeft(null)
+        }}
+      />
+    )
+  }
+  return (
+    <div className={SECTION_CARD}>
+      <TemplateForm teamId={teamId} draft={draft} draftAs={draftAs} />
+    </div>
+  )
+}
+
 /** What a team's new meetings have in their notes to start with. */
 export default function MeetingTemplatePage({ params }: { params: Promise<{ id: string }> }) {
   const teamId = Number(use(params).id)
   const { user, loading } = useRequireApproved()
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isFetching, isFetchedAfterMount, error, refetch } = useQuery({
     ...orpc.meetings.list.queryOptions({ input: { teamId } }),
     enabled: !!user && Number.isInteger(teamId),
   })
-  if (loading || !user || isLoading) return <PageLoading />
+  // The form copies the template when it opens, so it waits for one fetched since.
+  if (loading || !user || (isFetching && !isFetchedAfterMount)) return <PageLoading />
   if (!data && failedToLoad(error)) {
     return (
       <main className="container py-5 pb-15">
@@ -164,9 +221,7 @@ export default function MeetingTemplatePage({ params }: { params: Promise<{ id: 
         Every new meeting of the team starts with this in its notes. Meetings already added stay as
         they are.
       </P>
-      <div className={SECTION_CARD}>
-        <TemplateForm teamId={teamId} stored={data.team.meetingTemplate} />
-      </div>
+      <EditTemplate teamId={teamId} userId={user.id} stored={data.team.meetingTemplate} />
     </main>
   )
 }

@@ -103,7 +103,9 @@ export default function NewMeetingPage({ params }: { params: Promise<{ id: strin
     ...orpc.meetings.getById.queryOptions({ input: { id: from ?? 0 } }),
     enabled: !!user && from !== null,
   })
-  if (loading || !user || team.isLoading || last.isLoading) return <PageLoading />
+  // The form copies the template when it opens, so it waits for one fetched since.
+  const fetching = team.isFetching && !team.isFetchedAfterMount
+  if (loading || !user || fetching || last.isLoading) return <PageLoading />
   const failed = [team, last].find((q) => !q.data && failedToLoad(q.error))
   if (failed) {
     return (

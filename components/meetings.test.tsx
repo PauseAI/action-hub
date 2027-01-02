@@ -23,9 +23,14 @@ const retype = async (label: string, text: string) => {
   await userEvent.type(screen.getByLabelText(label), text)
 }
 
+/** Presses Save, once any save before it has finished: until then the button is off. */
+const save = async () => {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+  await click('Save')
+}
 /** Saves, and waits for the form to close. */
 const saveAndClose = async () => {
-  await click('Save')
+  await save()
   await screen.findByRole('button', { name: 'Edit' })
 }
 
@@ -133,9 +138,9 @@ describe('a new meeting', () => {
     expect(screen.getByLabelText('Notes')).toHaveValue(DEFAULT_TEMPLATE)
     await retype('Title', 'General meeting 2')
     failNextFetch('meetings/create')
-    await click('Save')
+    await save()
     await screen.findByRole('alert')
-    await click('Save')
+    await save()
     await screen.findByText('Meeting added')
     expect(readDraft(draftKey(me.id, `team-${team.id}`))).toBeNull()
     const added = await prisma.meeting.findFirstOrThrow({ where: { title: 'General meeting 2' } })
@@ -200,10 +205,9 @@ describe('a meeting', () => {
     await retype('Notes', 'First')
     await click('Save and keep writing')
     await screen.findByText('Saved')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     await userEvent.type(screen.getByLabelText('Notes'), ' and second')
     failNextFetch('meetings/save')
-    await click('Save')
+    await save()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
     expect(screen.getByLabelText('Notes')).toHaveValue('First and second')
     await userEvent.clear(screen.getByLabelText('Call link or place'))
@@ -230,7 +234,7 @@ describe('a meeting', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     await retype('Notes', 'Mine')
     await savedElsewhere(meeting.id, colleague, { attendees: 'Ann, Bo' })
-    await click('Save')
+    await save()
     const notice = await screen.findByText(/Not saved yet: Col League saved this meeting/)
     expect(notice.closest('[role=alert]')).toHaveTextContent('Their changes are in the form')
     expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo')
@@ -255,7 +259,7 @@ describe('a meeting', () => {
       attendees: null,
       startsAt: new Date(2027, 0, 7, 11, 30),
     })
-    await click('Save')
+    await save()
     const their = async (field: string) => screen.findByRole('region', { name: `Their ${field}` })
     expect(within(await their('Notes')).getByText('Theirs')).toBeInTheDocument()
     expect(await their('Who came')).toHaveTextContent('(left empty)')
@@ -269,7 +273,7 @@ describe('a meeting', () => {
       where: { id: meeting.id },
       data: { notes: 'Theirs again', updatedById: null },
     })
-    await click('Save')
+    await save()
     expect(await screen.findByText(/Not saved yet: someone else saved/)).toBeInTheDocument()
     expect(within(await their('Notes')).getByText('Theirs again')).toBeInTheDocument()
     await retype('Notes', 'Mine, and theirs')
@@ -284,10 +288,10 @@ describe('a meeting', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     await retype('Notes', 'Mine')
     await savedElsewhere(meeting.id, colleague, { notes: 'Theirs' })
-    await click('Save')
+    await save()
     await screen.findByRole('region', { name: 'Their Notes' })
     await savedElsewhere(meeting.id, colleague, { attendees: 'Ann, Bo' })
-    await click('Save')
+    await save()
     await waitFor(() => expect(screen.getByLabelText('Who came')).toHaveValue('Ann, Bo'))
     expect(screen.getByRole('region', { name: 'Their Notes' })).toHaveTextContent('Theirs')
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
@@ -299,10 +303,10 @@ describe('a meeting', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     await retype('Notes', 'Mine')
     await savedElsewhere(meeting.id, colleague, { notes: 'Theirs' })
-    await click('Save')
+    await save()
     await screen.findByRole('region', { name: 'Their Notes' })
     await prisma.session.deleteMany({ where: { volunteerId: me.id } })
-    await click('Save')
+    await save()
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login'))
     page.unmount()
 
@@ -315,7 +319,7 @@ describe('a meeting', () => {
     await openMeeting(team.id, meeting.id, me)
     await userEvent.click(await screen.findByRole('button', { name: 'Carry on writing' }))
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
-    await click('Save')
+    await save()
     expect(await screen.findByRole('region', { name: 'Their Notes' })).toHaveTextContent('Theirs')
     await saveAndClose()
     expect(screen.getByText('Mine')).toBeInTheDocument()
@@ -355,7 +359,7 @@ describe('a meeting', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     await retype('Notes', 'Mine')
     await prisma.meeting.delete({ where: { id: meeting.id } })
-    await click('Save')
+    await save()
     expect(await screen.findByText(/this meeting has gone/)).toBeInTheDocument()
     expect(screen.getByLabelText('Notes')).toHaveValue('Mine')
     expect(readDraft(draftKey(me.id, String(meeting.id)))).toBeNull()
@@ -562,9 +566,9 @@ describe('the notes template', () => {
     expect(screen.getByRole('button', { name: 'Use the default' })).toBeDisabled()
     await retype('Template', 'Our own')
     failNextFetch('meetings/saveTemplate')
-    await click('Save')
+    await save()
     await screen.findByRole('alert')
-    await click('Save')
+    await save()
     await waitFor(() =>
       expect(navigation.push).toHaveBeenCalledWith(`/teams/${team.id}?tab=meetings`),
     )
@@ -585,7 +589,7 @@ describe('the notes template', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Use the default' }))
     await click('Cancel')
     await answer('Keep writing')
-    await click('Save')
+    await save()
     await waitFor(async () => expect(await templateOf(team.id)).toBeNull())
   })
 
@@ -596,16 +600,54 @@ describe('the notes template', () => {
     const write = (meetingTemplate: string | null) =>
       prisma.team.update({ where: { id: team.id }, data: { meetingTemplate } })
     await write('')
-    await click('Save')
+    await save()
     const theirs = await screen.findByRole('region', { name: 'Their version' })
     expect(theirs).toHaveTextContent('(left empty)')
     await write(null)
-    await click('Save')
+    await save()
     await waitFor(() => expect(theirs).toHaveTextContent('## Agenda'))
     expect(screen.getByLabelText('Template')).toHaveValue(`${DEFAULT_TEMPLATE}Mine`)
-    await click('Save')
+    await save()
     await screen.findByText('Template saved')
     expect(await templateOf(team.id)).toBe(`${DEFAULT_TEMPLATE}Mine`)
+  })
+
+  it('starts a meeting with a template saved since the list was read', async () => {
+    const { me, team } = await setup()
+    const tab = await openTeam(team.id, me, `/teams/${team.id}?tab=meetings`)
+    await screen.findByRole('link', { name: 'General meeting 1' })
+    tab.unmount()
+    await prisma.team.update({ where: { id: team.id }, data: { meetingTemplate: 'Newer' } })
+    await openNew(team.id, me)
+    expect(await screen.findByLabelText('Notes')).toHaveValue('Newer')
+  })
+
+  it('keeps unsaved writing when its page goes away, and a clash with it', async () => {
+    const { me, team } = await setup()
+    const first = await openTemplate(team.id, me)
+    await userEvent.type(await screen.findByLabelText('Template'), 'Mine')
+    await prisma.team.update({ where: { id: team.id }, data: { meetingTemplate: 'Theirs' } })
+    await save()
+    await screen.findByRole('region', { name: 'Their version' })
+    first.unmount()
+
+    const second = await openTemplate(team.id, me)
+    expect(await screen.findByText(/changes to the template/)).toBeInTheDocument()
+    await click('Carry on writing')
+    expect(screen.getByLabelText('Template')).toHaveValue(`${DEFAULT_TEMPLATE}Mine`)
+    await save()
+    expect(await screen.findByRole('region', { name: 'Their version' })).toHaveTextContent('Theirs')
+    second.unmount()
+
+    const third = await openTemplate(team.id, me)
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard them' }))
+    expect(screen.getByLabelText('Template')).toHaveValue('Theirs')
+    await userEvent.type(screen.getByLabelText('Template'), ' again')
+    await click('Cancel')
+    await answer('Leave without saving')
+    third.unmount()
+    await openTemplate(team.id, me)
+    expect(await screen.findByLabelText('Template')).toHaveValue('Theirs')
   })
 
   it('is not there for anyone else, and can be retried', async () => {
