@@ -33,11 +33,15 @@ export function toLocalInput(at: Date): string {
  */
 export const namesIn = (attendees: string) => attendees.split('\n').filter((n) => n.trim())
 
+/** The names with one more line, or as they are for a blank one. */
+export const withName = (attendees: string, name: string) =>
+  attendees && name ? `${attendees}\n${name}` : attendees || name
+
 /** Adds what someone typed, commas between names, leaving out any already there. */
 export function addNames(attendees: string, typed: string): string {
   const here = new Set(namesIn(attendees).map((n) => n.trim().toLowerCase()))
   const added = typed
-    .split(/[,\n]/)
+    .split(/[,\r\n]/)
     .map((n) => n.trim())
     .filter((n) => n && !here.has(n.toLowerCase()) && here.add(n.toLowerCase()))
   return [...(attendees ? [attendees] : []), ...added].join('\n')
