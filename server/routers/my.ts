@@ -20,6 +20,7 @@ export const myRouter = {
       where: {
         type: WorkItemType.TASK,
         AND: [
+          { OR: [{ parentId: { not: null } }, { meetingId: { not: null } }] },
           listedAsTheirs(me),
           {
             OR: [

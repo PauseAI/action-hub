@@ -123,10 +123,6 @@ export async function anonymise(db: Client): Promise<void> {
   }
   // An action point is its team's alone, like the meeting it came from.
   if (present.has('work_items.meeting_id')) {
-    await db.query(
-      `DELETE FROM work_item_events WHERE work_item_id IN
-        (SELECT id FROM work_items WHERE meeting_id IS NOT NULL)`,
-    )
     await db.query('UPDATE work_items SET title = $1 WHERE meeting_id IS NOT NULL', [REDACTED])
   }
   await applyTreatments(db, present)

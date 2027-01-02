@@ -172,7 +172,8 @@ async function attentionFor(viewer: Viewer): Promise<AttentionItem[]> {
           assigneeId: viewer.id,
           changesRequestedNote: null,
           type: WorkItemType.TASK,
-          parentId: { not: null },
+          // An action point has nowhere to post an update.
+          meetingId: null,
           status: { in: HELD_TASK_STATUSES },
         },
         select: { id: true, type: true, title: true, parentId: true, updatedAt: true },

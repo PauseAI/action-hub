@@ -5,9 +5,12 @@ import { libpqUrl, resolveDbUrl } from '@/lib/db-url'
 import {
   chapterFor,
   createAdmin,
+  createMeeting,
   createOpportunity,
   createProject,
   createStaffInvite,
+  createTask,
+  createTeam,
   createVolunteer,
 } from '@/test/factories'
 import { createSession } from '@/lib/auth'
@@ -152,6 +155,19 @@ describe('anonymise', () => {
       suggestedAction: REDACTED,
       sourceUrl: null,
     })
+  })
+
+  it("blanks a meeting's action points, and keeps a project's tasks", async () => {
+    const meeting = await createMeeting((await createTeam()).id)
+    const point = await prisma.workItem.create({
+      data: { type: 'TASK', status: 'not_started', title: 'Ring Anna', meetingId: meeting.id },
+    })
+    const task = await createTask((await createProject()).id, { title: 'Print flyers' })
+    await withSchemaClient(anonymise)
+    const titleOf = async ({ id }: { id: number }) =>
+      (await prisma.workItem.findUniqueOrThrow({ where: { id } })).title
+    expect(await titleOf(point)).toBe(REDACTED)
+    expect(await titleOf(task)).toBe('Print flyers')
   })
 
   it('skips columns the restored dump does not have yet', async () => {

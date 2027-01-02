@@ -44,12 +44,9 @@ export async function meetingFor(id: number, { volunteer, access }: Viewer) {
   return { meeting, canDelete }
 }
 
-/**
- * The tasks listed as someone's own work: any on a project, and an action point only while they
- * are in its meeting's team.
- */
+/** Leaves an action point out of someone's own work once they are no longer in its meeting's team. */
 export const listedAsTheirs = (volunteerId: number): Prisma.WorkItemWhereInput => ({
-  OR: [{ parentId: { not: null } }, { meeting: { team: { members: { some: { volunteerId } } } } }],
+  OR: [{ meetingId: null }, { meeting: { team: { members: { some: { volunteerId } } } } }],
 })
 
 /** What `meetingHref` needs of a task's meeting. */
