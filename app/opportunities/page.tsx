@@ -164,6 +164,7 @@ function Opportunities({ user }: { user: User }) {
         <Button
           href={manages ? '/opportunities/new' : '/opportunities/suggest'}
           aria-label={manages ? 'Add an opportunity' : 'Suggest an opportunity'}
+          className="gap-1!"
         >
           {manages ? 'Add' : 'Suggest'}
           <span className="hidden sm:inline">an opportunity</span>
