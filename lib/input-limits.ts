@@ -20,6 +20,7 @@ export const LONGER_FIELDS = {
   discordText: 10_000,
   // A team meeting's.
   meetingNotes: 100_000,
+  meetingTemplate: 20_000,
   applicationMessage: 5000,
   // A Google ID token, whose length grows with the claims in it.
   credential: 8192,

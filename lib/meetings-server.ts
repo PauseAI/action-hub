@@ -16,6 +16,7 @@ const teamFacts = (viewerId: number) =>
     id: true,
     name: true,
     nationalChapterId: true,
+    meetingTemplate: true,
     members: { where: { volunteerId: viewerId }, select: { role: true } },
   }) as const
 

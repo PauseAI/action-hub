@@ -131,6 +131,12 @@ describe('action points', () => {
     expect(await clientAs(pending).my.projectTasks()).toEqual([])
   })
 
+  it("leave a newcomer's first task still to pick", async () => {
+    const { bo, meeting, api } = await setup()
+    await api.add({ meetingId: meeting.id, title: 'x', assigneeId: bo.id, deadline: null })
+    expect((await clientAs(bo).dashboard.get()).gettingStarted).toMatchObject({ firstTask: false })
+  })
+
   it('go with their meeting, and with its team', async () => {
     const { team, meeting, api } = await setup()
     const { id } = await api.add({ meetingId: meeting.id, title: 'x', ...blank })

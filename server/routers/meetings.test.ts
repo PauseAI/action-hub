@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Volunteer } from '@/generated/prisma/client'
 import { mergeAccounts } from '@/lib/account-merge'
+import { DEFAULT_TEMPLATE } from '@/lib/meetings'
 import { createSession, getCurrentVolunteer } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { withoutAdminRights } from '@/lib/view-as'
@@ -108,6 +109,11 @@ describe("who may see a team's meetings", () => {
       list: (c) => c.meetings.list({ teamId: team.id }),
       getById: (c, id) => c.meetings.getById({ id }),
       create: (c) => c.meetings.create({ teamId: team.id, ...body }),
+      saveTemplate: async (c) => {
+        const { meetingTemplate } = await prisma.team.findUniqueOrThrow({ where: { id: team.id } })
+        const edit = { basedOn: { meetingTemplate }, meetingTemplate: 'x' }
+        return c.meetings.saveTemplate({ teamId: team.id, ...edit })
+      },
       save: async (c, id) => {
         const { updatedAt } = await prisma.meeting.findUniqueOrThrow({ where: { id } })
         return c.meetings.save({ id, basedOn: updatedAt, ...body })
@@ -210,7 +216,7 @@ describe("a team's meetings", () => {
     })
     const list = await api.list({ teamId: team.id })
     expect(list).toEqual({
-      team: { id: team.id, name: team.name },
+      team: { id: team.id, name: team.name, meetingTemplate: null },
       meetings: [
         { id: later.id, title: 'General meeting 2', startsAt: new Date('2027-01-12T19:00:00Z') },
         { id, title: 'General meeting 1', startsAt: body.startsAt },
@@ -253,6 +259,44 @@ describe("a team's meetings", () => {
       ['One', 'Two'].map((meetingNotes) => outcome(() => api.save({ ...edit, meetingNotes }))),
     )
     expect(results.sort()).toEqual(['CONFLICT', 'ok'])
+  })
+})
+
+describe("a team's notes template", () => {
+  it('is saved only over the one the writer started from', async () => {
+    const { api, team } = await setup()
+    const stored = async () => (await api.list({ teamId: team.id })).team.meetingTemplate
+    const save = (was: string | null, meetingTemplate: string) =>
+      outcome(() =>
+        api.saveTemplate({ teamId: team.id, basedOn: { meetingTemplate: was }, meetingTemplate }),
+      )
+    expect(await save(null, 'First')).toBe('ok')
+    expect(await save(null, 'Late')).toBe('CONFLICT')
+    // Sent again after its answer was lost.
+    expect(await save(null, 'First')).toBe('ok')
+    expect(await stored()).toBe('First')
+    const both = await Promise.all([save('First', 'A'), save('First', 'B')])
+    expect(both.sort()).toEqual(['CONFLICT', 'ok'])
+    expect(await save(await stored(), DEFAULT_TEMPLATE)).toBe('ok')
+    expect(await stored()).toBeNull()
+    expect(await save(null, '')).toBe('ok')
+    expect(await stored()).toBe('')
+  })
+
+  it('is in no other answer about the team', async () => {
+    const { uk, team, member } = await setup()
+    await prisma.team.update({ where: { id: team.id }, data: { meetingTemplate: 'Zebra notes' } })
+    const outsider = clientAs(await createMember(uk))
+    const lead = clientAs(await createChapterLead(uk))
+    const answers = [
+      await outsider.teams.list(),
+      await outsider.teams.getById({ id: team.id }),
+      await outsider.projects.list({}),
+      await clientAs(member).teams.getById({ id: team.id }),
+      await lead.teams.getManageable({ id: team.id }),
+      await lead.admin.teams.list(),
+    ]
+    expect(JSON.stringify(answers)).not.toContain('Zebra')
   })
 })
 

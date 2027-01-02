@@ -1,11 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect } from 'react'
 import Button from '@/components/Button'
 import FormLabel from '@/components/FormLabel'
 import { P } from '@/components/Text'
-import ConfirmDialog from '@/components/ui/ConfirmDialog'
+import { useLeaveGuard } from '@/components/LeaveGuard'
 import Input from '@/components/ui/Input'
 import Textarea from '@/components/ui/Textarea'
 import { LONGER_FIELDS } from '@/lib/input-limits'
@@ -47,33 +46,11 @@ export default function MeetingForm({
   /** Shown above the buttons, where whoever is saving will see it. */
   children?: React.ReactNode
 }) {
-  const router = useRouter()
   useEffect(() => {
     if (unsaved && keepsDraft) keepDraft(draftAs, { values, base: draftBase })
     else dropDraft(draftAs)
   }, [unsaved, keepsDraft, draftAs, values, draftBase])
-  /** What leaving would do, while the writer is asked whether to lose what they typed. */
-  const [leave, setLeave] = useState<(() => void) | null>(null)
-  useEffect(() => {
-    if (!unsaved) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    // A link within the app changes page without unloading this one. Next's Link leaves alone a
-    // click already prevented.
-    const hold = (e: MouseEvent) => {
-      const link = (e.target as Element).closest<HTMLAnchorElement>('a[href]')
-      const elsewhere = e.ctrlKey || e.metaKey || e.shiftKey || link?.target === '_blank'
-      if (!link || elsewhere || link.origin !== window.location.origin) return
-      e.preventDefault()
-      const to = link.pathname + link.search
-      setLeave(() => () => router.push(to))
-    }
-    window.addEventListener('beforeunload', warn)
-    document.addEventListener('click', hold, true)
-    return () => {
-      window.removeEventListener('beforeunload', warn)
-      document.removeEventListener('click', hold, true)
-    }
-  }, [unsaved, router])
+  const guard = useLeaveGuard(unsaved, () => dropDraft(draftAs))
 
   const field = (name: MeetingField) => ({
     id: `meeting-${name}`,
@@ -137,26 +114,13 @@ export default function MeetingForm({
             type="button"
             variant="secondary"
             disabled={busy}
-            onClick={() => (unsaved ? setLeave(() => onCancel) : onCancel())}
+            onClick={() => guard.leave(onCancel)}
           >
             Cancel
           </Button>
         </div>
       </form>
-      <ConfirmDialog
-        isOpen={leave !== null}
-        title="Leave without saving?"
-        body="What you have written since you last saved will be lost."
-        confirmLabel="Leave without saving"
-        cancelLabel="Keep writing"
-        danger
-        onConfirm={() => {
-          setLeave(null)
-          dropDraft(draftAs)
-          leave!()
-        }}
-        onClose={() => setLeave(null)}
-      />
+      {guard.dialog}
     </>
   )
 }

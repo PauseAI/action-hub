@@ -27,6 +27,9 @@ export function toLocalInput(at: Date): string {
   return `${day}T${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+/** What a new meeting's notes start with, in a team that has not written its own. */
+export const DEFAULT_TEMPLATE = '## Agenda\n\n\n\n## Notes\n\n'
+
 /**
  * When the meeting after `last` starts, until someone says: now, or for one still to come, the same
  * time a week later on the viewer's own clock.

@@ -141,7 +141,13 @@ export const COLUMN_TREATMENT: Record<string, Record<string, Treatment>> = {
   skills: { name: 'keep', description: 'keep' },
   team_join_requests: { message: 'redact' },
   team_suggestions: { name: 'keep', description: 'keep', admin_notes: 'redact' },
-  teams: { name: 'keep', description: 'keep', luma_url: 'keep', doc_url: 'keep' },
+  teams: {
+    name: 'keep',
+    description: 'keep',
+    luma_url: 'keep',
+    doc_url: 'keep',
+    meeting_template: 'null',
+  },
   templates: {
     title: 'keep',
     description: 'keep',
