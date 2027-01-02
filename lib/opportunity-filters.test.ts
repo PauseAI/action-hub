@@ -25,11 +25,13 @@ const made = (title: string, overrides: Partial<Findable> = {}): Findable => ({
   eventStart: null,
   eventEnd: null,
   keyDate: null,
+  past: false,
   urgent: false,
   label: 4,
   accessPoints: [],
   hasGuide: false,
   noGuideNeeded: false,
+  sharedDraftUrl: null,
   createdAt: new Date('2026-12-01'),
   responses: [],
   ...overrides,
@@ -119,7 +121,9 @@ describe('finding opportunities', () => {
   })
 
   it('filters by who is on it and by guide', () => {
-    const by = (...statuses: string[]) => ({ responses: statuses.map((status) => ({ status })) })
+    const by = (...statuses: string[]) => ({
+      responses: statuses.map((status) => ({ status, link: null })),
+    })
     const all = [
       made('Free', { noGuideNeeded: true }),
       made('Declined', by('NOT_FOR_US')),
@@ -131,6 +135,35 @@ describe('finding opportunities', () => {
     expect(find(all, { who: 'done' })).toEqual(['Done'])
     expect(find(all, { guide: 'has' })).toEqual(['Doing', 'Done'])
     expect(find(all, { guide: 'needs' })).toEqual(['Declined'])
+  })
+
+  it('finds what chapters could be nudged about, what is regional, and what there is to share', () => {
+    const sent = { responses: [{ status: 'DONE', link: 'https://example.org' }] }
+    const all = [
+      made('High', { importance: 'HIGH' }),
+      made('Urgent', { urgent: true, sharedDraftUrl: 'https://example.org' }),
+      made('Global', { urgent: true, level: 'GLOBAL' }),
+      made('Quiet', { level: 'REGIONAL' }),
+      made('Taken', { importance: 'HIGH', level: 'COUNTRY_AND_REGIONAL', ...sent }),
+    ]
+    expect(find(all, { who: 'nudge' })).toEqual(['High', 'Urgent'])
+    expect(find(all, { level: 'regional' })).toEqual(['Quiet', 'Taken'])
+    expect(find(all, { level: 'country' })).toEqual(['High', 'Urgent', 'Taken'])
+    expect(find(all, { level: 'global' })).toEqual(['Global'])
+    expect(find(all, { material: 'yes' })).toEqual(['Urgent', 'Taken'])
+  })
+
+  it('never takes one whose dates have gone for one with no date', () => {
+    const gone = made('Gone', { actionDeadline: '2026-12-01', past: true })
+    for (const when of ['none', 'month', 'later']) expect(find([gone], { when })).toEqual([])
+    expect(find([gone], { urgency: 'later' })).toEqual([])
+  })
+
+  it('puts past ones last in its own order', () => {
+    const all = [made('Past', { past: true, label: 2 }), made('Open')]
+    expect(titles(sortOpportunities(all, ''))).toEqual(['Open', 'Past'])
+    const dated = [made('Past', { past: true, keyDate: '2026-01-01' }), made('Open')]
+    expect(titles(sortOpportunities(dated, 'date'))).toEqual(['Open', 'Past'])
   })
 
   it('sorts by label, next date or newest', () => {

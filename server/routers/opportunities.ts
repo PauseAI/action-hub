@@ -169,13 +169,15 @@ export const opportunitiesRouter = {
   /**
    * Every opportunity still to come, whichever country it is for: the caller's own country's
    * first, then those for all chapters, then the rest, each by label and key date. Whoever
-   * runs no chapter gets one list. `past` lists the finished ones, latest first.
+   * runs no chapter gets one list. `past` lists the finished ones, latest first; null lists both.
    */
   list: opportunityProcedure
-    .input(z.object({ past: z.boolean().default(false) }))
+    .input(z.object({ past: z.boolean().nullable().default(false) }))
     .handler(async ({ input, context }) => {
       const country = await countryRun(context.access)
-      const listed = (await load(visibleTo(context), country)).filter((o) => o.past === input.past)
+      const listed = (await load(visibleTo(context), country)).filter(
+        (o) => input.past === null || o.past === input.past,
+      )
       if (input.past) {
         const today = todayUtc()
         return listed.sort((a, b) => compareByDate(lastDay(b, today), lastDay(a, today)))

@@ -13,7 +13,9 @@ import {
 } from './opportunities'
 import {
   ACCESS_POINT_LABELS,
+  FIELD_LABELS,
   IMPORTANCE_LABELS,
+  LEVEL_LABELS,
   REGION_LABELS,
   TYPE_LABELS,
 } from './opportunity-labels'
@@ -26,13 +28,15 @@ export type Findable = Omit<Ruled, 'countries'> & {
   suggestedAction: string | null
   countries: readonly { code: string; name: string; region: CountryRegion | null }[]
   keyDate: string | null
+  past: boolean
   urgent: boolean
   label: OpportunityLabel
   accessPoints: readonly string[]
   hasGuide: boolean
   noGuideNeeded: boolean
+  sharedDraftUrl: string | null
   createdAt: Date
-  responses: { status: string }[]
+  responses: { status: string; link: string | null }[]
 }
 
 const optionsOf = (labels: Record<string, string>): FilterOption[] =>
@@ -70,6 +74,17 @@ export const FILTERS = {
     options: optionsOf(TYPE_LABELS),
     lets: (o: Findable, type: string) => o.type === type,
   },
+  level: {
+    label: FIELD_LABELS.level,
+    any: 'Any level',
+    options: [
+      { value: 'country', label: LEVEL_LABELS.COUNTRY },
+      { value: 'regional', label: LEVEL_LABELS.REGIONAL },
+      { value: 'global', label: LEVEL_LABELS.GLOBAL },
+    ],
+    // One for both a country and its region is found under either.
+    lets: (o: Findable, level: string) => o.level.toLowerCase().split('_and_').includes(level),
+  },
   importance: {
     label: 'Importance',
     any: 'Any importance',
@@ -83,7 +98,8 @@ export const FILTERS = {
       { value: 'urgent', label: 'Urgent' },
       { value: 'later', label: 'Not urgent yet' },
     ],
-    lets: (o: Findable, urgency: string) => o.urgent === (urgency === 'urgent'),
+    lets: (o: Findable, urgency: string) =>
+      urgency === 'urgent' ? o.urgent : !o.urgent && !o.past,
   },
   when: {
     label: 'When',
@@ -96,7 +112,8 @@ export const FILTERS = {
     ],
     lets: (o: Findable, when: string, today: string) => {
       const days = daysToNext(o, today)
-      if (when === 'none' || days === null) return when === 'none' && days === null
+      if (when === 'none') return o.actionDeadline === null && o.eventStart === null
+      if (days === null) return false
       return when === 'later'
         ? days > QUARTER_DAYS
         : days <= (when === 'month' ? MONTH_DAYS : QUARTER_DAYS)
@@ -115,13 +132,16 @@ export const FILTERS = {
       { value: 'nobody', label: 'Nobody yet' },
       { value: 'doing', label: 'Someone is doing it' },
       { value: 'done', label: 'Done' },
+      { value: 'nudge', label: 'Nobody yet, and urgent or High' },
     ],
     lets: (o: Findable, who: string) =>
-      who === 'nobody'
-        ? !isPickedUp(o)
-        : o.responses.some((r) =>
-            who === 'done' ? r.status === 'DONE' : DOING_STATUSES.includes(r.status),
-          ),
+      who === 'nudge'
+        ? !isPickedUp(o) && !o.past && o.level !== 'GLOBAL' && (o.urgent || o.importance === 'HIGH')
+        : who === 'nobody'
+          ? !isPickedUp(o)
+          : o.responses.some((r) =>
+              who === 'done' ? r.status === 'DONE' : DOING_STATUSES.includes(r.status),
+            ),
   },
   guide: {
     label: 'Guide',
@@ -132,6 +152,12 @@ export const FILTERS = {
     ],
     lets: (o: Findable, guide: string) =>
       guide === 'has' ? o.hasGuide : !o.hasGuide && !o.noGuideNeeded,
+  },
+  material: {
+    label: 'Something to share',
+    any: 'With or without',
+    options: [{ value: 'yes', label: 'Has a shared draft, or what was sent' }],
+    lets: (o: Findable) => o.sharedDraftUrl !== null || o.responses.some((r) => r.link !== null),
   },
 } satisfies Record<
   string,
@@ -194,9 +220,12 @@ export const SORT_OPTIONS = [
 ] as const
 export type OpportunitySort = (typeof SORT_OPTIONS)[number]['value']
 
+/** Finished ones after those that can still be acted on. */
+const pastLast = (a: Findable, b: Findable) => Number(a.past) - Number(b.past)
+
 const COMPARE: Record<OpportunitySort, (a: Findable, b: Findable) => number> = {
-  '': compareByLabel,
-  date: (a, b) => compareByDate(a.keyDate, b.keyDate) || compareByLabel(a, b),
+  '': (a, b) => pastLast(a, b) || compareByLabel(a, b),
+  date: (a, b) => pastLast(a, b) || compareByDate(a.keyDate, b.keyDate) || compareByLabel(a, b),
   newest: (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || compareByLabel(a, b),
 }
 
